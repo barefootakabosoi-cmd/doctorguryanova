@@ -2,10 +2,10 @@ import Link from "next/link";
 
 export default function Footer() {
   return (
-    <footer className="bg-charcoal text-cream/60 mt-20">
+    <footer className="bg-pine text-white/60">
       <div className="max-w-6xl mx-auto px-6 py-12 grid md:grid-cols-3 gap-8">
         <div>
-          <h3 className="font-serif text-xl text-cream mb-2">Гурьянова В.А.</h3>
+          <h3 className="font-serif text-xl text-white mb-2">Гурьянова В.А.</h3>
           <p className="text-sm">Врач-невролог, рефлексотерапевт, гирудотерапевт. 49 лет практики.</p>
         </div>
         <div>
@@ -29,7 +29,7 @@ export default function Footer() {
           </ul>
         </div>
       </div>
-      <div className="border-t border-cream/10 py-6 text-center text-xs text-cream/50">
+      <div className="border-t border-white/10 py-6 text-center text-xs text-white/60">
         © 2026 doctorguryanova.ru. Все права защищены.
       </div>
     </footer>

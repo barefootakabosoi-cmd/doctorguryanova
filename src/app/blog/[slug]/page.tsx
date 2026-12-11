@@ -3,6 +3,7 @@ import Footer from "@/components/Footer"
 import { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 import { getPostBySlug, getAllPosts } from "@/lib/blog-data";
 import { SITE_URL } from "@/lib/site"
 
@@ -63,7 +64,7 @@ export default async function PostPage({ params }: PageProps) {
       }}
     />
     <Navbar />
-    <main className="max-w-3xl mx-auto px-6 py-12">
+    <main className="mx-auto max-w-3xl px-6 py-14 sm:py-20">
       <Link href="/blog" className="text-sm text-charcoal/50 hover:text-gold transition-colors mb-6 inline-block">
         ← Все статьи
       </Link>
@@ -81,11 +82,16 @@ export default async function PostPage({ params }: PageProps) {
           <span>{post.publishedAt.split("-").reverse().join(".")}</span>
         </div>
 
-        <h1 className="text-4xl font-serif text-charcoal mb-4">{post.title}</h1>
-        <p className="text-lg text-charcoal/60 mb-8">{post.excerpt}</p>
+        <h1 className="font-serif text-4xl leading-tight text-pine sm:text-5xl">{post.title}</h1>
+        <p className="mt-5 text-lg leading-8 text-ink/65">{post.excerpt}</p>
+
+        <div className="my-9 flex items-center gap-4 border-y border-pine/15 py-5">
+          <Image src="/images/doctor-author.jpg" alt="Гурьянова Валентина Андреевна" width={64} height={64} className="h-16 w-16 rounded-full object-cover" />
+          <div><p className="font-semibold text-pine">Гурьянова Валентина Андреевна</p><p className="mt-1 text-sm text-ink/65">Врач-невролог высшей категории · 49 лет практики</p></div>
+        </div>
 
         <div
-          className="prose prose-slate max-w-none article-content"
+          className="prose prose-lg prose-slate max-w-none article-content prose-headings:font-serif prose-headings:text-pine prose-p:leading-8"
           dangerouslySetInnerHTML={{ __html: post.content }}
         />
 
@@ -97,13 +103,13 @@ export default async function PostPage({ params }: PageProps) {
           ))}
         </div>
 
-        <div className="mt-8 p-6 bg-gold/5 rounded-lg text-center border border-gold/20">
+        <div className="mt-10 bg-sage p-7">
           <p className="text-charcoal mb-4">
             Нужна консультация невролога с 49-летним опытом?
           </p>
           <Link
             href="/#booking"
-            className="inline-block bg-charcoal text-cream px-6 py-3 rounded-full font-medium hover:bg-gold transition-all duration-300"
+            className="inline-block bg-pine px-6 py-3 font-semibold text-white transition-colors hover:bg-spruce"
           >
             Записаться на приём
           </Link>

@@ -35,7 +35,7 @@ const physicianJsonLd = {
 export default async function Home() {
   const posts = await getAllPosts();
   return (
-    <main className="min-h-screen bg-cream text-charcoal">
+    <main className="min-h-screen bg-porcelain text-ink">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(physicianJsonLd) }}
@@ -50,24 +50,24 @@ export default async function Home() {
       <SEOSections />
       
     
-      {/* Последние статьи блога */}
-      <section className="max-w-4xl mx-auto px-6 py-16">
-        <h2 className="text-3xl font-bold text-center mb-2">Блог невролога</h2>
-        <p className="text-charcoal/60 text-center mb-10">Полезные статьи о здоровье, основанные на научных исследованиях</p>
-        <div className="grid md:grid-cols-2 gap-6">
-          {posts.slice(0, 4).map((post) => (
-            <Link href={`/blog/${post.slug}`} key={post.slug} className="border border-charcoal/10 rounded-lg p-6 hover:shadow-md transition-shadow">
-              <h3 className="text-xl font-semibold text-charcoal mb-2">{post.title}</h3>
-              <p className="text-charcoal/60 text-sm">{post.excerpt}</p>
-            </Link>
-          ))}
-        </div>
-        <div className="text-center mt-8">
-          <Link href="/blog" className="inline-block bg-charcoal text-cream px-6 py-3 rounded-xl font-semibold hover:bg-charcoal/80 transition-colors">
-            Все статьи
-          </Link>
-        </div>
-      </section>
+      {posts.length > 0 && (
+        <section className="bg-white px-6 py-20">
+          <div className="mx-auto max-w-5xl">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <h2 className="font-serif text-4xl text-pine">Статьи врача</h2>
+              <Link href="/blog" className="font-semibold text-spruce hover:text-pine">Все статьи</Link>
+            </div>
+            <div className="mt-8 border-t border-pine/20">
+              {posts.slice(0, 4).map((post) => (
+                <Link href={`/blog/${post.slug}`} key={post.slug} className="group grid gap-2 border-b border-pine/15 py-6 md:grid-cols-[1fr_auto] md:items-center">
+                  <div><h3 className="font-serif text-xl text-pine group-hover:text-spruce">{post.title}</h3><p className="mt-2 max-w-2xl text-sm leading-6 text-ink/65">{post.excerpt}</p></div>
+                  <span className="text-sm text-ink/65">{post.readTime} мин чтения</span>
+                </Link>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
     
     
       <FinalCTA />

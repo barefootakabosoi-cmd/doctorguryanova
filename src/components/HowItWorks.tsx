@@ -1,22 +1,27 @@
 const steps = [
-  { num: "01", title: "Выбор времени", text: "Вы выбираете удобную дату и время для онлайн-встречи прямо на сайте." },
-  { num: "02", title: "Оплата и данные", text: "Заполняете краткую форму с симптомами и оплачиваете консультацию." },
-  { num: "03", title: "Ссылка на встречу", text: "После оплаты вы получаете ссылку на видеоконсультацию в Jitsi Meet." },
-  { num: "04", title: "Консультация", text: "На встрече разбираем симптомы, результаты МРТ/КТ и составляем план действий." },
+  { num: "01", title: "Выберите время", text: "Укажите направление, удобную дату и свободное время." },
+  { num: "02", title: "Оплатите консультацию", text: "Заполните короткую форму и перейдите к защищённой оплате." },
+  { num: "03", title: "Получите ссылку", text: "Письмо с подтверждением и ссылкой на встречу придёт на email." },
+  { num: "04", title: "Встретьтесь с врачом", text: "Откройте ссылку в браузере и подготовьте результаты обследований." },
 ];
 
 export default function HowItWorks() {
   return (
-    <section className="max-w-6xl mx-auto px-6 py-16">
-      <h2 className="text-3xl font-serif text-center mb-12 text-charcoal">Как проходит онлайн-приём</h2>
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
-        {steps.map((step) => (
-          <div key={step.num} className="text-center">
-            <div className="text-4xl font-serif text-gold/30 mb-2">{step.num}</div>
-            <h3 className="text-lg font-medium text-charcoal mb-2">{step.title}</h3>
-            <p className="text-sm text-charcoal/60 leading-relaxed">{step.text}</p>
-          </div>
-        ))}
+    <section className="bg-pine py-20 text-white sm:py-24">
+      <div className="mx-auto max-w-6xl px-6">
+        <div className="max-w-2xl">
+          <h2 className="font-serif text-4xl">От записи до встречи — четыре шага</h2>
+          <p className="mt-4 leading-7 text-white/65">Весь процесс занимает несколько минут. Ссылка на видеоприём остаётся в письме.</p>
+        </div>
+        <ol className="mt-12 grid gap-px overflow-hidden border border-white/15 bg-white/15 md:grid-cols-4">
+          {steps.map((step) => (
+            <li key={step.num} className="bg-pine p-6 lg:p-7">
+              <span className="font-serif text-3xl text-gold-light">{step.num}</span>
+              <h3 className="mt-8 text-lg font-semibold">{step.title}</h3>
+              <p className="mt-3 text-sm leading-6 text-white/65">{step.text}</p>
+            </li>
+          ))}
+        </ol>
       </div>
     </section>
   );

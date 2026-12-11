@@ -1,37 +1,37 @@
 import { Metadata } from "next";
-import Link from "next/link";
+import Navbar from "@/components/Navbar";
+import Footer from "@/components/Footer";
 import ServiceFaq from "@/components/ServiceFaq";
+import ServiceCta from "@/components/ServiceCta";
 
 export const metadata: Metadata = {
-  title: 'Остеопатия',
-  description: 'Консультация остеопата онлайн. Лечение болей в спине, шее, суставах мягкими техниками. Опытный врач-невролог, остеопат. Запись на консультацию.',
-  alternates: { canonical: '/osteopatiya' },
-  openGraph: {
-    title: 'Остеопатия',
-    description: 'Консультация остеопата онлайн. Лечение болей в спине, шее, суставах мягкими техниками. Опытный врач-невролог, остеопат. Запись на консультацию.',
-  },
+  title: "Остеопатия",
+  description: "Онлайн-консультация остеопата. Разбор болей в спине, шее и ограничений движения. Запись на видеоприём.",
+  alternates: { canonical: "/osteopatiya" },
+  openGraph: { title: "Остеопатия", description: "Онлайн-консультация остеопата. Запись на видеоприём." },
 };
 
 export const dynamic = "force-dynamic";
 
 export default function Page() {
   return (
-    <main className="max-w-4xl mx-auto px-4 py-12">
-      <article className="prose prose-slate max-w-none">
-        <h1 className="text-3xl font-bold text-charcoal mb-6">Остеопатия</h1>
-        
-        <div className="article-content" dangerouslySetInnerHTML={{ __html: '<p>Остеопатия — это целостный подход к диагностике и лечению нарушений в организме через работу с мышечно-скелетной системой. Врач-остеопат ищет первопричину боли, а не просто снимает симптомы.</p><h2>Что лечит остеопат</h2><ul><li>Боли в позвоночнике (остеохондроз, грыжи, протрузии).</li><li>Головные боли, мигрени, головокружения.</li><li>Ограничение подвижности суставов, скованность.</li><li>Вегетативные дисфункции (ВСД, панические атаки).</li></ul><h2>Как проходит онлайн-консультация</h2><p>Во время видеоприёма врач проводит сбор анамнеза и функциональный тест. Вы сможете показать, как двигаетесь, где чувствуете дискомфорт. Врач оценит вашу осанку, асимметрию тела и назначит план лечения.</p>' }} />
-
-        <div className="mt-10 p-6 bg-gold/5 rounded-lg text-center">
-          <h2 className="text-xl font-bold text-charcoal mb-2">Нужна консультация?</h2>
-          <p className="text-charcoal/60 mb-4">Запишитесь на онлайн-приём к врачу с 49-летним стажем.</p>
-          <Link href="/#booking" className="inline-block bg-teal-600 text-cream px-6 py-3 rounded-lg font-medium hover:bg-teal-700 transition-colors">
-            Записаться на приём
-          </Link>
+    <>
+      <Navbar />
+      <main className="bg-white">
+        <header className="bg-sage px-6 py-16 text-center sm:py-24">
+          <p className="text-sm font-semibold text-spruce">Движение без скованности</p>
+          <h1 className="mx-auto mt-4 max-w-3xl font-serif text-5xl leading-tight text-pine sm:text-6xl">Остеопатия</h1>
+          <p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-ink/65">Функциональная оценка движений, осанки и мышечного напряжения во время видеоконсультации.</p>
+        </header>
+        <div className="mx-auto max-w-3xl px-6 py-14">
+          <article className="prose prose-lg prose-slate max-w-none prose-headings:font-serif prose-headings:text-pine prose-p:leading-8">
+            <div dangerouslySetInnerHTML={{ __html: '<p>Остеопатия — подход к оценке нарушений в работе опорно-двигательного аппарата и мягких тканей. На консультации важно понять, какие факторы связаны с болью и ограничением движений.</p><h2>С чем можно обратиться</h2><ul><li>Боли в спине и шее, скованность движений.</li><li>Головные боли и головокружения — после оценки возможных причин.</li><li>Ограничение подвижности суставов.</li><li>Мышечное напряжение и дискомфорт после нагрузок.</li></ul><h2>Как проходит онлайн-консультация</h2><p>Во время видеоприёма врач собирает анамнез и предлагает простые функциональные тесты. Вы показываете движения, которые вызывают дискомфорт. По итогам врач обсуждает возможные причины симптомов и дальнейший план обследования или лечения.</p>' }} />
+          </article>
+          <ServiceCta title="Разобрать причины боли и ограничения движений" />
+          <ServiceFaq serviceName="Остеопатии" />
         </div>
-
-        <ServiceFaq serviceName="Остеопатии" />
-      </article>
-    </main>
+      </main>
+      <Footer />
+    </>
   );
 }

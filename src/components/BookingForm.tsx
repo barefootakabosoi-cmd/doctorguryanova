@@ -168,12 +168,12 @@ export default function BookingForm() {
   }
 
   return (
-    <section id="booking" className="max-w-3xl mx-auto px-6 py-16">
-      <div className="bg-cream rounded-3xl shadow-xl shadow-slate-200/30 border border-charcoal/5 overflow-hidden">
-        <div className="bg-charcoal p-8 text-cream rounded-t-3xl">
-          <p className="text-xs font-semibold text-gold uppercase tracking-widest mb-2">Запись на приём</p>
-          <h3 className="text-2xl font-bold mb-2">Запишитесь на онлайн-консультацию</h3>
-          <p className="text-cream/60 text-sm">Подтверждение и ссылку на консультацию отправим на email</p>
+    <section id="booking" className="mx-auto max-w-4xl scroll-mt-24 px-6 py-20">
+      <div className="overflow-hidden border border-pine/15 bg-white shadow-[0_24px_70px_rgba(23,63,58,0.10)]">
+        <div className="border-l-8 border-gold bg-pine p-8 text-white sm:p-10">
+          <p className="mb-2 text-sm font-semibold text-gold-light">Запись на приём</p>
+          <h2 className="font-serif text-3xl">Запишитесь на онлайн-консультацию</h2>
+          <p className="mt-2 text-sm text-white/65">Подтверждение и ссылку на консультацию отправим на email</p>
         </div>
         <div className="p-8">
           {step === 1 && (

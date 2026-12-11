@@ -2,27 +2,22 @@ import Link from "next/link";
 
 export default function Navbar() {
   return (
-    <header className="sticky top-0 z-50 bg-cream/90 backdrop-blur-md border-b border-gold/20">
-      <nav className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between">
-        <Link href="/" className="font-serif text-lg sm:text-xl text-charcoal">
-          Гурьянова <span className="text-gold">В.А.</span>
+    <header className="sticky top-0 z-50 border-b border-pine/10 bg-porcelain/95 backdrop-blur-md">
+      <nav className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
+        <Link href="/" className="whitespace-nowrap font-serif text-sm sm:text-lg lg:text-xl text-pine">
+          Гурьянова <span className="text-gold-dark">В.А.</span>
         </Link>
 
-        <div className="hidden md:flex items-center gap-6 lg:gap-8 text-sm font-medium text-charcoal/70">
-          <Link href="/nevrologiya" className="hover:text-gold transition-colors">Неврология</Link>
-          <Link href="/refleksoterapiya" className="hover:text-gold transition-colors">Рефлексотерапия</Link>
-          <Link href="/girudoterapiya" className="hover:text-gold transition-colors">Гирудотерапия</Link>
-          <Link href="/osteopatiya" className="hover:text-gold transition-colors">Остеопатия</Link>
-          <Link href="/manualnaya-terapiya" className="hover:text-gold transition-colors">Мануальная терапия</Link>
-          <Link href="/blog" className="hover:text-gold transition-colors">Блог</Link>
+        <div className="hidden items-center gap-5 text-sm font-medium text-ink/65 xl:flex">
+          <Link href="/nevrologiya" className="hover:text-pine">Неврология</Link>
+          <Link href="/refleksoterapiya" className="hover:text-pine">Рефлексотерапия</Link>
+          <Link href="/girudoterapiya" className="hover:text-pine">Гирудотерапия</Link>
+          <Link href="/osteopatiya" className="hover:text-pine">Остеопатия</Link>
+          <Link href="/manualnaya-terapiya" className="hover:text-pine">Мануальная терапия</Link>
+          <Link href="/blog" className="hover:text-pine">Блог</Link>
         </div>
 
-        <a 
-          href="/#booking" 
-          className="bg-charcoal text-cream px-4 py-2 sm:px-5 sm:py-2.5 rounded-full text-xs sm:text-sm font-medium hover:bg-gold transition-all duration-300 whitespace-nowrap"
-        >
-          Записаться
-        </a>
+        <div className="flex items-center gap-4"><Link href="/blog" className="text-sm font-medium text-pine xl:hidden">Блог</Link><a href="/#booking" className="whitespace-nowrap bg-pine px-3 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-spruce sm:px-5">Записаться</a></div>
       </nav>
     </header>
   );

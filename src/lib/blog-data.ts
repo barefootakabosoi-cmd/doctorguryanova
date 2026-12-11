@@ -17,19 +17,7 @@ export interface BlogPost {
 }
 
 // Статичные статьи (fallback)
-export const blogPosts: BlogPost[] = [
-  {
-    slug: "osteohondroz-shejnogo-otdela-simptomy",
-    title: "Остеохондроз шейного отдела: 7 ранних симптомов",
-    excerpt: "Шейный остеохондроз — одна из самых частых причин головных болей и головокружений. Узнайте 7 ранних симптомов, которые нельзя игнорировать.",
-    content: `<h2>Что такое остеохондроз шейного отдела</h2><p>...</p><h2>7 ранних симптомов</h2><ul><li><strong>Головные боли в затылке</strong></li><li><strong>Головокружение при резких движениях</strong></li></ul>`,
-    keywords: ["остеохондроз шейного отдела", "симптомы остеохондроза"],
-    type: "seo",
-    publishedAt: "2026-07-29",
-    updatedAt: "2026-07-29",
-    readTime: 8,
-  },
-];
+export const blogPosts: BlogPost[] = [];
 
 const redis = new Redis({
   url: process.env.KV_REST_API_URL || "",

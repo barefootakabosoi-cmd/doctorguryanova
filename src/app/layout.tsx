@@ -15,8 +15,8 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     locale: "ru_RU",
+    images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: "Гурьянова Валентина Андреевна — онлайн-консультация невролога" }],
     siteName: "Доктор Гурьянова",
-    images: [{ url: "/og-image.jpg", width: 1200, height: 630, alt: "Доктор Гурьянова — невролог, рефлексотерапевт" }],
   },
 }
 

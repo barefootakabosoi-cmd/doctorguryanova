@@ -1,37 +1,42 @@
 import { Metadata } from "next";
-import Link from "next/link";
+import Navbar from "@/components/Navbar";
+import Footer from "@/components/Footer";
 import ServiceFaq from "@/components/ServiceFaq";
+import ServiceCta from "@/components/ServiceCta";
 
 export const metadata: Metadata = {
-  title: 'Гирудотерапия (лечение пиявками)',
-  description: 'Гирудотерапия онлайн: консультация по лечению пиявками. Показания, противопоказания, схема сеансов. Опытный гирудотерапевт. Запись на приём.',
-  alternates: { canonical: '/girudoterapiya' },
-  openGraph: {
-    title: 'Гирудотерапия (лечение пиявками)',
-    description: 'Гирудотерапия онлайн: консультация по лечению пиявками. Показания, противопоказания, схема сеансов. Опытный гирудотерапевт. Запись на приём.',
-  },
+  title: "Гирудотерапия (лечение пиявками)",
+  description: "Онлайн-консультация по гирудотерапии. Оценка показаний и противопоказаний, подготовка к процедуре. Запись на приём.",
+  alternates: { canonical: "/girudoterapiya" },
+  openGraph: { title: "Гирудотерапия (лечение пиявками)", description: "Онлайн-консультация по гирудотерапии. Запись на приём." },
 };
 
 export const dynamic = "force-dynamic";
 
 export default function Page() {
   return (
-    <main className="max-w-4xl mx-auto px-4 py-12">
-      <article className="prose prose-slate max-w-none">
-        <h1 className="text-3xl font-bold text-charcoal mb-6">Гирудотерапия (лечение пиявками)</h1>
-        
-        <div className="article-content" dangerouslySetInnerHTML={{ __html: '<p>Гирудотерапия — это метод лечения с использованием медицинских пиявок. Слюна пиявки содержит более 100 биологически активных веществ, которые оказывают противовоспалительное, противоотёчное и иммуномодулирующее действие.</p><h2>Показания к гирудотерапии</h2><ul><li><strong>Сосудистые патологии:</strong> варикозное расширение вен, тромбофлебит.</li><li><strong>Неврология:</strong> мигрень, последствия инсульта, невралгии.</li><li><strong>Суставы:</strong> артрозы, артриты, остеохондроз.</li></ul><h2>Преимущества онлайн-консультации</h2><p>Постановка пиявок — это медицинская процедура, требующая очного визита. Однако онлайн-консультация гирудотерапевта важна для оценки показаний, исключения противопоказаний и составления схемы лечения, с которым вы пойдёте к специалисту в своём городе.</p>' }} />
-
-        <div className="mt-10 p-6 bg-gold/5 rounded-lg text-center">
-          <h2 className="text-xl font-bold text-charcoal mb-2">Нужна консультация?</h2>
-          <p className="text-charcoal/60 mb-4">Запишитесь на онлайн-приём к врачу с 49-летним стажем.</p>
-          <Link href="/#booking" className="inline-block bg-teal-600 text-cream px-6 py-3 rounded-lg font-medium hover:bg-teal-700 transition-colors">
-            Записаться на приём
-          </Link>
+    <>
+      <Navbar />
+      <main>
+        <header className="bg-pine text-white">
+          <div className="mx-auto max-w-6xl px-6 py-16 sm:py-20">
+            <p className="text-sm font-semibold text-gold-light">Подготовка к процедуре</p>
+            <h1 className="mt-4 max-w-3xl font-serif text-4xl leading-tight sm:text-5xl">Гирудотерапия</h1>
+            <p className="mt-6 max-w-2xl text-lg leading-8 text-white/70">Онлайн-консультация перед лечением медицинскими пиявками: показания, ограничения и план действий.</p>
+          </div>
+        </header>
+        <div className="mx-auto grid max-w-6xl gap-12 px-6 py-14 lg:grid-cols-[1fr_340px]">
+          <div>
+            <article className="prose prose-lg prose-slate max-w-none prose-headings:font-serif prose-headings:text-pine prose-p:leading-8">
+              <div dangerouslySetInnerHTML={{ __html: '<p>Гирудотерапия — лечебное применение медицинских пиявок. Как и любая медицинская процедура, она требует предварительной оценки состояния пациента и учёта противопоказаний.</p><h2>Что важно обсудить до процедуры</h2><ul><li>Текущие заболевания, жалобы и ранее проведённое лечение.</li><li>Принимаемые лекарства, особенно средства, влияющие на свёртываемость крови.</li><li>Результаты анализов и обследований, если они есть.</li></ul><h2>Зачем нужна онлайн-консультация</h2><p>Постановка пиявок проводится очно. На видеоприёме врач поможет оценить целесообразность процедуры, расскажет о подготовке и определит, какие вопросы необходимо обсудить со специалистом перед очным визитом.</p>' }} />
+            </article>
+            <div className="lg:hidden"><ServiceCta title="Подготовиться к консультации гирудотерапевта" /></div>
+            <ServiceFaq serviceName="Гирудотерапии" />
+          </div>
+          <div className="hidden lg:block"><div className="sticky top-28"><ServiceCta title="Подготовиться к процедуре" /><p className="px-2 text-sm leading-6 text-ink/65">Онлайн-консультация не заменяет очную медицинскую процедуру.</p></div></div>
         </div>
-
-        <ServiceFaq serviceName="Гирудотерапии" />
-      </article>
-    </main>
+      </main>
+      <Footer />
+    </>
   );
 }

@@ -9,13 +9,13 @@ const diseases = [
 
 export default function SEOSections() {
   return (
-    <section className="max-w-4xl mx-auto px-6 py-16">
-      <div className="bg-white rounded-2xl border border-charcoal/10 p-8 md:p-12 shadow-sm">
-        <h2 className="text-3xl font-serif text-center mb-8 text-charcoal">Что лечит невролог</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+    <section className="bg-white px-6 py-20">
+      <div className="mx-auto max-w-5xl">
+        <h2 className="font-serif text-3xl text-pine">С какими симптомами можно обратиться</h2>
+        <div className="mt-8 grid grid-cols-1 gap-x-12 md:grid-cols-2">
           {diseases.map((d, i) => (
-            <div key={i} className="flex items-center gap-3 text-charcoal/80">
-              <span className="text-gold text-xl">•</span>
+            <div key={i} className="flex items-center gap-3 border-t border-pine/15 py-4 text-ink/75">
+              <span className="h-1.5 w-1.5 rounded-full bg-gold" />
               <span>{d}</span>
             </div>
           ))}

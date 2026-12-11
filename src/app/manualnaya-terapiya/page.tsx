@@ -1,37 +1,42 @@
 import { Metadata } from "next";
-import Link from "next/link";
+import Navbar from "@/components/Navbar";
+import Footer from "@/components/Footer";
 import ServiceFaq from "@/components/ServiceFaq";
+import ServiceCta from "@/components/ServiceCta";
 
 export const metadata: Metadata = {
-  title: 'Мануальная терапия',
-  description: 'Консультация мануального терапевта онлайн. Снятие острых болей в спине и шее. Безопасные техники, врач с 49-летним стажем. Запись на видеоприём.',
-  alternates: { canonical: '/manualnaya-terapiya' },
-  openGraph: {
-    title: 'Мануальная терапия',
-    description: 'Консультация мануального терапевта онлайн. Снятие острых болей в спине и шее. Безопасные техники, врач с 49-летним стажем. Запись на видеоприём.',
-  },
+  title: "Мануальная терапия",
+  description: "Онлайн-консультация мануального терапевта. Разбор болей в спине и шее, мягкие техники самостоятельной работы. Запись на видеоприём.",
+  alternates: { canonical: "/manualnaya-terapiya" },
+  openGraph: { title: "Мануальная терапия", description: "Онлайн-консультация мануального терапевта. Запись на видеоприём." },
 };
 
 export const dynamic = "force-dynamic";
 
 export default function Page() {
   return (
-    <main className="max-w-4xl mx-auto px-4 py-12">
-      <article className="prose prose-slate max-w-none">
-        <h1 className="text-3xl font-bold text-charcoal mb-6">Мануальная терапия</h1>
-        
-        <div className="article-content" dangerouslySetInnerHTML={{ __html: '<p>Мануальная терапия — это метод лечения заболеваний опорно-двигательного аппарата с помощью рук врача. Применяется для восстановления подвижности суставов, снятия мышечных блоков и устранения острых болевых синдромов.</p><h2>Когда необходима мануальная терапия</h2><ul><li>Острая боль в пояснице (люмбаго, ишиас).</li><li>Боли в шее, отдающие в руку (цервикалгия).</li><li>Защемление седалищного нерва.</li><li>Мышечные спазмы, ограничение движений.</li></ul><h2>Лечение онлайн</h2><p>В условиях удалённого приёма врач снимет диагноз, назначит медикаментозную поддержку и покажет техники постизометрической релаксации (ПИР) — специальные мягкие движения, которые вы сделаете сами под руководством врача, чтобы снять спазм прямо во время звонка.</p>' }} />
-
-        <div className="mt-10 p-6 bg-gold/5 rounded-lg text-center">
-          <h2 className="text-xl font-bold text-charcoal mb-2">Нужна консультация?</h2>
-          <p className="text-charcoal/60 mb-4">Запишитесь на онлайн-приём к врачу с 49-летним стажем.</p>
-          <Link href="/#booking" className="inline-block bg-teal-600 text-cream px-6 py-3 rounded-lg font-medium hover:bg-teal-700 transition-colors">
-            Записаться на приём
-          </Link>
+    <>
+      <Navbar />
+      <main className="bg-porcelain">
+        <div className="mx-auto max-w-6xl px-6 py-14 sm:py-20">
+          <header className="border-t-8 border-pine bg-white px-7 py-10 sm:ml-12 sm:max-w-3xl sm:px-12 sm:py-14">
+            <p className="text-sm font-semibold text-spruce">Боль в спине и шее</p>
+            <h1 className="mt-4 font-serif text-4xl leading-tight text-pine sm:text-5xl">Мануальная терапия</h1>
+            <p className="mt-5 text-lg leading-8 text-ink/65">Разбор симптомов и мягкие упражнения под наблюдением врача.</p>
+          </header>
+          <div className="mt-14 grid gap-10 md:grid-cols-[1fr_240px]">
+            <div>
+              <article className="prose prose-lg prose-slate max-w-none prose-headings:font-serif prose-headings:text-pine prose-p:leading-8">
+                <div dangerouslySetInnerHTML={{ __html: '<p>Мануальная терапия — метод работы с суставами и мягкими тканями. Выбор техник зависит от причины боли, состояния пациента и противопоказаний.</p><h2>Когда нужна оценка специалиста</h2><ul><li>Острая или повторяющаяся боль в пояснице.</li><li>Боли в шее, отдающие в руку.</li><li>Мышечные спазмы и ограничение движений.</li></ul><h2>Что можно сделать онлайн</h2><p>На удалённом приёме врач изучит жалобы и результаты обследований, оценит движения и при отсутствии противопоказаний покажет мягкие техники постизометрической релаксации. Это упражнения, которые пациент выполняет самостоятельно под руководством врача.</p>' }} />
+              </article>
+              <ServiceCta title="Обсудить безопасный план работы с болью" />
+              <ServiceFaq serviceName="Мануальной терапии" />
+            </div>
+            <aside className="h-fit border-y border-gold/60 py-5 text-sm leading-7 text-ink/65"><strong className="mb-2 block text-pine">Важно</strong>Резкая боль, слабость в конечностях или нарушение чувствительности требуют своевременной очной оценки врача.</aside>
+          </div>
         </div>
-
-        <ServiceFaq serviceName="Мануальной терапии" />
-      </article>
-    </main>
+      </main>
+      <Footer />
+    </>
   );
 }

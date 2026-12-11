@@ -38,21 +38,21 @@ export default function ServiceFaq({ serviceName }: { serviceName: string }) {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
       <h2 className="text-2xl font-bold text-charcoal mb-6">
-        Частые вопросы — {serviceName}
+        Частые вопросы: {serviceName}
       </h2>
-      <div className="space-y-4">
+      <div className="border-t border-pine/15">
         {BASE_QA.map((item) => (
           <details
             key={item.q}
-            className="group border border-slate-200 rounded-lg p-4 open:bg-slate-50"
+            className="group border-b border-pine/15 py-5 open:bg-sage/20"
           >
-            <summary className="font-medium text-charcoal cursor-pointer list-none flex justify-between items-center">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-5 px-3 font-medium text-pine">
               {item.q}
               <span className="text-charcoal/40 group-open:rotate-45 transition-transform text-xl leading-none">
                 +
               </span>
             </summary>
-            <p className="mt-3 text-charcoal/70">{item.a}</p>
+            <p className="mt-3 px-3 leading-7 text-ink/65">{item.a}</p>
           </details>
         ))}
       </div>

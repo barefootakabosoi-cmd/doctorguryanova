@@ -1,74 +1,43 @@
+import Image from "next/image";
+
+const credentials = [
+  ["49 лет", "клинической практики"],
+  ["Высшая категория", "квалификация врача"],
+  ["1-й МГМУ", "им. И. М. Сеченова"],
+  ["Онлайн", "из любой точки мира"],
+];
+
 export default function Hero() {
   return (
-    <section className="relative overflow-hidden bg-cream">
-      <div className="absolute inset-0 -z-10">
-        <div className="absolute top-0 left-1/4 w-96 h-96 bg-gold/10 rounded-full blur-3xl"></div>
-        <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-charcoal/5 rounded-full blur-3xl"></div>
-      </div>
-
-      {/* Уменьшили вертикальные отступы (pt-12 вместо pt-20) */}
-      <div className="max-w-6xl mx-auto px-6 pt-12 pb-8 md:pt-16 md:pb-10">
-        <div className="grid md:grid-cols-2 gap-8 md:gap-12 items-center">
-          <div className="text-center md:text-left">
-            <span className="block text-sm font-medium text-gold uppercase tracking-wider mb-4">
-              Валентина Андреевна Гурьянова
-            </span>
-
-            {/* Уменьшили максимальный размер шрифта и отступ (mb-4) */}
-            <h1 className="text-4xl md:text-5xl font-serif text-charcoal mb-4 leading-tight">
-              Онлайн-консультация <span className="text-gold">невролога</span>
-            </h1>
-
-            {/* Уменьшили отступ (mb-8) */}
-            <p className="text-lg text-charcoal/60 max-w-xl mx-auto md:mx-0 mb-8 leading-relaxed">
-              Разбор симптомов, результатов обследований и медицинских заключений. Помощь в выборе дальнейшей тактики.
-            </p>
-
-            <div className="flex flex-col sm:flex-row gap-4 justify-center md:justify-start">
-              <a 
-                href="/#booking" 
-                className="bg-charcoal text-cream px-8 py-4 rounded-full text-base font-medium hover:bg-gold transition-all duration-300 shadow-lg"
-              >
-                Записаться на консультацию
-              </a>
-              <a 
-                href="#about" 
-                className="border border-charcoal/20 text-charcoal px-8 py-4 rounded-full text-base font-medium hover:border-gold hover:text-gold transition-all duration-300"
-              >
-                Узнать о враче
-              </a>
+    <section className="overflow-hidden border-b border-pine/10 bg-porcelain">
+      <div className="mx-auto grid max-w-7xl lg:min-h-[680px] lg:grid-cols-[1.08fr_.92fr]">
+        <div className="flex items-center px-6 py-14 sm:px-10 lg:px-14 lg:py-20">
+          <div className="max-w-2xl">
+            <p className="mb-5 text-base text-spruce">Валентина Андреевна Гурьянова</p>
+            <h1 className="font-serif text-4xl leading-[1.08] tracking-tight text-pine sm:text-5xl lg:text-6xl">Онлайн-консультация невролога</h1>
+            <p className="mt-6 max-w-xl text-lg leading-8 text-ink/70">Разберём симптомы, результаты обследований и медицинские заключения. Вы получите понятное объяснение ситуации и план дальнейших действий.</p>
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+              <a href="/#booking" className="inline-flex items-center justify-center bg-pine px-7 py-4 text-base font-semibold text-white transition-colors hover:bg-spruce">Выбрать время приёма</a>
+              <a href="#about" className="inline-flex items-center justify-center border border-pine/25 px-7 py-4 text-base font-medium text-pine transition-colors hover:border-pine hover:bg-white/60">Познакомиться с врачом</a>
             </div>
-          </div>
-
-          <div className="relative flex justify-center md:justify-end">
-            <div className="absolute inset-0 bg-gold/20 rounded-full blur-3xl transform translate-x-4 translate-y-4"></div>
-            <img 
-              src="/images/doctor-hero.jpg" 
-              alt="Гурьянова Валентина Андреевна - невролог" 
-              /* Добавлен object-top (чтобы было видно лицо и плечи), уменьшена высота до h-[420px] md:h-[480px] и max-w-sm для портретной пропорции */
-              className="relative rounded-2xl shadow-2xl object-cover object-top h-[420px] md:h-[480px] w-full max-w-sm border-4 border-white"
-            />
+            <p className="mt-5 text-sm leading-6 text-ink/65">Консультация проходит в браузере — устанавливать приложение не нужно.</p>
           </div>
         </div>
-
-        {/* Уменьшили отступы для блока доказательств (mt-10 и pt-6) */}
-        <div className="mt-10 md:mt-12 grid grid-cols-2 md:grid-cols-4 gap-6 border-t border-charcoal/10 pt-6">
-          <div className="text-center">
-            <div className="text-2xl md:text-3xl font-serif text-gold mb-1">49 лет</div>
-            <div className="text-sm text-charcoal/60">клинической практики</div>
+        <div className="relative flex items-end justify-center bg-sage px-8 pt-8 sm:px-16 lg:px-10 lg:pt-14">
+          <div className="w-full max-w-[470px] overflow-hidden rounded-t-[220px] border-x border-t border-white/70 bg-white/45">
+            <Image src="/images/doctor-about.jpg" alt="Врач-невролог Гурьянова Валентина Андреевна" width={1200} height={1600} priority className="h-auto w-full object-contain" />
           </div>
-          <div className="text-center">
-            <div className="text-lg md:text-xl font-serif text-gold mb-1">Высшая категория</div>
-            <div className="text-sm text-charcoal/60">подтверждённый статус</div>
-          </div>
-          <div className="text-center">
-            <div className="text-lg md:text-xl font-serif text-gold mb-1">1-й МГМУ</div>
-            <div className="text-sm text-charcoal/60">им. И. М. Сеченова</div>
-          </div>
-          <div className="text-center">
-            <div className="text-lg md:text-xl font-serif text-gold mb-1">Онлайн</div>
-            <div className="text-sm text-charcoal/60">из любой точки мира</div>
-          </div>
+          <p className="absolute bottom-5 right-5 hidden bg-porcelain px-4 py-3 text-sm text-pine shadow-sm sm:block">Врач-невролог · рефлексотерапевт</p>
+        </div>
+      </div>
+      <div className="border-t border-pine/10 bg-white">
+        <div className="mx-auto grid max-w-7xl grid-cols-2 px-6 sm:px-10 lg:grid-cols-4 lg:px-14">
+          {credentials.map(([value, label]) => (
+            <div key={value} className="border-b border-pine/10 py-6 pr-4 odd:border-r lg:border-b-0 lg:border-r lg:px-6 lg:py-7 lg:first:pl-0 lg:last:border-r-0">
+              <p className="font-serif text-xl text-pine">{value}</p>
+              <p className="mt-1 text-sm text-ink/65">{label}</p>
+            </div>
+          ))}
         </div>
       </div>
     </section>

@@ -1,3 +1,30 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background: #F4F7F6;
+    color: #172321;
+  }
+
+  ::selection {
+    background: #DDEAE5;
+    color: #173F3A;
+  }
+
+  :focus-visible {
+    outline: 3px solid #C5A059;
+    outline-offset: 4px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
