@@ -1,6 +1,7 @@
 export const metadata = {
   title: "Оферта и реквизиты — Гурьянова В.А.",
   description: "Публичная оферта на консультационные услуги по вопросам здоровья",
+  alternates: { canonical: "/requisites" },
 }
 
 export default function RequisitesPage() {

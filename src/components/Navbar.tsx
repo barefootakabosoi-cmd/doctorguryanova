@@ -13,6 +13,7 @@ export default function Navbar() {
           <Link href="/refleksoterapiya" className="hover:text-gold transition-colors">Рефлексотерапия</Link>
           <Link href="/girudoterapiya" className="hover:text-gold transition-colors">Гирудотерапия</Link>
           <Link href="/osteopatiya" className="hover:text-gold transition-colors">Остеопатия</Link>
+          <Link href="/manualnaya-terapiya" className="hover:text-gold transition-colors">Мануальная терапия</Link>
           <Link href="/blog" className="hover:text-gold transition-colors">Блог</Link>
         </div>
 

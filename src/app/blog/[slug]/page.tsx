@@ -56,8 +56,8 @@ export default async function PostPage({ params }: PageProps) {
           description: post.excerpt,
           datePublished: post.publishedAt,
           dateModified: post.updatedAt,
-          author: { "@type": "Person", name: "Гурьянова Виктория Александровна", jobTitle: "Врач-невролог" },
-          publisher: { "@type": "Organization", name: "Клиника доктора Гурьяновой" },
+          author: { "@type": "Person", name: "Гурьянова Валентина Андреевна", jobTitle: "Врач-невролог" },
+          publisher: { "@type": "Person", name: "Гурьянова Валентина Андреевна", url: siteUrl },
           mainEntityOfPage: `${siteUrl}/blog/${post.slug}`,
         }),
       }}

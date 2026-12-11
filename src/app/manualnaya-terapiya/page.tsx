@@ -5,6 +5,7 @@ import ServiceFaq from "@/components/ServiceFaq";
 export const metadata: Metadata = {
   title: 'Мануальная терапия',
   description: 'Консультация мануального терапевта онлайн. Снятие острых болей в спине и шее. Безопасные техники, врач с 49-летним стажем. Запись на видеоприём.',
+  alternates: { canonical: '/manualnaya-terapiya' },
   openGraph: {
     title: 'Мануальная терапия',
     description: 'Консультация мануального терапевта онлайн. Снятие острых болей в спине и шее. Безопасные техники, врач с 49-летним стажем. Запись на видеоприём.',

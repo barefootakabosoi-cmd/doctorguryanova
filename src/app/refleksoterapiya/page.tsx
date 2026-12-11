@@ -5,6 +5,7 @@ import ServiceFaq from "@/components/ServiceFaq";
 export const metadata: Metadata = {
   title: 'Рефлексотерапия (иглоукалывание)',
   description: 'Лечение иглоукалыванием online и offline. Рефлексотерапевт с 49-летним стажем. Снятие боли, лечение остеохондроза, мигрени. Запись на консультацию.',
+  alternates: { canonical: '/refleksoterapiya' },
   openGraph: {
     title: 'Рефлексотерапия (иглоукалывание)',
     description: 'Лечение иглоукалыванием online и offline. Рефлексотерапевт с 49-летним стажем. Снятие боли, лечение остеохондроза, мигрени. Запись на консультацию.',

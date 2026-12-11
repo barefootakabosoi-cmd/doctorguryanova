@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { Metadata } from "next";
 
 export const revalidate = 300;
 
@@ -14,6 +15,10 @@ import HowItWorks from "@/components/HowItWorks"
 import FinalCTA from "@/components/FinalCTA"
 import SEOSections from "@/components/SEOSections"
 import Footer from "@/components/Footer"
+
+export const metadata: Metadata = {
+  alternates: { canonical: "/" },
+};
 
 const physicianJsonLd = {
   "@context": "https://schema.org",

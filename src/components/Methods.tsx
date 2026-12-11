@@ -4,12 +4,13 @@ export default function Methods() {
     { title: "Рефлексотерапия", desc: "Иглоукалывание и точечный массаж для снятия боли и восстановления тонуса.", href: "/refleksoterapiya" },
     { title: "Гирудотерапия", desc: "Лечение медицинскими пиявками: улучшение кровообращения, снятие воспалений.", href: "/girudoterapiya" },
     { title: "Остеопатия", desc: "Мягкие мануальные техники для восстановления подвижности суставов и позвоночника.", href: "/osteopatiya" },
+    { title: "Мануальная терапия", desc: "Индивидуальный разбор болей в спине и шее и безопасных методов мануальной терапии.", href: "/manualnaya-terapiya" },
   ];
 
   return (
     <section className="max-w-6xl mx-auto px-6 py-16">
       <h2 className="text-3xl font-serif text-center mb-12 text-charcoal">Методы лечения</h2>
-      <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
         {methods.map((m) => (
           <a 
             key={m.title} 

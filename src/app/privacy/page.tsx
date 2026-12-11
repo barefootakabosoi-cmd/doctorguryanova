@@ -1,6 +1,7 @@
 export const metadata = {
   title: "Политика конфиденциальности — Гурьянова В.А.",
   description: "Политика обработки персональных данных в соответствии с 152-ФЗ РФ",
+  alternates: { canonical: "/privacy" },
 }
 
 export default function PrivacyPage() {

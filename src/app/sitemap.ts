@@ -1,11 +1,12 @@
 // src/app/sitemap.ts
 import { MetadataRoute } from "next";
 import { getAllPosts } from "@/lib/blog-data";
+import { SITE_URL } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const baseUrl = "https://doctorguryanova.ru";
+  const baseUrl = SITE_URL.replace(/\/$/, "");
 
   const staticPages = [
     { url: `${baseUrl}/`, lastModified: new Date(), priority: 1.0 },
@@ -19,6 +20,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${baseUrl}/refleksoterapiya`, lastModified: new Date(), priority: 0.8 },
     { url: `${baseUrl}/girudoterapiya`, lastModified: new Date(), priority: 0.8 },
     { url: `${baseUrl}/osteopatiya`, lastModified: new Date(), priority: 0.8 },
+    { url: `${baseUrl}/manualnaya-terapiya`, lastModified: new Date(), priority: 0.8 },
   ];
 
   const posts = await getAllPosts();

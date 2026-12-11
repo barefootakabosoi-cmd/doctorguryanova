@@ -15,6 +15,7 @@ export default function Footer() {
             <li><Link href="/refleksoterapiya" className="hover:text-gold transition-colors">Рефлексотерапия</Link></li>
             <li><Link href="/girudoterapiya" className="hover:text-gold transition-colors">Гирудотерапия</Link></li>
             <li><Link href="/osteopatiya" className="hover:text-gold transition-colors">Остеопатия</Link></li>
+            <li><Link href="/manualnaya-terapiya" className="hover:text-gold transition-colors">Мануальная терапия</Link></li>
             <li><Link href="/blog" className="hover:text-gold transition-colors">Блог</Link></li>
           </ul>
         </div>

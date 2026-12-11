@@ -7,6 +7,7 @@ import { getAllPosts } from "@/lib/blog-data";
 export const metadata: Metadata = {
   title: "Блог невролога — статьи о здоровье | Гурьянова В.А.",
   description: "Полезные статьи о неврологии, рефлексотерапии, гирудотерапии и остеопатии от врача с 49-летним стажем.",
+  alternates: { canonical: "/blog" },
 };
 
 export const dynamic = "force-dynamic";
