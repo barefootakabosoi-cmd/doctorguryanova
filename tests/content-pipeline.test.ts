@@ -17,7 +17,7 @@ vi.mock("sanitize-html", () => {
 
 vi.mock("../src/lib/pubmed", () => ({
   getPubMedArticles: vi.fn().mockResolvedValue([{
-    title: "Test",
+    title: "Test", authors: ["Author A", "Author B"],
     journal: "J",
     pubDate: "2024",
     abstract: "A",
@@ -29,7 +29,7 @@ vi.mock("../src/lib/pubmed", () => ({
 
 vi.mock("../src/lib/crossref", () => ({ searchCrossRef: vi.fn().mockResolvedValue([]) }));
 vi.mock("../src/lib/seo-keywords", () => ({
-  getRandomCluster: vi.fn().mockReturnValue({ primary: "New Topic", pubmedQuery: "New Query" }),
+  getRandomCluster: vi.fn().mockReturnValue({ primary: "New Topic", pubmedQuery: "New Query", related: [] }),
   getClusterByKeyword: vi.fn()
 }));
 
@@ -119,7 +119,7 @@ describe("Pipeline Evidence-Locked v4", () => {
     const dossier = {
       topic: "Topic", chosenAngle: "Angle", keyFacts: [], whatIsKnown: [], whatIsNotKnown: [], limitations: [], confidence: "medium" as const,
       safeClaims: [{ text: "КПТ улучшает сон", strength: "moderate" as const, evidenceRefs: ["PMID:31927422"] }],
-      evidence: [{ title: "R", journal: "J", pubDate: "2022", abstract: "Systematic review.", url: "https://e.test/r", pmid: "31927422", sourceType: "systematic_review" as const }],
+      evidence: [{ title: "R", authors: ["Author A"], journal: "J", pubDate: "2022", abstract: "Systematic review.", url: "https://e.test/r", pmid: "31927422", sourceType: "systematic_review" as const }],
     };
     // PMID digits inside parentheses must NOT trip the year detector
     const withPmid = validateGeneratedClaims(
@@ -154,7 +154,7 @@ describe("Pipeline Evidence-Locked v4", () => {
 
   it("retry feedback aggregates ALL failed fields, not just the first", async () => {
     mockChat.mockReset();
-    vi.mocked(getRandomCluster).mockReturnValue({ primary: "Pivoted Topic", pubmedQuery: "Pivoted Query", secondary: [], longtail: [] });
+    vi.mocked(getRandomCluster).mockReturnValue({ primary: "Pivoted Topic", pubmedQuery: "Pivoted Query", secondary: [], longtail: [], related: [] });
     // Attempt 1: excerpt AND content invalid in the SAME response -> the
     // feedback line must name both fields at once (anti whack-a-mole).
     const badPair = { choices: [{ message: { content: "[TITLE]Заголовок[/TITLE]\n[EXCERPT]Это доказано.[/EXCERPT]\n[CONTENT]<p>Это доказано.</p>[/CONTENT]\n[TG_TITLE]TG[/TG_TITLE]\n[TG_POST]Пост[/TG_POST]" } }] };
@@ -232,8 +232,8 @@ describe("Pipeline Evidence-Locked v4", () => {
     // (the old bug accepted it because the set was still empty),
     // second draw = a fresh topic.
     vi.mocked(getRandomCluster)
-      .mockReturnValueOnce({ primary: "Initial Topic", pubmedQuery: "Same Query", secondary: [], longtail: [] })
-      .mockReturnValueOnce({ primary: "Pivoted Topic", pubmedQuery: "Pivoted Query", secondary: [], longtail: [] });
+      .mockReturnValueOnce({ primary: "Initial Topic", pubmedQuery: "Same Query", secondary: [], longtail: [], related: [] })
+      .mockReturnValueOnce({ primary: "Pivoted Topic", pubmedQuery: "Pivoted Query", secondary: [], longtail: [], related: [] });
     // attempt-2: default pubmed mock (valid RCT) -> full pass
     mockChat.mockResolvedValueOnce(mockScienceGatePass("Pivoted Topic"));
     mockChat.mockResolvedValueOnce(mockDraft("Draft"));
@@ -253,7 +253,7 @@ describe("Pipeline Evidence-Locked v4", () => {
 
   it("Test 2: Humanizer FAIL x3 -> PIVOT to a new topic (no filler substitution)", async () => {
     mockChat.mockReset();
-    vi.mocked(getRandomCluster).mockReturnValue({ primary: "Pivoted Topic", pubmedQuery: "Pivoted Query", secondary: [], longtail: [] });
+    vi.mocked(getRandomCluster).mockReturnValue({ primary: "Pivoted Topic", pubmedQuery: "Pivoted Query", secondary: [], longtail: [], related: [] });
     // Attempt 1 on "Initial Topic": gate passes, but Humanizer fails 3 times
     mockChat.mockResolvedValueOnce(mockScienceGatePass("Initial Topic"));
     mockChat.mockResolvedValueOnce(mockDraft("Draft 1"));
@@ -296,7 +296,7 @@ describe("Evidence Contract v5 boundary", () => {
   // (no silent empties), so every mock now carries both sections.
   const mockHumanizer = (content: string, tg = "Краткий осторожный вывод. Подробнее на сайте.") => ({ choices: [{ message: { content: `[CONTENT]\n${content}\n[/CONTENT]\n[TG_TITLE]TG[/TG_TITLE]\n[TG_POST]\n${tg}\n[/TG_POST]` } }] });
   const evidence = [{
-    title: "Test", journal: "J", pubDate: "2024", abstract: "A", url: "https://example.test", pmid: "123", sourceType: "rct" as const,
+    title: "Test", authors: ["Author A", "Author B"], journal: "J", pubDate: "2024", abstract: "A", url: "https://example.test", pmid: "123", sourceType: "rct" as const,
   }];
 
   it("rejects legacy string safeClaims from the Science Gate", () => {
@@ -367,32 +367,32 @@ describe("Evidence Contract v5 boundary", () => {
 
 describe("Source eligibility and claim strength", () => {
   const oldStudy = {
-    title: "Small physiotherapy study", journal: "J", pubDate: "2008", abstract: "A small clinical study.",
+    title: "Small physiotherapy study", authors: ["Author A", "Author B"], journal: "J", pubDate: "2008", abstract: "A small clinical study.",
     url: "https://example.test/old", pmid: "11111111",
   };
   const modernReview = {
-    title: "Modern systematic review", journal: "J", pubDate: "2022", abstract: "Systematic review.",
+    title: "Modern systematic review", authors: ["Author A", "Author B"], journal: "J", pubDate: "2022", abstract: "Systematic review.",
     url: "https://example.test/review", pmid: "22222222", sourceType: "systematic_review" as const,
   };
 
   it("drops an unrelated poisoning record and records without an abstract", () => {
     const eligible = filterEligibleEvidence("вегето-сосудистая дистония", [
       oldStudy,
-      { title: "Neurologic disorders in acute dichloroethane poisoning", journal: "J", pubDate: "1978", abstract: "Acute poisoning study.", url: "https://example.test/poison", pmid: "33333333" },
-      { title: "No abstract", journal: "J", pubDate: "2024", abstract: "", url: "https://example.test/empty", pmid: "44444444" },
+      { title: "Neurologic disorders in acute dichloroethane poisoning", authors: ["Author A", "Author B"], journal: "J", pubDate: "1978", abstract: "Acute poisoning study.", url: "https://example.test/poison", pmid: "33333333" },
+      { title: "No abstract", authors: ["Author A", "Author B"], journal: "J", pubDate: "2024", abstract: "", url: "https://example.test/empty", pmid: "44444444" },
     ]);
     expect(eligible).toEqual([oldStudy]);
   });
 
   it("excludes clinical cases, author-branded methods, and unsupported products before the Science Gate", () => {
     const independentReview = {
-      title: "Systematic review of conservative care for neck pain", journal: "J", pubDate: "2023",
+      title: "Systematic review of conservative care for neck pain", authors: ["Author A", "Author B"], journal: "J", pubDate: "2023",
       abstract: "A systematic review of independent trials.", url: "https://example.test/review", pmid: "55555555", sourceType: "systematic_review" as const,
     };
     const rejected = [
-      { title: "Clinical case: cervical pain", journal: "J", pubDate: "2024", abstract: "Single clinical case.", url: "https://example.test/case", pmid: "66666666", sourceType: "clinical_case" as const },
-      { title: "Author's original method for cervical osteochondrosis", journal: "J", pubDate: "2024", abstract: "An author's original method lowered blood pressure.", url: "https://example.test/method", pmid: "77777777" },
-      { title: "Bioregulatory drugs for cervical pain", journal: "J", pubDate: "2025", abstract: "Traumeel S and Zeel T in one patient.", url: "https://example.test/product", doi: "10.1/product" },
+      { title: "Clinical case: cervical pain", authors: ["Author A", "Author B"], journal: "J", pubDate: "2024", abstract: "Single clinical case.", url: "https://example.test/case", pmid: "66666666", sourceType: "clinical_case" as const },
+      { title: "Author's original method for cervical osteochondrosis", authors: ["Author A", "Author B"], journal: "J", pubDate: "2024", abstract: "An author's original method lowered blood pressure.", url: "https://example.test/method", pmid: "77777777" },
+      { title: "Bioregulatory drugs for cervical pain", authors: ["Author A", "Author B"], journal: "J", pubDate: "2025", abstract: "Traumeel S and Zeel T in one patient.", url: "https://example.test/product", doi: "10.1/product" },
       oldStudy,
     ];
 
@@ -413,7 +413,7 @@ describe("Source eligibility and claim strength", () => {
 
   it("infers a synthesis ceiling from the title when no structured type exists", () => {
     const crossrefLike = {
-      title: "Acupuncture for tension-type headache: a systematic review", journal: "J", pubDate: "2021",
+      title: "Acupuncture for tension-type headache: a systematic review", authors: ["Author A", "Author B"], journal: "J", pubDate: "2021",
       abstract: "Synthesis of trials.", url: "https://example.test/crossref", doi: "10.1/crossref",
     };
     expect(maximumClaimStrength(["DOI:10.1/crossref"], [crossrefLike])).toBe("moderate");
@@ -508,7 +508,7 @@ describe("Public-copy contract", () => {
   const dossier = {
     topic: "Topic", chosenAngle: "Angle", keyFacts: [], whatIsKnown: [], whatIsNotKnown: [], limitations: [], confidence: "low" as const,
     safeClaims: [{ text: "Careful claim", strength: "descriptive" as const, evidenceRefs: ["PMID:11111111"] }],
-    evidence: [{ title: "Study", journal: "J", pubDate: "2024", abstract: "A", url: "https://example.test", pmid: "11111111" }],
+    evidence: [{ title: "Study", authors: ["Author A"], journal: "J", pubDate: "2024", abstract: "A", url: "https://example.test", pmid: "11111111" }],
   };
 
   it("rejects internal evidence labels and residual markdown in public output", () => {
@@ -530,7 +530,7 @@ describe("Evidence grounding: drugs and methods", () => {
     keyFacts: ["Факт"], whatIsKnown: ["Известно"], whatIsNotKnown: ["Неизвестно"],
     limitations: ["Данных о персонализации терапии у женщин недостаточно"], confidence: "medium" as const,
     safeClaims: [{ text: "CGRP-антагонисты и ласмидитан рассматриваются как новые препараты для лечения мигрени", strength: "moderate" as const, evidenceRefs: ["PMID:34160823"] }],
-    evidence: [{ title: "AHS consensus", journal: "J", pubDate: "2021", abstract: "Consensus.", url: "https://example.test", pmid: "34160823" }],
+    evidence: [{ title: "AHS consensus", authors: ["Author A"], journal: "J", pubDate: "2021", abstract: "Consensus.", url: "https://example.test", pmid: "34160823" }],
   };
 
   it("rejects a drug invented from general knowledge and absent from the dossier", () => {
@@ -555,7 +555,7 @@ describe("Title/topic consistency", () => {
     topic: "мигрень у женщин", chosenAngle: "новые подходы к лечению мигрени у женщин",
     keyFacts: [], whatIsKnown: [], whatIsNotKnown: [], limitations: [], confidence: "medium" as const,
     safeClaims: [{ text: "Осторожное утверждение", strength: "descriptive" as const, evidenceRefs: ["PMID:34160823"] }],
-    evidence: [{ title: "AHS consensus", journal: "J", pubDate: "2021", abstract: "Consensus.", url: "https://example.test", pmid: "34160823" }],
+    evidence: [{ title: "AHS consensus", authors: ["Author A"], journal: "J", pubDate: "2021", abstract: "Consensus.", url: "https://example.test", pmid: "34160823" }],
   };
 
   it("allows a reformulated title that keeps the subject and the audience", () => {
@@ -616,8 +616,8 @@ describe("Attempt tagging and evidence trace in logs", () => {
 
   it("logs the evidence inventory vs cited refs when a dossier is accepted", () => {
     const evidence = [
-      { title: "A", journal: "J", pubDate: "2024", abstract: "A", url: "https://example.test/a", pmid: "11111111" },
-      { title: "B", journal: "J", pubDate: "2024", abstract: "B", url: "https://example.test/b", doi: "10.1/b" },
+      { title: "A", authors: ["Author A", "Author B"], journal: "J", pubDate: "2024", abstract: "A", url: "https://example.test/a", pmid: "11111111" },
+      { title: "B", authors: ["Author A", "Author B"], journal: "J", pubDate: "2024", abstract: "B", url: "https://example.test/b", doi: "10.1/b" },
     ];
     const lines: string[] = [];
     const logSpy = vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => { lines.push(args.join(" ")); });

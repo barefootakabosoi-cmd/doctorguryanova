@@ -317,7 +317,7 @@ describe("Idempotence-Key", () => {
     const bookingId = "NM-idemp-test";
     mockStore[`token:${bookingId}`] = "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92";
 
-    const mockFetch = vi.fn(async () => ({
+    const mockFetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => ({
       ok: true,
       json: async () => ({ id: "pay_123", confirmation: { confirmation_url: "https://yookassa.ru/pay" } }),
     }));
@@ -334,8 +334,10 @@ describe("Idempotence-Key", () => {
 
       expect(mockFetch).toHaveBeenCalled();
       const callArgs = mockFetch.mock.calls[0];
-      const body = JSON.parse(callArgs[1].body);
-      expect(callArgs[1].headers["Idempotence-Key"]).toBe(bookingId);
+      expect(callArgs).toBeDefined();
+      const init = callArgs?.[1];
+      const headers = init?.headers as Record<string, string>;
+      expect(headers["Idempotence-Key"]).toBe(bookingId);
     } finally {
       vi.unstubAllGlobals();
     }

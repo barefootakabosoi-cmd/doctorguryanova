@@ -66,8 +66,8 @@ vi.mock("@/lib/payment-webhook", () => ({
 }));
 
 vi.mock("@/lib/notify", () => ({
-  sendTelegramMessage: (...args: any[]) => mockTelegram(...args),
-  sendEmail: (...args: any[]) => mockEmail(...args),
+  sendTelegramMessage: (...args: any[]) => (mockTelegram as any)(...args),
+  sendEmail: (...args: any[]) => (mockEmail as any)(...args),
 }));
 
 import { POST } from "../src/app/api/payment/webhook/route";
