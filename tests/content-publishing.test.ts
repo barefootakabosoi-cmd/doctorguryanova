@@ -285,7 +285,14 @@ describe("publishPost with fake Redis", () => {
   function fakeRedis(store: Record<string, unknown> = {}) {
     return {
       get: async (key: string) => store[key] ?? null,
-      set: async (key: string, value: unknown) => { store[key] = value; },
+      set: async (key: string, value: unknown, opts?: { nx?: boolean; ex?: number }) => {
+        if (opts?.nx) {
+          if (store[key] !== undefined) return null;
+          store[key] = value;
+          return "OK";
+        }
+        store[key] = value;
+      },
       del: async (key: string) => { delete store[key]; },
     };
   }
@@ -339,5 +346,57 @@ describe("publishPost with fake Redis", () => {
     const post = sanitizePost({ title: "First", content: "<p>Content</p>" });
     await publishPost(redis, post);
     expect(store["posts:index"]).toBe(JSON.stringify(["first"]));
+  });
+
+  it("concurrent Promise.all publishes different slugs — both in index", async () => {
+    const store: Record<string, unknown> = {};
+    const redis = fakeRedis(store);
+    const firstPost = sanitizePost({ title: "Alpha", content: "<p>A</p>" });
+    const secondPost = sanitizePost({ title: "Beta", content: "<p>B</p>" });
+    await Promise.all([publishPost(redis, firstPost), publishPost(redis, secondPost)]);
+    expect(store["post:alpha"]).toBeTruthy();
+    expect(store["post:beta"]).toBeTruthy();
+    const index = JSON.parse(store["posts:index"] as string);
+    expect(index).toEqual(expect.arrayContaining(["alpha", "beta"]));
+    expect(index.length).toBe(2);
+  });
+
+  it("concurrent publish of same slug — index not duplicated", async () => {
+    const store: Record<string, unknown> = {};
+    const redis = fakeRedis(store);
+    const post = sanitizePost({ title: "Dup", content: "<p>X</p>" });
+    await Promise.all([publishPost(redis, post), publishPost(redis, post)]);
+    const index = JSON.parse(store["posts:index"] as string);
+    expect(index).toEqual(["dup"]);
+  });
+
+  it("lock contention throws error when lock held", async () => {
+    const store: Record<string, unknown> = {};
+    const redis = fakeRedis(store);
+    await redis.set("lock:posts:index", "stale-token", { nx: true, ex: 10 });
+    const post = sanitizePost({ title: "Locked", content: "<p>X</p>" });
+    await expect(publishPost(redis, post)).rejects.toThrow("Could not acquire index lock");
+  });
+
+  it("releases the owned lock after publish", async () => {
+    const store: Record<string, unknown> = {};
+    const redis = fakeRedis(store);
+    const post = sanitizePost({ title: "Clean", content: "<p>X</p>" });
+    await publishPost(redis, post);
+    expect(store["lock:posts:index"]).toBeUndefined();
+  });
+
+  it("does not release a lock owned by another publisher", async () => {
+    const store: Record<string, unknown> = {};
+    const redis = fakeRedis(store);
+    const originalGet = redis.get;
+    redis.get = async (key: string) => {
+      const value = await originalGet(key);
+      if (key === "posts:index") store["lock:posts:index"] = "another-owner";
+      return value;
+    };
+    const post = sanitizePost({ title: "Clean", content: "<p>X</p>" });
+    await publishPost(redis, post);
+    expect(store["lock:posts:index"]).toBe("another-owner");
   });
 });

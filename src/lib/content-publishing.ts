@@ -126,27 +126,61 @@ export function formatChannelPost(telegramPost: string, slug: string): string {
   return `${clean}\n\n🩺 <b>Гурьянова В.А.</b> — невролог с 49-летним стажем\n<a href="https://doctorguryanova.ru/blog/${slug}">Читать статью на сайте</a>`;
 }
 
+interface RedisWithOpts {
+  get(key: string): Promise<unknown>;
+  set(key: string, value: unknown, opts?: { nx?: boolean; ex?: number }): Promise<unknown>;
+  del(key: string): Promise<unknown>;
+}
+
+const LOCK_KEY = "lock:posts:index";
+const LOCK_EX = 10;
+const LOCK_RETRY_MS = 200;
+const LOCK_MAX_WAIT_MS = 3000;
+
+async function acquireIndexLock(redis: RedisWithOpts): Promise<string> {
+  const token = crypto.randomUUID();
+  const deadline = Date.now() + LOCK_MAX_WAIT_MS;
+  while (Date.now() < deadline) {
+    const ok = await redis.set(LOCK_KEY, token, { nx: true, ex: LOCK_EX });
+    if (ok !== null) return token;
+    await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_MS));
+  }
+  throw new Error("Could not acquire index lock");
+}
+
+async function releaseIndexLock(redis: RedisWithOpts, token: string): Promise<void> {
+  const val = await redis.get(LOCK_KEY);
+  if (val === token) {
+    await redis.del(LOCK_KEY);
+  }
+}
+
 export async function publishPost(
-  redis: { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<unknown>; del(key: string): Promise<unknown> },
+  redis: RedisWithOpts,
   post: SanitizedPost,
   draftId?: string
 ): Promise<{ slug: string }> {
   const postKey = `post:${post.slug}`;
   await redis.set(postKey, JSON.stringify(post));
 
-  const indexRaw = await redis.get("posts:index");
-  let index: string[] = [];
+  const lockToken = await acquireIndexLock(redis);
   try {
-    index = indexRaw
-      ? (typeof indexRaw === "string" ? JSON.parse(indexRaw) : indexRaw)
-      : [];
-  } catch {
-    index = [];
-  }
-  if (!Array.isArray(index)) index = [];
-  if (!index.includes(post.slug)) {
-    index.push(post.slug);
-    await redis.set("posts:index", JSON.stringify(index));
+    const indexRaw = await redis.get("posts:index");
+    let index: string[] = [];
+    try {
+      index = indexRaw
+        ? (typeof indexRaw === "string" ? JSON.parse(indexRaw) : indexRaw)
+        : [];
+    } catch {
+      index = [];
+    }
+    if (!Array.isArray(index)) index = [];
+    if (!index.includes(post.slug)) {
+      index.push(post.slug);
+      await redis.set("posts:index", JSON.stringify(index));
+    }
+  } finally {
+    await releaseIndexLock(redis, lockToken);
   }
 
   if (draftId) {
