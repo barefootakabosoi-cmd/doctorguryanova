@@ -28,7 +28,7 @@ beforeEach(() => {
   (globalThis as any).__bfMockStore = mockStore;
 });
 
-vi.mock("@upstash/redis", () => ({ Redis: vi.fn(() => mockRedis) }));
+vi.mock("@upstash/redis", () => ({ Redis: vi.fn(function() { return mockRedis; }) }));
 
 vi.mock("@/lib/utils", () => ({ esc: (s: unknown) => String(s ?? "") }));
 vi.mock("@/lib/notify", () => ({

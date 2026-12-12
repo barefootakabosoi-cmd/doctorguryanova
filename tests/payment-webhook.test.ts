@@ -28,7 +28,7 @@ beforeEach(() => {
 });
 
 vi.mock("@upstash/redis", () => ({
-  Redis: vi.fn(() => mockRedis),
+  Redis: vi.fn(function() { return mockRedis; }),
 }));
 
 vi.mock("@/lib/utils", () => ({
