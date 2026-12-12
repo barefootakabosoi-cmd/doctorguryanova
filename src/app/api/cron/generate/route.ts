@@ -14,9 +14,17 @@ const redis = new Redis({
 });
 
 export async function GET(req: Request) {
+  const cronSecret = process.env.CRON_SECRET;
+  if (!cronSecret) {
+    return NextResponse.json({ error: "Cron not configured" }, { status: 503 });
+  }
   const authHeader = req.headers.get("authorization");
-  if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (authHeader !== `Bearer ${cronSecret}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  if (!process.env.KV_REST_API_URL) {
+    return NextResponse.json({ error: "KV not configured" }, { status: 503 });
   }
 
   try {
@@ -24,7 +32,6 @@ export async function GET(req: Request) {
     const cluster = getRandomCluster();
     const result = await generateArticle(cluster.primary, cluster);
     if (result.status === "no_suitable_topic") {
-      // Diagnostics: return why every attempt pivoted (previously console-only).
       return NextResponse.json({
         success: true,
         status: "no_suitable_topic",
@@ -35,9 +42,7 @@ export async function GET(req: Request) {
     const generated = result.content;
 
     const draftId = `draft-${Date.now()}`;
-    if (process.env.KV_REST_API_URL) {
-      await redis.set(draftId, JSON.stringify(generated), { ex: 86400 * 7 });
-    }
+    await redis.set(draftId, JSON.stringify(generated), { ex: 86400 * 7 });
 
     await sendTelegramMessage(
       `<b>🤖 Автогенерация</b>\n\n<b>Тема:</b> ${generated.post.title}\n<b>Время чтения:</b> ${generated.post.readTime} мин\n\n<i>Черновик: ${draftId}</i>`,

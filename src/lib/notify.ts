@@ -56,10 +56,13 @@ export async function sendEmail({ subject, html, to, fromName }: EmailOptions): 
   const smtpPass = process.env.SMTP_PASS
   if (!smtpHost || !smtpUser || !smtpPass) return false
   try {
+    const rawPort = process.env.SMTP_PORT;
+    const port = rawPort ? Number(rawPort) : 465;
+    const secure = rawPort ? port === 465 : true;
     const transporter = nodemailer.createTransport({
       host: smtpHost,
-      port: Number(process.env.SMTP_PORT) || 465,
-      secure: Number(process.env.SMTP_PORT) === 465,
+      port,
+      secure,
       auth: { user: smtpUser, pass: smtpPass },
     })
     await transporter.sendMail({
