@@ -2,6 +2,15 @@ import { NextRequest } from "next/server"
 import { Redis } from "@upstash/redis"
 import { esc } from "@/lib/utils"
 import { sendTelegramMessage, sendEmail } from "@/lib/notify"
+import {
+  buildJitsiLink,
+  getOrCreateJitsiRoom,
+  parsePaymentState,
+  acquireProcessingLock,
+  releaseProcessingLock,
+  savePaymentState,
+} from "@/lib/payment-webhook"
+import type { PaymentState } from "@/lib/payment-webhook"
 
 export const dynamic = "force-dynamic";
 
@@ -10,24 +19,12 @@ const redis = new Redis({
   token: process.env.KV_REST_API_TOKEN || "",
 })
 
-function buildJitsiLink(room: string) {
-  return `https://meet.jit.si/${room}#config.prejoinPageEnabled=false&config.startWithAudioMuted=true`
-}
-
-// Случайная непредсказуемая комната для приватности консультации
-async function getOrCreateJitsiLink(bookingId: string) {
-  const key = `jitsi:${bookingId}`
-  const saved = await redis.get<string>(key)
-  if (saved) return buildJitsiLink(saved)
-  const room = `guryanova-${crypto.randomUUID().slice(0, 8)}`
-  await redis.set(key, room, { ex: 86400 })
-  return buildJitsiLink(room)
+function svc(err: string): Response {
+  return Response.json({ error: err }, { status: 503, headers: { "Retry-After": "30" } });
 }
 
 export async function POST(request: NextRequest) {
   try {
-    // Проверка подписи ЮKassa (Basic Auth: shopId:secretKey)
-    // В тестовом режиме проверку пропускаем
     if (process.env.TEST_MODE !== "true") {
       const auth = request.headers.get("authorization") || ""
       if (!auth.startsWith("Basic ")) {
@@ -46,32 +43,71 @@ export async function POST(request: NextRequest) {
     const body = await request.json()
     const { event, object } = body
 
-    if (event === "payment.succeeded" && object?.status === "succeeded") {
-      // Пользовательские данные экранируем сразу — ниже идут в Telegram/email (HTML)
-      const bookingId = esc(object.metadata?.booking_id || "unknown")
-      const paymentId = esc(object.id)
-      const amount = object.amount?.value
-      const patientEmail = esc(object.metadata?.patient_email || "не указан")
-      const description = esc(object.description || "Консультация")
+    if (event !== "payment.succeeded" || object?.status !== "succeeded") {
+      return Response.json({ received: true });
+    }
 
-      console.log("Payment succeeded:", { bookingId, paymentId, amount })
+    const bookingId = esc(object.metadata?.booking_id || "unknown")
+    const paymentId = esc(object.id)
+    const amount = object.amount?.value
+    const patientEmail = esc(object.metadata?.patient_email || "не указан")
+    const description = esc(object.description || "Консультация")
 
-      // Идемпотентность: ЮKassa может прислать payment.succeeded повторно.
-      // SET NX — обрабатываем только первый вебхук, дубли игнорируем.
-      if (process.env.KV_REST_API_URL) {
-        const first = await redis.set(`paid:${bookingId}`, "1", { nx: true, ex: 60 * 60 * 24 * 90 })
-        if (!first) {
-          console.log("Duplicate webhook for", paymentId, "- skipped")
-          return Response.json({ ok: true })
+    console.log("Payment succeeded:", { bookingId, paymentId, amount })
+
+    let existingRaw: unknown;
+    try {
+      existingRaw = await redis.get(`paid:${bookingId}`);
+    } catch {
+      console.error("Redis get failed for", bookingId);
+      return svc("Redis error");
+    }
+
+    if (existingRaw === "1" || existingRaw === "true") {
+      console.log("Legacy paid flag for", bookingId, "- acknowledging");
+      return Response.json({ received: true });
+    }
+
+    const existing = parsePaymentState(existingRaw);
+    if (existing?.status === "completed") {
+      console.log("Duplicate webhook for", paymentId, "- already completed");
+      return Response.json({ received: true });
+    }
+
+    if (!process.env.TELEGRAM_BOT_TOKEN || !process.env.TELEGRAM_CHAT_ID) {
+      console.error("Telegram not configured — cannot process payment notification");
+      return svc("Telegram channel not configured");
+    }
+
+    let locked = false;
+    try {
+      locked = await acquireProcessingLock(redis, bookingId);
+    } catch {
+      return svc("Redis error on lock");
+    }
+    if (!locked) {
+      return svc("Already processing");
+    }
+
+    try {
+      const state: PaymentState = existing || {
+        status: "partial",
+        telegram: false,
+        emailPatient: false,
+        emailDoctor: false,
+      };
+
+      if (!state.jitsiRoom) {
+        try {
+          state.jitsiRoom = await getOrCreateJitsiRoom(redis, bookingId);
+          await savePaymentState(redis, bookingId, state);
+        } catch {
+          return svc("Redis error on Jitsi room");
         }
       }
+      const jitsiLink = buildJitsiLink(state.jitsiRoom);
 
-      const jitsiLink = await getOrCreateJitsiLink(bookingId)
-
-      // 1. Telegram
-      const botToken = process.env.TELEGRAM_BOT_TOKEN
-      const chatId = process.env.TELEGRAM_CHAT_ID
-      if (botToken && chatId) {
+      if (!state.telegram) {
         const msg = `<b>✅ ОПЛАТА ПОЛУЧЕНА</b>
 
 💰 <b>Сумма:</b> ${amount} ₽
@@ -87,12 +123,19 @@ export async function POST(request: NextRequest) {
 🔗 <a href="${jitsiLink}"><b>ОТКРЫТЬ КОНСУЛЬТАЦИЮ</b></a>
 
 <i>⚠️ Комната активна 24 часа. Не передавайте ссылку третьим лицам.</i>`
-
-        await sendTelegramMessage(msg, { disablePreview: true })
+        const sent = await sendTelegramMessage(msg, { disablePreview: true });
+        state.telegram = sent;
+        try {
+          await savePaymentState(redis, bookingId, state);
+        } catch {
+          return svc("Redis error on state save");
+        }
+        if (!sent) {
+          return svc("Telegram send failed");
+        }
       }
 
-      // 2. Email пациенту
-      if (patientEmail && patientEmail !== "не указан") {
+      if (!state.emailPatient && patientEmail && patientEmail !== "не указан") {
         const sent = await sendEmail({
           fromName: "Гурьянова В.А.",
           to: patientEmail,
@@ -117,12 +160,19 @@ export async function POST(request: NextRequest) {
                 По вопросам: <a href="https://t.me/Docguryanovabot">@Docguryanovabot</a>
               </p>
             </div>`,
-        })
-        if (sent) console.log("Email sent to patient:", patientEmail)
+        });
+        state.emailPatient = sent;
+        try {
+          await savePaymentState(redis, bookingId, state);
+        } catch {
+          return svc("Redis error on state save");
+        }
+        if (!sent) {
+          return svc("Patient email failed");
+        }
       }
 
-      // 3. Email врачу
-      {
+      if (!state.emailDoctor) {
         const sent = await sendEmail({
           subject: `✅ Оплата ${amount} ₽ — ${description}`,
           html: `
@@ -134,14 +184,31 @@ export async function POST(request: NextRequest) {
             <p><a href="${jitsiLink}">Jitsi-ссылка</a></p>
             <hr>
             <p><b>Инструкция:</b> отправьте ссылку пациенту за 10 минут до приёма.</p>`,
-        })
-        if (!sent) console.error("Doctor email failed")
-      } // конец блока «Email врачу»
-      } // конец if payment.succeeded
+        });
+        state.emailDoctor = sent;
+        try {
+          await savePaymentState(redis, bookingId, state);
+        } catch {
+          return svc("Redis error on state save");
+        }
+        if (!sent) {
+          return svc("Doctor email failed");
+        }
+      }
 
-    return Response.json({ received: true })
+      state.status = "completed";
+      try {
+        await savePaymentState(redis, bookingId, state);
+      } catch {
+        return svc("Redis error on final state save");
+      }
+      console.log(`Payment ${paymentId} fully processed for booking ${bookingId}`);
+      return Response.json({ received: true });
+    } finally {
+      try { await releaseProcessingLock(redis, bookingId); } catch {}
+    }
   } catch (error) {
-    console.error("Webhook error:", error)
-    return Response.json({ received: true })
+    console.error("Webhook error:", error);
+    return svc("Internal error");
   }
 }
