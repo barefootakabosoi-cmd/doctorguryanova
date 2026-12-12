@@ -4,7 +4,7 @@ import { sendTelegramMessage, sendEmail } from "@/lib/notify"
 import { esc } from "@/lib/utils"
 import { getWorkingHoursForDate } from "@/lib/schedule"
 import { parseBody, bookingSchema } from "@/lib/validation";
-import { generateBookingId, createBookingAccess } from "@/lib/booking-security";
+import { generateBookingId, createBookingAccess, computeSlotTTL } from "@/lib/booking-security";
 import { checkRateLimit, clientIp, hashIP } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -62,8 +62,9 @@ export async function POST(request: NextRequest) {
 
     const bookingId = generateBookingId()
     const slotKey = `booking:${date}:${time}`
+    const slotTTL = computeSlotTTL(date, time);
 
-    const acquired = await redis.set(slotKey, bookingId, { nx: true, ex: 86400 })
+    const acquired = await redis.set(slotKey, bookingId, { nx: true, ex: slotTTL })
     if (!acquired) {
       return Response.json(
         { error: "Это время уже занято. Выберите другое." },
@@ -71,35 +72,54 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const accessToken = await createBookingAccess(redis, bookingId);
-
+    let rollback = true;
     try {
-      await sendTelegramMessage(
-        `🩺 Новая запись\n\n👤 ${name}\n📞 ${phone}\n📧 ${email || "не указан"}\n📋 ${direction}\n📅 ${date} в ${time}\n🆔 ${bookingId}\n📝 ${symptoms || "нет жалоб"}`
-      )
-    } catch (tgErr) {
-      console.error("Telegram failed (non-fatal):", tgErr)
-    }
+      const accessToken = await createBookingAccess(redis, bookingId);
 
-    try {
-      await sendEmail({
-        subject: `Новая запись: ${name} — ${direction}`,
-        html: `
-          <h2>Новая запись на консультацию</h2>
-          <p><b>Пациент:</b> ${name}</p>
-          <p><b>Телефон:</b> ${phone}</p>
-          <p><b>Email:</b> ${email || "не указан"}</p>
-          <p><b>Направление:</b> ${direction}</p>
-          <p><b>Дата и время:</b> ${date} в ${time}</p>
-          <p><b>Симптомы:</b> ${symptoms || "не указаны"}</p>
-          <p><b>ID брони:</b> ${bookingId}</p>
-        `,
-      })
-    } catch (smtpErr) {
-      console.error("SMTP failed (non-fatal):", smtpErr)
-    }
+      await redis.set(`booking:details:${bookingId}`, JSON.stringify({
+        serviceId: body.direction,
+        date,
+        time,
+      }), { ex: 86400 * 90 });
 
-    return Response.json({ success: true, id: bookingId, accessToken })
+      try {
+        await sendTelegramMessage(
+          `🩺 Новая запись\n\n👤 ${name}\n📞 ${phone}\n📧 ${email || "не указан"}\n📋 ${direction}\n📅 ${date} в ${time}\n🆔 ${bookingId}\n📝 ${symptoms || "нет жалоб"}`
+        )
+      } catch (tgErr) {
+        console.error("Telegram failed (non-fatal):", tgErr)
+      }
+
+      try {
+        await sendEmail({
+          subject: `Новая запись: ${name} — ${direction}`,
+          html: `
+            <h2>Новая запись на консультацию</h2>
+            <p><b>Пациент:</b> ${name}</p>
+            <p><b>Телефон:</b> ${phone}</p>
+            <p><b>Email:</b> ${email || "не указан"}</p>
+            <p><b>Направление:</b> ${direction}</p>
+            <p><b>Дата и время:</b> ${date} в ${time}</p>
+            <p><b>Симптомы:</b> ${symptoms || "не указаны"}</p>
+            <p><b>ID брони:</b> ${bookingId}</p>
+          `,
+        })
+      } catch (smtpErr) {
+        console.error("SMTP failed (non-fatal):", smtpErr)
+      }
+
+      rollback = false;
+      return Response.json({ success: true, id: bookingId, accessToken })
+    } finally {
+      if (rollback) {
+        try {
+          const owner = await redis.get(slotKey);
+          if (owner === bookingId) await redis.del(slotKey);
+        } catch (rollbackError) {
+          console.error("Booking rollback failed:", rollbackError);
+        }
+      }
+    }
   } catch (error) {
     console.error("Booking error:", error)
     return Response.json({ error: "Внутренняя ошибка сервера" }, { status: 500 })

@@ -12,15 +12,30 @@ export function buildJitsiLink(room: string): string {
   return `https://meet.jit.si/${room}#config.prejoinPageEnabled=false&config.startWithAudioMuted=true`;
 }
 
+export function parseJitsiValue(raw: unknown): string {
+  if (!raw || typeof raw !== "string") return "";
+  if (raw.startsWith("https://")) {
+    try {
+      const url = new URL(raw);
+      return url.pathname.replace(/^\//, "").split("#")[0];
+    } catch {
+      return "";
+    }
+  }
+  return raw;
+}
+
 export async function getOrCreateJitsiRoom(
   redis: { get(key: string): Promise<any>; set(key: string, value: any, opts?: any): Promise<any> },
   bookingId: string
 ): Promise<string> {
   const key = `jitsi:${bookingId}`;
   const saved = await redis.get(key);
-  if (saved && typeof saved === "string") return saved;
+  if (saved && typeof saved === "string") {
+    return parseJitsiValue(saved);
+  }
   const room = `guryanova-${crypto.randomUUID().slice(0, 8)}`;
-  await redis.set(key, room, { ex: 86400 });
+  await redis.set(key, room, { ex: 86400 * 90 });
   return room;
 }
 

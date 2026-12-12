@@ -1,5 +1,4 @@
 import { NextRequest } from "next/server"
-import crypto from "crypto";
 import { sendTelegramMessage, sendEmail } from "@/lib/notify"
 import { getService } from "@/lib/services"
 import { esc } from "@/lib/utils"
@@ -7,6 +6,7 @@ import { Redis } from "@upstash/redis"
 import { parseBody, paymentCreateSchema } from "@/lib/validation";
 import { verifyAccessToken, checkTestMode } from "@/lib/booking-security";
 import { checkRateLimit, clientIp, hashIP } from "@/lib/rate-limit";
+import { buildJitsiLink, getOrCreateJitsiRoom } from "@/lib/payment-webhook";
 
 const redis = new Redis({
   url: process.env.KV_REST_API_URL || "",
@@ -41,6 +41,14 @@ export async function POST(request: NextRequest) {
       return Response.json({ error: "Недействительный токен доступа" }, { status: 403 });
     }
 
+    const detailsRaw = await redis.get(`booking:details:${bookingId}`);
+    if (detailsRaw) {
+      const details = typeof detailsRaw === "string" ? JSON.parse(detailsRaw) : detailsRaw;
+      if (details.serviceId && details.serviceId !== serviceId) {
+        return Response.json({ error: "Услуга не соответствует записи" }, { status: 400 });
+      }
+    }
+
     if (returnUrl) {
       const siteUrl = (process.env.SITE_URL || "https://doctorguryanova.ru").replace(/\/+$/, "");
       try {
@@ -64,9 +72,8 @@ export async function POST(request: NextRequest) {
     const description = service.name
 
     if (process.env.TEST_MODE === "true") {
-      const room = `guryanova-${crypto.randomUUID().slice(0, 8)}`
-      await redis.set(`jitsi:${bookingId}`, room, { ex: 86400 })
-      const jitsiLink = `https://meet.jit.si/${room}#config.prejoinPageEnabled=false&config.startWithAudioMuted=true`
+      const room = await getOrCreateJitsiRoom(redis, bookingId);
+      const jitsiLink = buildJitsiLink(room);
 
       try {
         await sendTelegramMessage(
@@ -116,7 +123,6 @@ export async function POST(request: NextRequest) {
       }
 
       await redis.set(`paid:${bookingId}`, 'true');
-      await redis.set(`jitsi:${bookingId}`, jitsiLink);
 
       return Response.json({
         paymentUrl: `${returnUrl}&test=1`,
@@ -136,13 +142,11 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const idempotenceKey = `${Date.now()}-${Math.random()}`
-
     const res = await fetch("https://api.yookassa.ru/v3/payments", {
       method: "POST",
       headers: {
         Authorization: "Basic " + Buffer.from(`${shopId}:${secretKey}`).toString("base64"),
-        "Idempotence-Key": idempotenceKey,
+        "Idempotence-Key": bookingId,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({

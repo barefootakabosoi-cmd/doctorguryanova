@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Redis } from "@upstash/redis";
 import { verifyAccessToken } from "@/lib/booking-security";
+import { buildJitsiLink, parseJitsiValue } from "@/lib/payment-webhook";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,7 +34,9 @@ export async function GET(req: NextRequest) {
 
   const isPaid = await redis.get(`paid:${bookingId}`);
   if (isPaid) {
-    const jitsiLink = await redis.get(`jitsi:${bookingId}`);
+    const raw = await redis.get(`jitsi:${bookingId}`);
+    const room = raw ? parseJitsiValue(raw) : "";
+    const jitsiLink = room ? buildJitsiLink(room) : null;
     return NextResponse.json({ status: "paid", jitsiLink });
   }
 

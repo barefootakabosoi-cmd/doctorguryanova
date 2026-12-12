@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { checkRateLimit, clientIp, hashIP } from "../src/lib/rate-limit";
+import { buildJitsiLink, parseJitsiValue } from "../src/lib/payment-webhook";
 import {
   generateBookingId,
   hashToken,
@@ -96,6 +97,28 @@ describe("bookingId format", () => {
     expect(id).toMatch(/^NM-/);
     const uuidPart = id.slice(3);
     expect(uuidPart.split("-").length).toBe(5);
+  });
+});
+
+describe("parseJitsiValue", () => {
+  it("extracts room name from full URL", () => {
+        expect(parseJitsiValue("https://meet.jit.si/guryanova-abc123#config")).toBe("guryanova-abc123");
+  });
+
+  it("passes through plain room name", () => {
+        expect(parseJitsiValue("guryanova-abc123")).toBe("guryanova-abc123");
+  });
+
+  it("returns empty for null", () => {
+        expect(parseJitsiValue(null)).toBe("");
+  });
+});
+
+describe("buildJitsiLink", () => {
+  it("produces URL with room name", () => {
+        const url = buildJitsiLink("guryanova-test");
+    expect(url).toContain("guryanova-test");
+    expect(url).toContain("prejoinPageEnabled=false");
   });
 });
 

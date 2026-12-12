@@ -122,7 +122,7 @@ export async function POST(request: NextRequest) {
 
 🔗 <a href="${jitsiLink}"><b>ОТКРЫТЬ КОНСУЛЬТАЦИЮ</b></a>
 
-<i>⚠️ Комната активна 24 часа. Не передавайте ссылку третьим лицам.</i>`
+<i>⚠️ Не передавайте ссылку третьим лицам.</i>`
         const sent = await sendTelegramMessage(msg, { disablePreview: true });
         state.telegram = sent;
         try {

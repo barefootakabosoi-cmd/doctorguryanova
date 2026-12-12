@@ -41,3 +41,12 @@ export function checkTestMode(): void {
     throw err;
   }
 }
+
+export function computeSlotTTL(date: string, time: string): number {
+  const [y, m, d] = date.split("-").map(Number);
+  const [hh, mm] = time.split(":").map(Number);
+  const appointmentEnd = Date.UTC(y, m - 1, d, hh + 1, mm);
+  const ttlEnd = appointmentEnd + 86400_000;
+  const now = Date.now();
+  return Math.max(300, Math.ceil((ttlEnd - now) / 1000));
+}

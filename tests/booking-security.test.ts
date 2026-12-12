@@ -6,6 +6,7 @@ import {
   createBookingAccess,
   verifyAccessToken,
   checkTestMode,
+  computeSlotTTL,
 } from "../src/lib/booking-security";
 
 describe("generateBookingId", () => {
@@ -66,6 +67,19 @@ describe("createBookingAccess / verifyAccessToken", () => {
     };
     const valid = await verifyAccessToken(fakeRedis as any, "NM-nonexistent", "any-token");
     expect(valid).toBe(false);
+  });
+});
+
+describe("computeSlotTTL", () => {
+  it("returns at least 300 seconds", () => {
+    const ttl = computeSlotTTL("2026-12-12", "10:00");
+    expect(ttl).toBeGreaterThanOrEqual(300);
+  });
+
+  it("grows for farther dates", () => {
+    const near = computeSlotTTL("2026-12-13", "10:00");
+    const far = computeSlotTTL("2027-06-01", "10:00");
+    expect(far).toBeGreaterThan(near);
   });
 });
 
