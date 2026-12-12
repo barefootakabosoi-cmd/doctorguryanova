@@ -1,6 +1,32 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
+const STATE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+function csrfDeny(): NextResponse {
+  return new NextResponse('CSRF validation failed', { status: 403 });
+}
+
+function checkCSRF(req: NextRequest, isBasic: boolean): NextResponse | null {
+  const origin = req.headers.get('origin');
+  const secFetchSite = req.headers.get('sec-fetch-site');
+
+  if (secFetchSite === 'cross-site') return csrfDeny();
+
+  if (origin) {
+    try {
+      const parsedOrigin = new URL(origin);
+      if (parsedOrigin.origin !== req.nextUrl.origin) return csrfDeny();
+    } catch {
+      return csrfDeny();
+    }
+  }
+
+  if (isBasic && !origin && secFetchSite !== 'same-origin') return csrfDeny();
+
+  return null;
+}
+
 function isAdminAuthorized(req: NextRequest): boolean {
   const adminUser = process.env.ADMIN_USER;
   const adminPass = process.env.ADMIN_PASS;
@@ -59,8 +85,22 @@ export function middleware(req: NextRequest) {
   const cronSecret = process.env.CRON_SECRET;
 
   if (p.startsWith('/api/cron')) {
-    if (cronSecret && authHeader === `Bearer ${cronSecret}`) return NextResponse.next();
-    if (isAdminAuthorized(req)) return NextResponse.next();
+    if (cronSecret && authHeader === `Bearer ${cronSecret}`) {
+      if (STATE_METHODS.has(req.method)) {
+        const csrfRes = checkCSRF(req, false);
+        if (csrfRes) return csrfRes;
+      }
+      return NextResponse.next();
+    }
+    if (isAdminAuthorized(req)) {
+      if (STATE_METHODS.has(req.method)) {
+        const auth = req.headers.get('authorization') || '';
+        const isBasic = auth.startsWith('Basic ');
+        const csrfRes = checkCSRF(req, isBasic);
+        if (csrfRes) return csrfRes;
+      }
+      return NextResponse.next();
+    }
     return deny(req);
   }
 
@@ -72,6 +112,13 @@ export function middleware(req: NextRequest) {
 
   if (needsAuth && !isAdminAuthorized(req)) {
     return deny(req);
+  }
+
+  if (needsAuth && STATE_METHODS.has(req.method)) {
+    const auth = req.headers.get('authorization') || '';
+    const isBasic = auth.startsWith('Basic ');
+    const csrfRes = checkCSRF(req, isBasic);
+    if (csrfRes) return csrfRes;
   }
 
   return NextResponse.next();
