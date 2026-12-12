@@ -1,114 +1,87 @@
-# 🚀 DEPLOYMENT — doctorguryanova.ru
+# Деплой — doctorguryanova.ru
 
 ## Vercel (основной)
 
-### Автодеплой
-1. Push в `main` → Vercel собирает и деплоит автоматически
-2. URL: https://doctorguryanova.ru
+Автодеплой при push в `main`.
+
+**Node.js version:** `22.12.0` (engines в package.json, CI и Vercel)
 
 ### Environment Variables
+
 Добавить в Vercel Dashboard → Project → Settings → Environment Variables:
 
 ```
-YOOKASSA_SHOP_ID=            # из кабинета ЮKassa
-YOOKASSA_SECRET_KEY=         # из кабинета ЮKassa
-TELEGRAM_BOT_TOKEN=          # токен @BotFather (НЕ коммитить!)
+NEXT_PUBLIC_YANDEX_METRIKA_ID=     # ID счётчика Яндекс.Метрики
+YANDEX_METRIKA_TOKEN=              # OAuth Яндекс.Метрики
+YANDEX_METRIKA_COUNTER_ID=         # Числовой ID счётчика
+YANDEX_DIRECT_TOKEN=               # OAuth Яндекс.Директ (Wordstat)
+YANDEX_VERIFICATION_CODE=4d3ba462f450909b
+GOOGLE_VERIFICATION_CODE=          # content из HTML-тега Google Search Console
+TELEGRAM_BOT_TOKEN=                # Из @BotFather
 TELEGRAM_CHAT_ID=-1003816509786
+TELEGRAM_WEBHOOK_SECRET=           # Произвольная строка
+TELEGRAM_ALLOWED_USER_IDS=         # Comma-separated Telegram user IDs
+TELEGRAM_ALLOWED_CHAT_IDS=         # Comma-separated chat IDs
+KV_REST_API_URL=                   # Upstash Redis REST URL
+KV_REST_API_TOKEN=                 # Upstash Redis REST token
+ADMIN_USER=admin
+ADMIN_PASS=                        # Надёжный пароль
+ADMIN_API_SECRET=                  # Произвольная строка (Bearer-токен для automation)
+CRON_SECRET=                       # openssl rand -hex 32
+GIGACHAT_CLIENT_ID=                # Из Sber
+GIGACHAT_CLIENT_SECRET=            # Из Sber
+GIGACHAT_SCOPE=GIGACHAT_API_PERS
+GIGACHAT_CA_CERT=                  # Опциональный PEM доверенного CA
+YOOKASSA_SHOP_ID=
+YOOKASSA_SECRET_KEY=
 SMTP_HOST=smtp.yandex.ru
 SMTP_PORT=465
 SMTP_USER=info@doctorguryanova.ru
-SMTP_PASS=                   # пароль приложения Яндекс (создать в настройках)
+SMTP_PASS=                         # Пароль приложения Яндекс
 DOCTOR_EMAIL=info@doctorguryanova.ru
-YANDEX_VERIFICATION_CODE=    # из Яндекс.Вебмастер
-GOOGLE_VERIFICATION_CODE=    # из Google Search Console
+SITE_URL=https://doctorguryanova.ru
 ```
 
-### Проверка деплоя
-```bash
-make health          # или curl https://doctorguryanova.ru/api/health
-```
+`TEST_MODE` в Production не задавать. После изменения переменных выполнить Redeploy.
 
----
+## CI
+
+`.github/workflows/ci.yml`:
+- Node `22.12.0`
+- `npm ci` → `npm run lint` → `npm test` → `npx tsc --noEmit` → `npm run build`
+
+## Production audit
+
+- `npm audit --omit=dev`: 0 vulnerabilities
+- Полный `npm audit`: 5 moderate (ESLint 8 transitive chain, dev-only)
 
 ## Локальная разработка
 
-### Установка
 ```bash
-git clone https://github.com/barefootakabosoi-cmd/doctorguryanova.git
-cd doctorguryanova
-npm install
+npm ci
+cp .env.example .env.local
+npm run dev
 ```
 
-### Запуск
+Проверки перед коммитом: `npm run lint`, `npm test`, `npx tsc --noEmit`, `npm run build`.
+
+## VPS (альтернатива Vercel)
+
+Использовать Node.js `22.12.0` или новее в рамках `engines`, затем:
+
 ```bash
-make dev             # npm run dev → http://localhost:3000
-```
-
-### Сборка
-```bash
-make build           # npm run build
-```
-
-### Линтинг
-```bash
-make lint            # next lint
-```
-
----
-
-## Деплой на VPS (альтернатива Vercel)
-
-### Сборка статики
-```bash
+npm ci
 npm run build
-# Статические файлы в .next/static/
-# Но без output: 'export' нужен Node.js сервер
+npm run start
 ```
 
-### Docker (TODO)
-```dockerfile
-FROM node:20-alpine
-WORKDIR /app
-COPY package*.json ./
-RUN npm ci --only=production
-COPY . .
-RUN npm run build
-EXPOSE 3000
-CMD ["npm", "start"]
-```
+Next.js требует Node.js-сервер; `output: export` не настроен. TLS терминируется на reverse proxy, секреты передаются только через окружение сервера.
 
-### Nginx (reverse proxy)
-```nginx
-server {
-    listen 80;
-    server_name doctorguryanova.ru www.doctorguryanova.ru;
-    return 301 https://$server_name$request_uri;
-}
+## Rollback
 
-server {
-    listen 443 ssl http2;
-    server_name doctorguryanova.ru;
-
-    ssl_certificate /etc/letsencrypt/live/doctorguryanova.ru/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/doctorguryanova.ru/privkey.pem;
-
-    location / {
-        proxy_pass http://localhost:3000;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection 'upgrade';
-        proxy_set_header Host $host;
-        proxy_cache_bypass $http_upgrade;
-    }
-}
-```
-
-### SSL (Let's Encrypt)
-```bash
-sudo certbot --nginx -d doctorguryanova.ru -d www.doctorguryanova.ru
-```
-
----
+1. Vercel Dashboard → Deployments.
+2. Выбрать предыдущий рабочий деплой.
+3. Нажать «Promote to Production».
 
 ## DNS
 
@@ -118,13 +91,4 @@ sudo certbot --nginx -d doctorguryanova.ru -d www.doctorguryanova.ru
 | CNAME | www | cname.vercel-dns.com |
 
 ---
-
-## Rollback
-
-Если деплой сломался:
-1. Vercel Dashboard → Deployments
-2. Выбрать предыдущий рабочий деплой
-3. "Promote to Production"
-
----
-*Последнее обновление: 28 июля 2026*
+*Последнее обновление: 12 декабря 2026*

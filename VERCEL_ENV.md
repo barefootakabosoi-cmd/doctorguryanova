@@ -1,33 +1,44 @@
 # Vercel Environment Variables — doctorguryanova.ru
-# Добавить вручную: https://vercel.com/dashboard → Projects → doctorguryanova → Settings → Environment Variables
 
-## Шаг 1: Открой Vercel Dashboard
-1. Перейди на https://vercel.com/dashboard
-2. Выбери проект doctorguryanova
-3. Вверху вкладка "Settings"
-4. Слева меню "Environment Variables"
-
-## Шаг 2: Добавь переменные (по одной)
+Добавить: https://vercel.com/dashboard → Projects → doctorguryanova → Settings → Environment Variables
 
 | Name | Value | Комментарий |
 |------|-------|-------------|
-| TELEGRAM_BOT_TOKEN | ТВОЙ_ТОКЕН | Из @BotFather |
-| TELEGRAM_CHAT_ID | -1003816509786 | Группа "Уведомления с сайта" |
-| YANDEX_VERIFICATION_CODE | 4d3ba462f450909b | Из Яндекс.Вебмастер |
+| `NEXT_PUBLIC_YANDEX_METRIKA_ID` | | ID счётчика (браузерная) |
+| `YANDEX_METRIKA_TOKEN` | | OAuth-токен API |
+| `YANDEX_METRIKA_COUNTER_ID` | | Числовой ID |
+| `YANDEX_DIRECT_TOKEN` | | OAuth Яндекс.Директ |
+| `YANDEX_VERIFICATION_CODE` | `4d3ba462f450909b` | Яндекс.Вебмастер |
+| `GOOGLE_VERIFICATION_CODE` | | Из HTML-тега Google Search Console |
+| `TELEGRAM_BOT_TOKEN` | | Из @BotFather |
+| `TELEGRAM_CHAT_ID` | `-1003816509786` | Группа уведомлений |
+| `TELEGRAM_WEBHOOK_SECRET` | | Подпись webhook |
+| `TELEGRAM_ALLOWED_USER_IDS` | | Comma-separated |
+| `TELEGRAM_ALLOWED_CHAT_IDS` | | Comma-separated |
+| `KV_REST_API_URL` | | Upstash Redis REST URL |
+| `KV_REST_API_TOKEN` | | Upstash Redis REST token |
+| `ADMIN_USER` | `admin` | |
+| `ADMIN_PASS` | | Надёжный пароль |
+| `ADMIN_API_SECRET` | | Bearer-токен automation |
+| `CRON_SECRET` | | `openssl rand -hex 32` |
+| `GIGACHAT_CLIENT_ID` | | Из Sber |
+| `GIGACHAT_CLIENT_SECRET` | | Из Sber |
+| `GIGACHAT_SCOPE` | `GIGACHAT_API_PERS` | |
+| `GIGACHAT_CA_CERT` | | Опциональный PEM доверенного CA |
+| `YOOKASSA_SHOP_ID` | | |
+| `YOOKASSA_SECRET_KEY` | | |
+| `SMTP_HOST` | `smtp.yandex.ru` | |
+| `SMTP_PORT` | `465` | |
+| `SMTP_USER` | `info@doctorguryanova.ru` | |
+| `SMTP_PASS` | | Пароль приложения |
+| `DOCTOR_EMAIL` | `info@doctorguryanova.ru` | |
+| `SITE_URL` | `https://doctorguryanova.ru` | |
 
-## Шаг 3: Redeploy
-После добавления всех переменных:
-1. Вверху нажми "Deployments"
-2. Найди последний деплой
-3. Нажми три точки → "Redeploy"
+`TEST_MODE` в Production не задавать. `VERCEL_ENV=production` Vercel устанавливает автоматически.
 
-## Шаг 4: Проверь
+После добавления — Redeploy последнего деплоя.
+
+Проверка Яндекс.Вебмастер:
 ```bash
 curl -s https://doctorguryanova.ru | grep -o '4d3ba462f450909b'
-# Должно вернуть: 4d3ba462f450909b
 ```
-
-## Шаг 5: Подтверди в Яндекс.Вебмастер
-1. Открой https://webmaster.yandex.ru
-2. Нажми "Подтвердить"
-3. Готово!

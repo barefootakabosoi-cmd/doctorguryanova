@@ -1,9 +1,8 @@
-# 🔌 API — doctorguryanova.ru
+# API — doctorguryanova.ru
 
-## REST Endpoints
+## POST /api/booking
 
-### POST /api/booking
-Создание записи на консультацию. Отправляет уведомления в Telegram и email.
+Создание записи на консультацию. Слот атомарно занимается через Redis SET NX.
 
 **Request:**
 ```json
@@ -11,7 +10,7 @@
   "name": "Иван Иванов",
   "phone": "+7 (916) 123-45-67",
   "email": "ivan@example.com",
-  "direction": "nevrologiya",
+  "direction": "nevro",
   "date": "2026-08-01",
   "time": "14:00",
   "symptoms": "Головные боли, бессонница",
@@ -19,138 +18,131 @@
 }
 ```
 
-**Validation (zod):**
-- `name`: min 2 chars
-- `phone`: российский формат (+7 или 8)
-- `email`: опционально, валидный email
-- `direction`: enum ['nevrologiya', 'refleksoterapiya', 'girudoterapiya']
-- `date`: строка, формат YYYY-MM-DD
-- `time`: строка, формат HH:MM
-- `symptoms`: опционально, max 1000 chars
-- `consent`: boolean, must be true
-
 **Response 200:**
 ```json
 {
   "success": true,
-  "message": "Запись создана"
-}
-```
-
-**Response 400:**
-```json
-{
-  "success": false,
-  "errors": [
-    { "field": "phone", "message": "Некорректный номер телефона" }
-  ]
+  "id": "NM-uuid",
+  "accessToken": "uuid"
 }
 ```
 
 **Side effects:**
-- POST к Telegram Bot API (sendMessage)
-- SMTP отправка письма врачу и пациенту
+- Redis: `booking:{date}:{time}` (NX, 409 при занято), `token:{bookingId}` (SHA-256), `booking:details:{bookingId}` (serviceId/date/time)
+- Telegram + email уведомления
 
 ---
 
-### POST /api/payment/create
-Создание платежа в ЮKassa.
+## POST /api/payment/create
+
+Создание платежа. Требует accessToken, проверяет подмену serviceId и использует bookingId как стабильный Idempotence-Key.
 
 **Request:**
 ```json
 {
-  "amount": 3000,
-  "description": "Консультация невролога",
-  "bookingId": "uuid-123"
+  "serviceId": "nevro",
+  "bookingId": "NM-uuid",
+  "returnUrl": "https://doctorguryanova.ru/payment/success?bookingId=...&accessToken=...",
+  "email": "ivan@example.com",
+  "accessToken": "uuid"
 }
 ```
 
-**Response 200:**
+**Response 200 (TEST_MODE):**
 ```json
 {
-  "success": true,
+  "paymentUrl": "/payment/success?bookingId=...&accessToken=...",
+  "paymentId": "NM-uuid",
+  "testMode": true,
+  "jitsiLink": "https://meet.jit.si/..."
+}
+```
+
+**Response 200 (ЮKassa):**
+```json
+{
   "paymentUrl": "https://yoomoney.ru/checkout/payments/...",
-  "paymentId": "2a4b6c8d..."
-}
-```
-
-**Response 500:**
-```json
-{
-  "success": false,
-  "message": "Ошибка создания платежа"
+  "paymentId": "pi_..."
 }
 ```
 
 ---
 
-### POST /api/payment/webhook
-Webhook от ЮKassa после оплаты.
+## POST /api/payment/webhook
 
-**Request (from ЮKassa):**
+Webhook от ЮKassa. Idempotent: повтор уведомления не дублирует побочные эффекты.
+При сбое Redis/SMTP/Telegram/Jitsi возвращает 503 с Retry-After; 200 только для успешно завершённых или legacy-уже-обработанных.
+
+**Request:**
 ```json
 {
   "event": "payment.succeeded",
   "object": {
-    "id": "2a4b6c8d...",
+    "id": "pi_...",
     "status": "succeeded",
-    "amount": { "value": "3000.00", "currency": "RUB" },
-    "description": "Консультация невролога",
-    "metadata": { "bookingId": "uuid-123" }
+    "amount": { "value": "3500.00", "currency": "RUB" },
+    "metadata": { "booking_id": "NM-uuid", "patient_email": "ivan@example.com" }
   }
 }
 ```
 
-**Response 200:**
-```json
-{ "success": true }
-```
+**Response codes:**
+- 200 — completed, legacy-уже-обработан, не-succeeded событие
+- 503 — внутренний сбой (не acquired lock, Redis error, Telegram/SMTP вернул false)
+- 401 — неверная авторизация
 
-**Side effects:**
-- Генерация ссылки Jitsi Meet
-- SMTP отправка ссылки пациенту и врачу
-- Telegram уведомление в группу
+---
+
+## POST /api/marketing/wordstat
+
+Admin-protected. См. `MARKETING_SETUP.md`.
 
 ---
 
 ## Environment Variables
 
-| Переменная | Описание | Обязательная | Статус |
-|------------|----------|--------------|--------|
-| `YOOKASSA_SHOP_ID` | ID магазина ЮKassa | Да | ❌ Не задана |
-| `YOOKASSA_SECRET_KEY` | Секретный ключ ЮKassa | Да | ❌ Не задана |
-| `TELEGRAM_BOT_TOKEN` | Токен бота @Docguryanovabot | Да | ⚠️ Проверить, не в гите |
-| `TELEGRAM_CHAT_ID` | ID группы уведомлений | Да | ✅ -1003816509786 |
-| `SMTP_HOST` | SMTP сервер | Да | ✅ smtp.yandex.ru |
-| `SMTP_PORT` | SMTP порт | Да | ✅ 465 |
-| `SMTP_USER` | Логин SMTP | Да | ✅ info@doctorguryanova.ru |
-| `SMTP_PASS` | Пароль приложения Яндекс | Да | ❌ Не задан |
-| `DOCTOR_EMAIL` | Email врача | Да | ✅ info@doctorguryanova.ru |
-| `YANDEX_VERIFICATION_CODE` | Код Яндекс.Вебмастер | Нет | ❌ Не задан |
-| `GOOGLE_VERIFICATION_CODE` | Код Google Search Console | Нет | ❌ Не задан |
+| Переменная | Куда | Статус |
+|-----------|------|--------|
+| `NEXT_PUBLIC_YANDEX_METRIKA_ID` | Браузер | Проверить в Vercel |
+| `YANDEX_DIRECT_TOKEN` | Сервер | Проверить в Vercel |
+| `YOOKASSA_SHOP_ID` | Сервер | Happy path подтверждён владельцем |
+| `YOOKASSA_SECRET_KEY` | Сервер | Happy path подтверждён владельцем |
+| `TELEGRAM_BOT_TOKEN` | Сервер | Уведомления подтверждены владельцем |
+| `TELEGRAM_CHAT_ID` | Сервер | Уведомления подтверждены владельцем |
+| `CRON_SECRET` | Сервер | Проверить в Vercel |
+| `ADMIN_API_SECRET` | Сервер | Проверить в Vercel |
+| `TELEGRAM_WEBHOOK_SECRET` | Сервер | Проверить в Vercel |
+| `GIGACHAT_CLIENT_ID` | Сервер | Проверить в Vercel |
+| `GIGACHAT_CLIENT_SECRET` | Сервер | Проверить в Vercel |
+| `GOOGLE_VERIFICATION_CODE` | Сервер | Проверить в Vercel |
+| `TEST_MODE` | Сервер | В Production не задавать |
+| `SMTP_HOST` | Сервер | Проверить в Vercel |
+| `SMTP_PORT` | Сервер | Проверить в Vercel |
+| `SMTP_USER` | Сервер | Проверить в Vercel |
+| `DOCTOR_EMAIL` | Сервер | Проверить в Vercel |
 
 ## Внешние API
 
 ### Telegram Bot API
-- **Base URL:** `https://api.telegram.org/bot<TOKEN>/`
-- **Method:** `sendMessage`
-- **Params:** `chat_id`, `text`, `parse_mode=HTML`
+- `POST https://api.telegram.org/bot<TOKEN>/sendMessage`
+- Webhook: `POST /api/telegram/webhook` (TELEGRAM_WEBHOOK_SECRET)
 
 ### ЮKassa API
-- **Base URL:** `https://api.yookassa.ru/v3/`
-- **Auth:** Basic Auth (shopId:secretKey)
-- **Endpoints:**
-  - `POST /payments` — создание платежа
-  - `POST /webhook` — установка webhook (не используем, ждём callback)
+- `POST https://api.yookassa.ru/v3/payments`
+- Auth: Basic (shopId:secretKey)
+
+### Яндекс.Директ (Wordstat)
+- `POST https://api.direct.yandex.com/json/v501/keywordsresearch`
+- Auth: Bearer YANDEX_DIRECT_TOKEN
+- Read-only: hasSearchVolume, YES/NO forecast
 
 ### Jitsi Meet
-- **URL генерация:** `https://meet.jit.si/doctorguryanova-<bookingId>-<timestamp>`
-- **No API key required**
+- `https://meet.jit.si/guryanova-{random8}#config...`
+- No API key required
 
-### SMTP Yandex
-- **Host:** smtp.yandex.ru
-- **Port:** 465 (SSL)
-- **Auth:** login + пароль приложения (не пароль от почты!)
+### GigaChat
+- `POST https://gigachat.devices.sberbank.ru/api/v1/chat/completions`
+- OAuth 2.0 Client Credentials (Basic auth с base64-decoded secret)
 
 ---
-*Последнее обновление: 28 июля 2026*
+*Последнее обновление: 12 декабря 2026*

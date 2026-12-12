@@ -92,3 +92,25 @@
 **Следующий шаг:**
 - Подключение PubMed API для автоматического поиска научных статей
 - Создание Telegram-канала @guryanova_neuro
+
+## 2026-12-12 | Codex | Marketing & Production Readiness — завершён
+
+**Кодовый HEAD:** `03fd199` (14 коммитов от `521ee65`)
+
+**Что сделано за этап:**
+
+1. **Security remediation** — Next 15.5.29, Zod 4.6.7, Nodemailer 10.6.6; production audit 0; dev-only 5 moderate
+2. **CSRF protection** — Origin/Sec-Fetch-Site проверка для Basic Auth, Bearer automation без Origin
+3. **Publish index lock** — SET NX распределённая блокировка для `posts:index`
+4. **SMTP config** — port/secure логика (465/587/default), CRON_SECRET/KV fail-closed
+5. **TypeScript strict** — authors/related fixtures, mock типизация, CI tsc --noEmit
+6. **Cookie consent** — `src/lib/cookie-consent.ts`, gate для Метрики и целей
+7. **Verification metadata** — Google/Yandex через Next Metadata
+8. **Wordstat API** — `src/lib/wordstat.ts`, `POST /api/marketing/wordstat`, admin-protected, cache+rate-limit
+9. **Documentation** — `.env.example`, `MARKETING_SETUP.md`, `API.md`, `DEPLOYMENT.md`, `VERCEL_ENV.md`, `PROJECT_STATE.md`
+
+**Известные остатки:**
+- External accounts (Метрика, Вебмастер, Search Console, Директ) — не проверены
+- ЮKassa: реальный платёж и уведомления подтверждены владельцем; повторный платёж не выполнялся
+- Deploy/push не выполнялся
+- Full npm audit: 5 moderate dev-only (ESLint chain)
