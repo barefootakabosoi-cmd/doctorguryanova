@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Redis } from "@upstash/redis";
+import { validateDraftId, parseRedisValue } from "@/lib/content-publishing";
+import { z } from "zod";
 
 export const dynamic = "force-dynamic";
 
@@ -8,33 +10,50 @@ const redis = new Redis({
   token: process.env.KV_REST_API_TOKEN || "",
 });
 
+const draftPutSchema = z.object({
+  post: z.object({
+    title: z.string().max(300).optional(),
+    excerpt: z.string().max(500).optional(),
+    content: z.string().max(100_000).optional(),
+    keywords: z.array(z.string().max(100)).optional(),
+  }).optional(),
+  titles: z.record(z.string()).optional(),
+  telegramPost: z.string().max(4000).optional(),
+});
+
 export async function PUT(req: NextRequest) {
   try {
     const body = await req.json();
     const draftId = body.draftId || req.nextUrl.searchParams.get("draftId");
-    if (!draftId) {
-      return NextResponse.json({ error: "draftId required" }, { status: 400 });
+    if (!draftId || !validateDraftId(draftId)) {
+      return NextResponse.json({ error: "draftId required and must start with 'draft-'" }, { status: 400 });
     }
     if (!process.env.KV_REST_API_URL) {
       return NextResponse.json({ error: "KV not configured" }, { status: 500 });
     }
-    // Читаем существующий черновик
+
+    const parsed = draftPutSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid data" }, { status: 400 });
+    }
+
     const existing = await redis.get(draftId);
     if (!existing) {
       return NextResponse.json({ error: "Draft not found" }, { status: 404 });
     }
-    const draft = JSON.parse(existing as string);
-    // Обновляем поля
-    if (body.post) {
-      draft.post = { ...draft.post, ...body.post };
+    const draft = parseRedisValue(existing);
+    const updates = parsed.data;
+
+    if (updates.post) {
+      draft.post = { ...(draft.post || {}), ...updates.post };
     }
-    if (body.titles) {
-      draft.titles = { ...(draft.titles || {}), ...body.titles };
+    if (updates.titles) {
+      draft.titles = { ...(draft.titles || {}), ...updates.titles };
     }
-    if (body.telegramPost !== undefined) {
-      draft.telegramPost = body.telegramPost;
+    if (updates.telegramPost !== undefined) {
+      draft.telegramPost = updates.telegramPost;
     }
-    // Сохраняем
+
     await redis.set(draftId, JSON.stringify(draft), { ex: 86400 * 7 });
     return NextResponse.json({ success: true });
   } catch (error: any) {
@@ -45,34 +64,17 @@ export async function PUT(req: NextRequest) {
 export async function GET(req: NextRequest) {
   try {
     const draftId = req.nextUrl.searchParams.get("draftId");
-    console.log("[draft] GET draftId:", draftId);
-    
-    if (!draftId) {
-      return NextResponse.json({ error: "draftId required" }, { status: 400 });
+    if (!draftId || !validateDraftId(draftId)) {
+      return NextResponse.json({ error: "draftId required and must start with 'draft-'" }, { status: 400 });
     }
-    
     if (!process.env.KV_REST_API_URL) {
-      console.log("[draft] KV_REST_API_URL not set");
       return NextResponse.json({ error: "KV not configured" }, { status: 500 });
     }
-    
     const data = await redis.get(draftId);
-    console.log("[draft] redis.get result type:", typeof data, "value:", data ? "exists" : "null");
-    
     if (!data) {
       return NextResponse.json({ error: "Draft not found" }, { status: 404 });
     }
-    
-    // data может быть строкой или уже объектом (Upstash иногда десериализует)
-    let parsed: any;
-    try {
-      parsed = typeof data === "string" ? JSON.parse(data) : data;
-    } catch (e) {
-      console.error("[draft] JSON.parse failed:", e, "data:", data);
-      return NextResponse.json({ error: "Invalid draft data" }, { status: 500 });
-    }
-    
-    console.log("[draft] returning draft, keys:", parsed.post ? Object.keys(parsed.post) : "no post");
+    const parsed = parseRedisValue(data);
     return NextResponse.json(parsed);
   } catch (error: any) {
     console.error("[draft] error:", error);

@@ -73,15 +73,3 @@ export const contentGenerateSchema = z
   .refine((d) => d.topic || d.keyword || d.random, {
     message: "Укажите topic, keyword или random=true",
   });
-
-/** POST /api/content/publish */
-export const contentPublishSchema = z.object({
-  draftId: z.string().max(100).optional(),
-  post: z.object({
-    title: z.string().min(1, "Заполните title и content").max(300),
-    content: z.string().min(1).max(100_000),
-    slug: z.string().max(200).optional(),
-    excerpt: z.string().max(500).optional(),
-  }).passthrough(),
-  telegramPost: z.string().max(4000).optional(),
-});

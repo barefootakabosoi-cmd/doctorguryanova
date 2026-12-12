@@ -77,7 +77,13 @@ export default function EditDraftPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Publish failed");
-      setSuccess("✓ Опубликовано на сайт + в Telegram-канал");
+      if (data.telegramPublished === true) {
+        setSuccess("✓ Опубликовано на сайт и в Telegram-канал");
+      } else if (data.telegramPublished === false) {
+        setSuccess("✓ Опубликовано на сайт (ошибка отправки в Telegram)");
+      } else {
+        setSuccess("✓ Опубликовано на сайт (Telegram: пропущено)");
+      }
       setTimeout(() => window.location.href = "/blog", 2000);
     } catch (e: any) {
       setError(e.message);
@@ -147,7 +153,7 @@ export default function EditDraftPage() {
             {saving ? "Сохранение..." : "Сохранить"}
           </button>
           <button onClick={handlePublish} disabled={publishing} className="bg-emerald-600 text-cream px-6 py-2 rounded font-medium hover:bg-emerald-700 disabled:opacity-50">
-            {publishing ? "Публикация..." : "Опубликовать на сайт + в Telegram"}
+            {publishing ? "Публикация..." : "Опубликовать"}
           </button>
           <a href="/admin/content" className="px-6 py-2 text-charcoal/60 hover:text-charcoal">← Назад</a>
         </div>

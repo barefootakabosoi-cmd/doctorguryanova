@@ -6,6 +6,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { getPostBySlug, getAllPosts } from "@/lib/blog-data";
 import { SITE_URL } from "@/lib/site"
+import { safeJsonLd } from "@/lib/content-publishing";
 
 export const dynamic = "force-dynamic";
 
@@ -50,7 +51,7 @@ export default async function PostPage({ params }: PageProps) {
     <script
       type="application/ld+json"
       dangerouslySetInnerHTML={{
-        __html: JSON.stringify({
+        __html: safeJsonLd({
           "@context": "https://schema.org",
           "@type": "Article",
           headline: post.title,

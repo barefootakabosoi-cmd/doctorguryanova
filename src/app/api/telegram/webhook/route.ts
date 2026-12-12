@@ -3,6 +3,13 @@ import { Redis } from "@upstash/redis";
 import { chatCompletion } from "@/lib/gigachat";
 import { generateArticleByKeyword } from "@/lib/content-pipeline";
 import { sendTelegramMessage } from "@/lib/notify";
+import {
+  validateDraftId,
+  parseRedisValue,
+  sanitizePost,
+  publishPost,
+  formatChannelPost,
+} from "@/lib/content-publishing";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -13,7 +20,6 @@ const redis = new Redis({
   token: process.env.KV_REST_API_TOKEN || "",
 });
 
-// answerCallbackQuery — подтверждает нажатие, убирает "часики" на кнопке
 async function answerCallbackQuery(callbackId: string, text: string) {
   const botToken = process.env.TELEGRAM_BOT_TOKEN;
   if (!botToken) return;
@@ -24,7 +30,6 @@ async function answerCallbackQuery(callbackId: string, text: string) {
   });
 }
 
-// Редактируем исходное сообщение (убираем кнопки)
 async function editMessage(chatId: string, messageId: number, text: string) {
   const botToken = process.env.TELEGRAM_BOT_TOKEN;
   if (!botToken) return;
@@ -41,13 +46,12 @@ async function editMessage(chatId: string, messageId: number, text: string) {
   });
 }
 
-// Публикация в Telegram-канал
-async function postToChannel(text: string) {
+async function postToChannel(text: string): Promise<boolean> {
   const botToken = process.env.TELEGRAM_BOT_TOKEN;
   const channelId = process.env.TELEGRAM_CHANNEL_ID;
   if (!botToken || !channelId) {
     console.log("[webhook] TELEGRAM_CHANNEL_ID не задан — пропуск поста в канал");
-    return;
+    return false;
   }
   const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
     method: "POST",
@@ -61,50 +65,22 @@ async function postToChannel(text: string) {
   });
   if (!res.ok) {
     console.error("[webhook] Channel post error:", await res.text());
-  } else {
-    console.log("[webhook] Пост опубликован в канал");
+    return false;
   }
+  console.log("[webhook] Пост опубликован в канал");
+  return true;
 }
 
-// Сохранение статьи как опубликованной в KV
-async function publishArticle(draftId: string, draftData: any) {
-  if (!process.env.KV_REST_API_URL) return;
-  
-  const post = draftData.post;
-  const postKey = `post:${post.slug}`;
-  
-  // Сохраняем статью
-  await redis.set(postKey, JSON.stringify(post), { ex: 0 }); // без TTL — навсегда
-  
-  // Обновляем индекс статей
-  const indexKey = "posts:index";
-  const indexRaw = await redis.get(indexKey);
-  const index: string[] = indexRaw ? JSON.parse(indexRaw as string) : [];
-  if (!index.includes(post.slug)) {
-    index.push(post.slug);
-    await redis.set(indexKey, JSON.stringify(index), { ex: 0 });
-  }
-  
-  // Удаляем черновик
-  await redis.del(draftId);
-  
-  console.log(`[webhook] Статья опубликована: ${post.slug}`);
-}
-
-// Удаление черновика
 async function rejectDraft(draftId: string) {
   if (!process.env.KV_REST_API_URL) return;
   await redis.del(draftId);
   console.log(`[webhook] Черновик удалён: ${draftId}`);
 }
 
-
-// Обработка текстовых сообщений (AI-Триаж)
 async function handlePatientMessage(chatId: number, text: string) {
   const botToken = process.env.TELEGRAM_BOT_TOKEN;
   if (!botToken) return;
 
-  // Отправляем "печатает..."
   await fetch(`https://api.telegram.org/bot${botToken}/sendChatAction`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -129,75 +105,60 @@ async function handlePatientMessage(chatId: number, text: string) {
       temperature: 0.3,
       max_tokens: 500,
     });
-
-    const reply = result.choices[0]?.message?.content || "Извините, не смог обработать запрос. Напишите нам или запишитесь на сайте: https://doctorguryanova.ru";
-    
-    await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        chat_id: chatId,
-        text: reply,
-        parse_mode: "HTML",
-        disable_web_page_preview: false
-      }),
-    });
-  } catch (e) {
-    console.error("[webhook] Triage error:", e);
-    await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: chatId, text: "Записаться на консультацию можно здесь: https://doctorguryanova.ru" }),
-    });
+    const reply = result.choices?.[0]?.message?.content || "Извините, не удалось обработать запрос.";
+    await sendTelegramMessage(reply);
+  } catch (err) {
+    console.error("[webhook] chatCompletion error:", err);
+    await sendTelegramMessage("Извините, произошла ошибка. Попробуйте позже.");
   }
 }
 
-
 export async function POST(req: NextRequest) {
   try {
-    // Защита от фейковых апдейтов: Telegram присылает этот заголовок
-    // в КАЖДОМ запросе, если setWebhook был вызван с secret_token.
-    const webhookSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
-    if (webhookSecret) {
-      const received = req.headers.get("x-telegram-bot-api-secret-token");
-      if (received !== webhookSecret) {
-        console.warn("Telegram webhook: rejected request with invalid secret token");
-        return NextResponse.json({ ok: false }, { status: 401 });
-      }
-    }
-
     const update = await req.json();
-    
-    // Обработка текстовых сообщений (AI-Триаж)
-    if (update.message && update.message.text && update.message.chat.type === "private") {
-      await handlePatientMessage(update.message.chat.id, update.message.text);
+    console.log("[webhook] update type:", update.message ? "message" : update.callback_query ? "callback" : "other");
+
+    if (update.message && !update.callback_query) {
+      const chatId = update.message.chat.id;
+      const text: string = (update.message.text || "").trim();
+      const isBot = update.message.from?.is_bot;
+
+      if (!text || isBot) {
+        return NextResponse.json({ ok: true });
+      }
+
+      if (text.startsWith("/start")) {
+        await sendTelegramMessage(
+          "Здравствуйте! Я — ИИ-ассистент Гурьяновой Валентины Андреевны, врача-невролога с 49-летним стажем.\n\nОпишите свои симптомы, и я помогу разобраться."
+        );
+        return NextResponse.json({ ok: true });
+      }
+
+      await handlePatientMessage(chatId, text);
       return NextResponse.json({ ok: true });
     }
 
-    // Проверяем, что это callback_query (нажатие кнопки)
-    if (!update.callback_query) {
-      return NextResponse.json({ ok: true });
-    }
-    
     const callback = update.callback_query;
     const callbackId = callback.id;
     const data: string = callback.data || "";
     const chatId = callback.message?.chat?.id?.toString();
     const messageId = callback.message?.message_id;
-    
+
     console.log(`[webhook] Callback: ${data} from chat ${chatId}`);
-    
-    // Парсим callback_data: "publish:draftId" или "reject:draftId"
-    const [action, draftId] = data.split("|");
-    
-    if (action === "publish" && draftId) {
-      // Читаем черновик из KV
+
+    const [action, rawDraftId] = data.split("|");
+
+    if (action === "publish" && rawDraftId) {
+      if (!validateDraftId(rawDraftId)) {
+        await answerCallbackQuery(callbackId, "Некорректный ID черновика");
+        return NextResponse.json({ ok: true });
+      }
       if (!process.env.KV_REST_API_URL) {
         await answerCallbackQuery(callbackId, "KV не настроен");
         return NextResponse.json({ ok: true });
       }
-      
-      const draftRaw = await redis.get(draftId);
+
+      const draftRaw = await redis.get(rawDraftId);
       if (!draftRaw) {
         await answerCallbackQuery(callbackId, "Черновик не найден (истёк?)");
         if (chatId && messageId) {
@@ -205,49 +166,58 @@ export async function POST(req: NextRequest) {
         }
         return NextResponse.json({ ok: true });
       }
-      
-      const draftData = JSON.parse(draftRaw as string);
-      
-      // Публикуем
-      await publishArticle(draftId, draftData);
-      
-      // Постим в Telegram-канал
-      const channelPost = `${draftData.telegramPost}\n\n🩺 <b>Гурьянова В.А.</b> — невролог с 49-летним стажем\n<a href="https://doctorguryanova.ru/blog/${draftData.post.slug}">Читать статью на сайте</a>`;
-      await postToChannel(channelPost);
-      
-      // Подтверждаем нажатие
-      await answerCallbackQuery(callbackId, "✅ Опубликовано на сайт + в канал");
-      
-      // Редактируем исходное сообщение
-      if (chatId && messageId) {
-        await editMessage(chatId, messageId, `✅ <b>ОПУБЛИКОВАНО</b>\n\n<b>${draftData.post.title}</b>\n\n📖 На сайте: https://doctorguryanova.ru/blog/${draftData.post.slug}\n📢 В канале: @guryanova_neuro`);
+
+      const draftData = parseRedisValue(draftRaw);
+      const raw = draftData.post;
+      if (!raw || !raw.title || !raw.content) {
+        await answerCallbackQuery(callbackId, "Черновик повреждён: нет title/content");
+        return NextResponse.json({ ok: true });
       }
-      
-      console.log(`[webhook] Статья опубликована: ${draftData.post.title}`);
-      
-    } else if (action === "reject" && draftId) {
-      // Удаляем черновик
-      await rejectDraft(draftId);
-      
-      // Подтверждаем
+
+      const post = sanitizePost(raw);
+      await publishPost(redis, post, rawDraftId);
+
+      let posted = false;
+      if (draftData.telegramPost) {
+        const channelMsg = formatChannelPost(draftData.telegramPost, post.slug);
+        posted = await postToChannel(channelMsg);
+      }
+
+      const answerText = posted ? "✅ Опубликовано на сайт + в канал" : "✅ Опубликовано на сайт (Telegram пропущен)";
+      await answerCallbackQuery(callbackId, answerText);
+
+      if (chatId && messageId) {
+        const channelLine = posted
+          ? `\n📢 В канале: @guryanova_neuro`
+          : `\n📢 Telegram: не опубликовано`;
+        await editMessage(
+          chatId,
+          messageId,
+          `✅ <b>ОПУБЛИКОВАНО</b>\n\n<b>${post.title}</b>\n\n📖 На сайте: https://doctorguryanova.ru/blog/${post.slug}${channelLine}`
+        );
+      }
+
+      console.log(`[webhook] Статья опубликована: ${post.title}, telegram: ${posted}`);
+
+    } else if (action === "reject" && rawDraftId) {
+      if (!validateDraftId(rawDraftId)) {
+        await answerCallbackQuery(callbackId, "Некорректный ID черновика");
+        return NextResponse.json({ ok: true });
+      }
+      await rejectDraft(rawDraftId);
       await answerCallbackQuery(callbackId, "❌ Отклонено");
-      
-      // Редактируем сообщение
       if (chatId && messageId) {
         await editMessage(chatId, messageId, "❌ Черновик отклонён и удалён");
       }
-      
-      console.log(`[webhook] Черновик отклонён: ${draftId}`);
-      
-    } else if (action === "kwgen" && draftId) {
-      // Кнопка из семантического дайджеста: сгенерировать статью под реальный запрос
+      console.log(`[webhook] Черновик отклонён: ${rawDraftId}`);
+
+    } else if (action === "kwgen" && rawDraftId) {
       if (!process.env.KV_REST_API_URL) {
         await answerCallbackQuery(callbackId, "KV не настроен");
         return NextResponse.json({ ok: true });
       }
 
-      // Защита от двойного нажатия и ретраев Telegram (генерация долгая)
-      const lockKey = `kwgen:lock:${draftId}`;
+      const lockKey = `kwgen:lock:${rawDraftId}`;
       const lock = await redis.set(lockKey, "1", { nx: true, ex: 300 });
       if (!lock) {
         await answerCallbackQuery(callbackId, "⏳ Черновик уже генерируется, подожди пару минут");
@@ -255,7 +225,7 @@ export async function POST(req: NextRequest) {
       }
 
       try {
-        const phraseRaw = await redis.get(`kw:${draftId}`);
+        const phraseRaw = await redis.get(`kw:${rawDraftId}`);
         const phrase = typeof phraseRaw === "string" ? phraseRaw.trim() : "";
         if (!phrase) {
           await answerCallbackQuery(callbackId, "Запрос не найден (истёк срок 7 дней)");
@@ -292,13 +262,13 @@ export async function POST(req: NextRequest) {
         }
       } catch (e: any) {
         console.error("[webhook] kwgen error:", e);
-        await redis.del(lockKey); // можно попробовать ещё раз
+        await redis.del(lockKey);
         await answerCallbackQuery(callbackId, "Ошибка генерации, попробуй ещё раз");
       }
     } else {
       await answerCallbackQuery(callbackId, "Неизвестное действие");
     }
-    
+
     return NextResponse.json({ ok: true });
   } catch (error: any) {
     console.error("[webhook] error:", error);
