@@ -1,6 +1,14 @@
 // src/lib/gigachat.ts
 import https from "https";
 
+export function buildRequestOptions(base: https.RequestOptions): https.RequestOptions {
+  const caCert = process.env.GIGACHAT_CA_CERT;
+  if (caCert) {
+    return { ...base, ca: caCert };
+  }
+  return base;
+}
+
 function httpsRequest(options: https.RequestOptions, body?: string): Promise<{ status: number; data: any }> {
   return new Promise((resolve, reject) => {
     const req = https.request(options, (res) => {
@@ -33,7 +41,7 @@ async function getAccessToken(): Promise<string> {
   const credentials = Buffer.from(`${clientSecretDecoded}:${clientId}`).toString("base64");
 
   const { status, data } = await httpsRequest(
-    {
+    buildRequestOptions({
       hostname: "ngw.devices.sberbank.ru",
       port: 9443,
       path: "/api/v2/oauth",
@@ -44,8 +52,7 @@ async function getAccessToken(): Promise<string> {
         Authorization: `Basic ${credentials}`,
         RqUID: crypto.randomUUID(),
       },
-      rejectUnauthorized: false, // Возвращаем для совместимости с Vercel
-    },
+    }),
     new URLSearchParams({ scope: process.env.GIGACHAT_SCOPE || "GIGACHAT_API_PERS" }).toString()
   );
 
@@ -59,7 +66,7 @@ async function getAccessToken(): Promise<string> {
 async function chatRequest(token: string, body: object): Promise<any> {
   const payload = JSON.stringify(body);
   const { status, data } = await httpsRequest(
-    {
+    buildRequestOptions({
       hostname: "gigachat.devices.sberbank.ru",
       port: 443,
       path: "/api/v1/chat/completions",
@@ -70,8 +77,7 @@ async function chatRequest(token: string, body: object): Promise<any> {
         Authorization: `Bearer ${token}`,
         "Content-Length": Buffer.byteLength(payload),
       },
-      rejectUnauthorized: false, // Возвращаем для совместимости с Vercel
-    },
+    }),
     payload
   );
 
