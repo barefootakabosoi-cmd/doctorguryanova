@@ -42,9 +42,7 @@ export const bookingSchema = z.object({
   name: z.string().min(2, "Введите имя (минимум 2 символа)").max(100),
   phone: phoneUa,
   email: z.string().email("Некорректный email").optional().or(z.literal("")),
-  consent: z.literal(true, {
-    errorMap: () => ({ message: "Требуется согласие на обработку данных" }),
-  }),
+  consent: z.boolean().refine((v) => v === true, { message: "Требуется согласие на обработку данных" }),
   website: z.string().optional(), // honeypot
 });
 

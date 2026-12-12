@@ -17,7 +17,7 @@ const draftPutSchema = z.object({
     content: z.string().max(100_000).optional(),
     keywords: z.array(z.string().max(100)).optional(),
   }).optional(),
-  titles: z.record(z.string()).optional(),
+  titles: z.record(z.string(), z.string()).optional(),
   telegramPost: z.string().max(4000).optional(),
 });
 
