@@ -108,7 +108,8 @@ export function middleware(req: NextRequest) {
     p.startsWith('/admin') ||
     p.startsWith('/api/content') ||
     p.startsWith('/api/ai') ||
-    p.startsWith('/api/telegram/setup');
+    p.startsWith('/api/telegram/setup') ||
+    p.startsWith('/api/marketing');
 
   if (needsAuth && !isAdminAuthorized(req)) {
     return deny(req);
@@ -131,6 +132,7 @@ export const config = {
     '/api/ai/:path*',
     '/api/telegram/setup/:path*',
     '/api/telegram/setup-channel/:path*',
+    '/api/marketing/:path*',
     '/api/cron/:path*',
   ],
 };
