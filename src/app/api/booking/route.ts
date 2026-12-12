@@ -4,6 +4,8 @@ import { sendTelegramMessage, sendEmail } from "@/lib/notify"
 import { esc } from "@/lib/utils"
 import { getWorkingHoursForDate } from "@/lib/schedule"
 import { parseBody, bookingSchema } from "@/lib/validation";
+import { generateBookingId, createBookingAccess } from "@/lib/booking-security";
+import { checkRateLimit, clientIp, hashIP } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -14,11 +16,23 @@ const redis = new Redis({
 
 export async function POST(request: NextRequest) {
   try {
+    if (!process.env.KV_REST_API_URL) {
+      return Response.json({ error: "KV not configured" }, { status: 503 });
+    }
+
+    const ip = clientIp(request);
+    const rl = await checkRateLimit(redis, `booking:${hashIP(ip)}`, 5, 60_000);
+    if (!rl.allowed) {
+      return Response.json(
+        { error: `Слишком много запросов. Повторите через ${rl.retryAfter} сек.` },
+        { status: 429, headers: { "Retry-After": String(rl.retryAfter) } }
+      );
+    }
+
     const parsed = await parseBody(request, bookingSchema)
     if (!parsed.ok) return parsed.response
     const body = parsed.data
     const { date, time, consent } = body
-    // Пользовательский ввод экранируем СРАЗУ — ниже он идёт в Telegram (HTML) и email (HTML)
     const direction = esc(body.direction)
     const symptoms = esc(body.symptoms)
     const name = esc(body.name)
@@ -29,38 +43,35 @@ export async function POST(request: NextRequest) {
       return Response.json({ error: "Заполните обязательные поля и дайте согласие" }, { status: 400 })
     }
 
-    // Серверная валидация расписания
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       return Response.json({ error: "Некорректный формат даты" }, { status: 400 })
     }
-    
+
     const [y, m, d] = date.split("-").map(Number);
     const reqDate = new Date(Date.UTC(y, m - 1, d));
     const today = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate()));
-    
+
     if (reqDate < today) {
       return Response.json({ error: "Нельзя записаться на прошедшую дату" }, { status: 400 })
     }
-    
+
     const allowedHours = getWorkingHoursForDate(date);
     if (!allowedHours.includes(time)) {
       return Response.json({ error: "Выбранное время недоступно для записи" }, { status: 400 })
     }
 
-    const bookingId = "NM-" + Date.now()
+    const bookingId = generateBookingId()
     const slotKey = `booking:${date}:${time}`
 
-    // Атомарное бронирование: SET NX создаёт ключ ТОЛЬКО если слот свободен.
-    // Два одновременных запроса не смогут занять одно время (гонка устранена).
-    if (process.env.KV_REST_API_URL) {
-      const acquired = await redis.set(slotKey, bookingId, { nx: true, ex: 86400 })
-      if (!acquired) {
-        return Response.json(
-          { error: "Это время уже занято. Выберите другое." },
-          { status: 409 }
-        )
-      }
+    const acquired = await redis.set(slotKey, bookingId, { nx: true, ex: 86400 })
+    if (!acquired) {
+      return Response.json(
+        { error: "Это время уже занято. Выберите другое." },
+        { status: 409 }
+      )
     }
+
+    const accessToken = await createBookingAccess(redis, bookingId);
 
     try {
       await sendTelegramMessage(
@@ -88,7 +99,7 @@ export async function POST(request: NextRequest) {
       console.error("SMTP failed (non-fatal):", smtpErr)
     }
 
-    return Response.json({ success: true, id: bookingId })
+    return Response.json({ success: true, id: bookingId, accessToken })
   } catch (error) {
     console.error("Booking error:", error)
     return Response.json({ error: "Внутренняя ошибка сервера" }, { status: 500 })

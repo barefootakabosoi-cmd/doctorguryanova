@@ -1,9 +1,12 @@
 import { NextRequest } from "next/server"
+import crypto from "crypto";
 import { sendTelegramMessage, sendEmail } from "@/lib/notify"
 import { getService } from "@/lib/services"
 import { esc } from "@/lib/utils"
 import { Redis } from "@upstash/redis"
 import { parseBody, paymentCreateSchema } from "@/lib/validation";
+import { verifyAccessToken, checkTestMode } from "@/lib/booking-security";
+import { checkRateLimit, clientIp, hashIP } from "@/lib/rate-limit";
 
 const redis = new Redis({
   url: process.env.KV_REST_API_URL || "",
@@ -14,12 +17,42 @@ export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
   try {
+    checkTestMode();
+
+    if (!process.env.KV_REST_API_URL) {
+      return Response.json({ error: "KV not configured" }, { status: 503 });
+    }
+
+    const ip = clientIp(request);
+    const rl = await checkRateLimit(redis, `payment:${hashIP(ip)}`, 5, 60_000);
+    if (!rl.allowed) {
+      return Response.json(
+        { error: `Слишком много запросов. Повторите через ${rl.retryAfter} сек.` },
+        { status: 429, headers: { "Retry-After": String(rl.retryAfter) } }
+      );
+    }
+
     const parsed = await parseBody(request, paymentCreateSchema)
     if (!parsed.ok) return parsed.response
-    const { serviceId, returnUrl, bookingId, email } = parsed.data
+    const { serviceId, returnUrl, bookingId, email, accessToken } = parsed.data
 
-    // Цена и название услуги берутся ТОЛЬКО из серверного каталога.
-    // Клиентская сумма не доверенная — игнорируем её полностью.
+    const valid = await verifyAccessToken(redis, bookingId, accessToken);
+    if (!valid) {
+      return Response.json({ error: "Недействительный токен доступа" }, { status: 403 });
+    }
+
+    if (returnUrl) {
+      const siteUrl = (process.env.SITE_URL || "https://doctorguryanova.ru").replace(/\/+$/, "");
+      try {
+        const parsedUrl = new URL(returnUrl);
+        if (parsedUrl.origin !== siteUrl) {
+          return Response.json({ error: "Недопустимый returnUrl" }, { status: 400 });
+        }
+      } catch {
+        return Response.json({ error: "Некорректный returnUrl" }, { status: 400 });
+      }
+    }
+
     const service = getService(String(serviceId || ""))
     if (!service) {
       return Response.json(
@@ -30,14 +63,11 @@ export async function POST(request: NextRequest) {
     const amount = service.price
     const description = service.name
 
-    // ТЕСТОВЫЙ РЕЖИМ
     if (process.env.TEST_MODE === "true") {
-      // Случайная непредсказуемая комната (приватность мед. консультации)
       const room = `guryanova-${crypto.randomUUID().slice(0, 8)}`
       await redis.set(`jitsi:${bookingId}`, room, { ex: 86400 })
       const jitsiLink = `https://meet.jit.si/${room}#config.prejoinPageEnabled=false&config.startWithAudioMuted=true`
 
-      // 1. Telegram врачу (синхронно, без setTimeout)
       try {
         await sendTelegramMessage(
 `<b>🧪 ТЕСТОВАЯ ОПЛАТА (не реальные деньги)</b>
@@ -59,7 +89,6 @@ export async function POST(request: NextRequest) {
         )
       } catch (e) { console.error("Test Telegram error:", e) }
 
-      // 2. Email пациенту (синхронно)
       if (email) {
         try {
           const sent = await sendEmail({
@@ -86,10 +115,8 @@ export async function POST(request: NextRequest) {
         } catch (e) { console.error("Test email error:", e) }
       }
 
-      if (process.env.KV_REST_API_URL) {
-        await redis.set(`paid:${bookingId}`, 'true');
-        await redis.set(`jitsi:${bookingId}`, jitsiLink);
-      }
+      await redis.set(`paid:${bookingId}`, 'true');
+      await redis.set(`jitsi:${bookingId}`, jitsiLink);
 
       return Response.json({
         paymentUrl: `${returnUrl}&test=1`,
@@ -99,7 +126,6 @@ export async function POST(request: NextRequest) {
       })
     }
 
-    // БОЕВОЙ РЕЖИМ: реальная ЮKassa
     const shopId = process.env.YOOKASSA_SHOP_ID
     const secretKey = process.env.YOOKASSA_SECRET_KEY
 
@@ -151,7 +177,10 @@ export async function POST(request: NextRequest) {
       paymentUrl: data.confirmation.confirmation_url,
       paymentId: data.id,
     })
-  } catch (error) {
+  } catch (error: any) {
+    if (error.status === 503) {
+      return Response.json({ error: error.message }, { status: 503 });
+    }
     console.error("Payment create error:", error)
     return Response.json({ error: "Внутренняя ошибка сервера" }, { status: 500 })
   }

@@ -54,6 +54,7 @@ export const paymentCreateSchema = z.object({
   returnUrl: z.string().url().optional(),
   bookingId: z.string().min(1).max(64),
   email: z.string().email("Некорректный email").optional().or(z.literal("")),
+  accessToken: z.string().min(1, "accessToken required"),
 });
 
 /** POST /api/ai/generate */

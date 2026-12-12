@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Redis } from "@upstash/redis";
+import { verifyAccessToken } from "@/lib/booking-security";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,16 +12,26 @@ const redis = new Redis({
 
 export async function GET(req: NextRequest) {
   const bookingId = req.nextUrl.searchParams.get("bookingId");
+  const accessToken = req.nextUrl.searchParams.get("accessToken");
+
   if (!bookingId || !bookingId.startsWith("NM-")) {
     return NextResponse.json({ error: "Invalid bookingId" }, { status: 400 });
+  }
+
+  if (!accessToken) {
+    return NextResponse.json({ status: "pending" });
   }
 
   if (!process.env.KV_REST_API_URL) {
     return NextResponse.json({ status: "pending", error: "KV not configured" });
   }
 
-  const isPaid = await redis.get(`paid:${bookingId}`);
+  const valid = await verifyAccessToken(redis, bookingId, accessToken);
+  if (!valid) {
+    return NextResponse.json({ status: "pending" });
+  }
 
+  const isPaid = await redis.get(`paid:${bookingId}`);
   if (isPaid) {
     const jitsiLink = await redis.get(`jitsi:${bookingId}`);
     return NextResponse.json({ status: "paid", jitsiLink });

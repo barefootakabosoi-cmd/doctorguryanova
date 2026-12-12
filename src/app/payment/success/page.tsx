@@ -1,31 +1,37 @@
 "use client"
 
 import { useSearchParams } from "next/navigation"
-import { Suspense, useState, useEffect } from "react"
+import { Suspense, useState, useEffect, useCallback } from "react"
 
 function SuccessContent() {
   const searchParams = useSearchParams()
   const bookingId = searchParams.get("bookingId")
+  const accessToken = searchParams.get("accessToken") || ""
   const [jitsiLink, setJitsiLink] = useState<string | null>(null)
   const [status, setStatus] = useState<"loading" | "pending" | "paid" | "timeout">("loading")
 
   useEffect(() => {
-    if (!bookingId) {
+    if (!bookingId || !accessToken) {
       setStatus("timeout")
       return
     }
 
     let attempts = 0
-    const maxAttempts = 20 // 60 секунд (3s * 20)
+    const maxAttempts = 20
+    let cancelled = false
 
     const checkStatus = async () => {
+      if (cancelled) return true
       try {
-        const res = await fetch(`/api/payment/status?bookingId=${bookingId}`)
+        const params = new URLSearchParams({ bookingId, accessToken })
+        const res = await fetch(`/api/payment/status?${params.toString()}`)
         const data = await res.json()
 
         if (data.status === "paid" && data.jitsiLink) {
-          setJitsiLink(data.jitsiLink)
-          setStatus("paid")
+          if (!cancelled) {
+            setJitsiLink(data.jitsiLink)
+            setStatus("paid")
+          }
           return true
         }
       } catch (e) {
@@ -34,7 +40,7 @@ function SuccessContent() {
 
       attempts++
       if (attempts >= maxAttempts) {
-        setStatus("timeout")
+        if (!cancelled) setStatus("timeout")
         return true
       }
 
@@ -46,13 +52,15 @@ function SuccessContent() {
       if (done) clearInterval(interval)
     }, 3000)
 
-    // Первая проверка сразу
     checkStatus().then(done => {
       if (done) clearInterval(interval)
     })
 
-    return () => clearInterval(interval)
-  }, [bookingId])
+    return () => {
+      cancelled = true
+      clearInterval(interval)
+    }
+  }, [bookingId, accessToken])
 
   return (
     <main className="min-h-screen bg-gradient-to-b from-slate-50 via-white to-teal-50/30 flex items-center justify-center px-6">

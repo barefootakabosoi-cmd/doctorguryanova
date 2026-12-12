@@ -1,7 +1,20 @@
+import type { NextRequest } from "next/server";
+import crypto from "crypto";
+
 export interface RateLimitResult {
   allowed: boolean;
   remaining: number;
   retryAfter?: number;
+}
+
+export function clientIp(req: NextRequest): string {
+  return req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
+    || req.headers.get("x-real-ip")
+    || "unknown";
+}
+
+export function hashIP(ip: string): string {
+  return crypto.createHash("sha256").update(ip).digest("hex");
 }
 
 export async function checkRateLimit(

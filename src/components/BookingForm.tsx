@@ -133,16 +133,17 @@ export default function BookingForm() {
 
       const bookingData = await bookingRes.json()
       const bookingId = bookingData.id || Date.now().toString()
+      const accessToken = bookingData.accessToken || ""
 
-      // Цена подставляется на сервере из каталога услуг (src/lib/services.ts)
       const paymentRes = await fetch("/api/payment/create/", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           serviceId: data.direction,
-          returnUrl: `${window.location.origin}/payment/success?bookingId=${bookingId}`,
+          returnUrl: `${window.location.origin}/payment/success?bookingId=${bookingId}&accessToken=${accessToken}`,
           bookingId,
           email: data.email,
+          accessToken,
         }),
       })
 
