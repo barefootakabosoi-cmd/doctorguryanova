@@ -1,19 +1,24 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import Script from "next/script";
+import { getCookieConsent, onConsent } from "@/lib/cookie-consent";
 
-/**
- * Яндекс.Метрика — подключается ТОЛЬКО если задана переменная
- * NEXT_PUBLIC_YANDEX_METRIKA_ID. Без неё компонент ничего не рендерит,
- * поэтому деплой безопасен до добавления переменной в Vercel.
- */
 export default function YandexMetrika() {
   const ymId = process.env.NEXT_PUBLIC_YANDEX_METRIKA_ID;
+  const [consented, setConsented] = useState(false);
 
-  // Цель phone_click: один делегированный слушатель покрывает все tel:-ссылки сайта.
   useEffect(() => {
-    if (!ymId) return;
+    if (getCookieConsent()) {
+      setConsented(true);
+      return;
+    }
+    const unsub = onConsent(() => setConsented(true));
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    if (!ymId || !consented) return;
     const onClick = (e: MouseEvent) => {
       const el = e.target as HTMLElement | null;
       if (el?.closest('a[href^="tel:"]')) {
@@ -23,9 +28,9 @@ export default function YandexMetrika() {
     };
     document.addEventListener("click", onClick);
     return () => document.removeEventListener("click", onClick);
-  }, [ymId]);
+  }, [ymId, consented]);
 
-  if (!ymId) return null;
+  if (!ymId || !consented) return null;
 
   return (
     <>

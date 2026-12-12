@@ -12,6 +12,10 @@ export const metadata: Metadata = {
   },
   description:
     "Онлайн-консультации невролога и рефлексотерапевта. 49 лет практики. Неврология, иглоукалывание, гирудотерапия, остеопатия.",
+  verification: {
+    google: process.env.GOOGLE_VERIFICATION_CODE || undefined,
+    yandex: process.env.YANDEX_VERIFICATION_CODE || undefined,
+  },
   openGraph: {
     type: "website",
     locale: "ru_RU",

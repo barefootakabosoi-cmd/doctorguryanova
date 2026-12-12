@@ -1,18 +1,19 @@
 "use client"
 import { useState, useEffect } from "react"
 import Link from "next/link"
+import { getCookieConsent, setCookieConsent } from "@/lib/cookie-consent"
 
 export default function CookieBanner() {
   const [show, setShow] = useState(false)
 
   useEffect(() => {
-    if (!localStorage.getItem("cookieConsent")) {
+    if (!getCookieConsent()) {
       setShow(true)
     }
   }, [])
 
   const handleAccept = () => {
-    localStorage.setItem("cookieConsent", "true")
+    setCookieConsent()
     setShow(false)
   }
 

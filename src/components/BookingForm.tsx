@@ -4,6 +4,7 @@ import { useState, useEffect } from "react"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
+import { getCookieConsent } from "@/lib/cookie-consent"
 
 
 const bookingSchema = z.object({
@@ -112,7 +113,9 @@ export default function BookingForm() {
     // Отправка цели в Яндекс.Метрику
     if (typeof window !== "undefined" && (window as any).ym) {
       const ymId = process.env.NEXT_PUBLIC_YANDEX_METRIKA_ID;
-      if (ymId) (window as any).ym(ymId, 'reachGoal', 'booking_submit');
+      if (ymId && getCookieConsent()) {
+        (window as any).ym(ymId, 'reachGoal', 'booking_submit');
+      }
     }
     try {
       const bookingRes = await fetch("/api/booking/", {
