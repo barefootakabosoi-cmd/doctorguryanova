@@ -10,6 +10,8 @@ import {
   publishPost,
   formatChannelPost,
 } from "@/lib/content-publishing";
+import { verifyWebhookSecret, isCallbackActionAllowed } from "@/lib/telegram-security";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -106,19 +108,26 @@ async function handlePatientMessage(chatId: number, text: string) {
       max_tokens: 500,
     });
     const reply = result.choices?.[0]?.message?.content || "Извините, не удалось обработать запрос.";
-    await sendTelegramMessage(reply);
+    await sendTelegramMessage(reply, { chatId: String(chatId) });
   } catch (err) {
     console.error("[webhook] chatCompletion error:", err);
-    await sendTelegramMessage("Извините, произошла ошибка. Попробуйте позже.");
+    await sendTelegramMessage("Извините, произошла ошибка. Попробуйте позже.", { chatId: String(chatId) });
   }
 }
 
 export async function POST(req: NextRequest) {
   try {
+    if (!process.env.TELEGRAM_WEBHOOK_SECRET) {
+      return NextResponse.json({ error: "Webhook secret not configured" }, { status: 503 });
+    }
+    if (!verifyWebhookSecret(req)) {
+      return NextResponse.json({ error: "Invalid secret" }, { status: 401 });
+    }
+
     const update = await req.json();
     console.log("[webhook] update type:", update.message ? "message" : update.callback_query ? "callback" : "other");
 
-    if (update.message && !update.callback_query) {
+    if (update.message && !update.callback_query && update.message.chat.type === "private") {
       const chatId = update.message.chat.id;
       const text: string = (update.message.text || "").trim();
       const isBot = update.message.from?.is_bot;
@@ -129,7 +138,17 @@ export async function POST(req: NextRequest) {
 
       if (text.startsWith("/start")) {
         await sendTelegramMessage(
-          "Здравствуйте! Я — ИИ-ассистент Гурьяновой Валентины Андреевны, врача-невролога с 49-летним стажем.\n\nОпишите свои симптомы, и я помогу разобраться."
+          "Здравствуйте! Я — ИИ-ассистент Гурьяновой Валентины Андреевны, врача-невролога с 49-летним стажем.\n\nОпишите свои симптомы, и я помогу разобраться.",
+          { chatId: String(chatId) }
+        );
+        return NextResponse.json({ ok: true });
+      }
+
+      const rl = await checkRateLimit(redis, `triagemin:${chatId}`, 5, 60_000);
+      if (!rl.allowed) {
+        await sendTelegramMessage(
+          `Пожалуйста, подождите ${rl.retryAfter} секунд перед следующим сообщением.`,
+          { chatId: String(chatId) }
         );
         return NextResponse.json({ ok: true });
       }
@@ -143,10 +162,18 @@ export async function POST(req: NextRequest) {
     const data: string = callback.data || "";
     const chatId = callback.message?.chat?.id?.toString();
     const messageId = callback.message?.message_id;
+    const fromId = callback.from?.id;
 
     console.log(`[webhook] Callback: ${data} from chat ${chatId}`);
 
     const [action, rawDraftId] = data.split("|");
+
+    if ((action === "publish" || action === "reject" || action === "kwgen") && rawDraftId) {
+      if (!isCallbackActionAllowed(fromId, chatId)) {
+        await answerCallbackQuery(callbackId, "Действие запрещено");
+        return NextResponse.json({ ok: true });
+      }
+    }
 
     if (action === "publish" && rawDraftId) {
       if (!validateDraftId(rawDraftId)) {
@@ -198,6 +225,7 @@ export async function POST(req: NextRequest) {
       }
 
       console.log(`[webhook] Статья опубликована: ${post.title}, telegram: ${posted}`);
+      return NextResponse.json({ ok: true });
 
     } else if (action === "reject" && rawDraftId) {
       if (!validateDraftId(rawDraftId)) {

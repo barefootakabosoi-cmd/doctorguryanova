@@ -1,8 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
-// Проверка админ-доступа: Basic Auth (браузер) или Bearer ADMIN_API_SECRET (скрипты/cron).
-function isAuthorized(req: NextRequest): boolean {
+function isAdminAuthorized(req: NextRequest): boolean {
   const adminUser = process.env.ADMIN_USER;
   const adminPass = process.env.ADMIN_PASS;
   const apiSecret = process.env.ADMIN_API_SECRET;
@@ -12,19 +11,12 @@ function isAuthorized(req: NextRequest): boolean {
     return false;
   }
 
-  // 1. Bearer-токен для программных вызовов (cron, скрипты контент-пайплайна)
   const authHeader = req.headers.get('authorization') || '';
+
   if (apiSecret && authHeader === `Bearer ${apiSecret}`) {
     return true;
   }
 
-  // 1a. Официальный механизм Vercel Cron: сам подписывает запросы Bearer CRON_SECRET
-  const cronSecret = process.env.CRON_SECRET;
-  if (cronSecret && authHeader === `Bearer ${cronSecret}`) {
-    return true;
-  }
-
-  // 2. Basic Auth для браузера
   if (!authHeader.startsWith('Basic ')) return false;
   const encoded = authHeader.slice(6);
   let decoded: string;
@@ -54,7 +46,6 @@ function deny(req: NextRequest) {
 export function middleware(req: NextRequest) {
   const p = req.nextUrl.pathname;
 
-  // Публичные пути — пропускаем сразу
   if (
     p.startsWith('/api/booking') ||
     p.startsWith('/api/payment/create') ||
@@ -64,15 +55,22 @@ export function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  // Защищаемые пути: админка, контент, AI, setup бота, cron
+  const authHeader = req.headers.get('authorization') || '';
+  const cronSecret = process.env.CRON_SECRET;
+
+  if (p.startsWith('/api/cron')) {
+    if (cronSecret && authHeader === `Bearer ${cronSecret}`) return NextResponse.next();
+    if (isAdminAuthorized(req)) return NextResponse.next();
+    return deny(req);
+  }
+
   const needsAuth =
     p.startsWith('/admin') ||
     p.startsWith('/api/content') ||
     p.startsWith('/api/ai') ||
-    p.startsWith('/api/telegram/setup') ||
-    p.startsWith('/api/cron');
+    p.startsWith('/api/telegram/setup');
 
-  if (needsAuth && !isAuthorized(req)) {
+  if (needsAuth && !isAdminAuthorized(req)) {
     return deny(req);
   }
 

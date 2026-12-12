@@ -4,6 +4,10 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  return NextResponse.json({ error: "Use POST" }, { status: 405 });
+}
+
+export async function POST() {
   const botToken = process.env.TELEGRAM_BOT_TOKEN;
   const channelId = process.env.TELEGRAM_CHANNEL_ID;
 
@@ -14,7 +18,6 @@ export async function GET() {
   const text = `Добро пожаловать в профессиональный канал врача-невролога высшей категории <b>Гурьяновой Валентины Андреевны</b>!\n\n🏥 <b>Специализация:</b>\n• Неврология (головные боли, остеохондроз, невралгии)\n• Рефлексотерапия (иглоукалывание)\n• Гирудотерапия (лечение пиявками)\n• Остеопатия\n\n🎓 <b>Опыт:</b> 49 лет клинической практики. Выпускница 1-го МГМУ им. И.М. Сеченова.\n\n🌐 <b>Онлайн-консультации:</b>\nПринимаю пациентов из любой точки мира через видеосвязь. Для записи на приём перейдите на официальный сайт:\n👉 <a href="https://doctorguryanova.ru">doctorguryanova.ru</a>\n\n💬 <b>Есть вопрос?</b>\nНапишите нашему ассистенту @Docguryanovabot — он подскажет, с каким специалистом проконсультироваться, и поможет записаться на приём.\n\nЗдесь я делюсь экспертными статьями на основе научных исследований (PubMed) и своего клинического опыта.`;
 
   try {
-    // 1. Отправляем сообщение
     const sendRes = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -33,14 +36,13 @@ export async function GET() {
 
     const messageId = sendData.result.message_id;
 
-    // 2. Закрепляем сообщение
     const pinRes = await fetch(`https://api.telegram.org/bot${botToken}/pinChatMessage`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         chat_id: channelId,
         message_id: messageId,
-        disable_notification: true // Без уведомления всем подписчикам
+        disable_notification: true
       })
     });
 
