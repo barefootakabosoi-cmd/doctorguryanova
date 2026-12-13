@@ -10,7 +10,7 @@ export const runtime = "nodejs";
 
 export default async function openGraphImage() {
   const [photo, regular, bold] = await Promise.all([
-    readFile(join(process.cwd(), "public/images/doctor-about.jpg")),
+    readFile(join(process.cwd(), "src/assets/images/doctor-about.jpg")),
     readFile(join(process.cwd(), "src/assets/fonts/Lato-Regular.ttf")),
     readFile(join(process.cwd(), "src/assets/fonts/Lato-Bold.ttf")),
   ]);
