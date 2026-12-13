@@ -1,0 +1,349 @@
+// Server-only Yandex Metrika Reporting API wrapper
+// Generic reporting — visits, users, pageviews, traffic sources, search phrases, goals
+import type { MetricValue, TrafficSourceRow, SearchQueryRow, SourceState } from "./types";
+import { memo, invalidateCache } from "./cache";
+import { getPeriodInfo } from "./period";
+import { fetchSearchQueries } from "@/lib/metrika";
+import { fetchMetrika, getConfig } from "@/lib/metrika-client";
+import type { MarketingPeriod } from "./types";
+
+const METRIKA_CACHE_TTL = 120_000; // 2 min
+
+// Normalised traffic source names: EN canonical → { label, Russian aliases }
+const SOURCE_MAP: Record<string, { label: string; aliases: string[] }> = {
+  search:  { label: "Поисковые системы",  aliases: ["search", "organic", "поисковые системы", "поиск", "organic search"] },
+  direct:  { label: "Прямые заходы",      aliases: ["direct", "прямые заходы", "прямой"] },
+  social:  { label: "Соцсети",            aliases: ["social", "social networks", "социальные сети", "соцсети"] },
+  ad:      { label: "Реклама",            aliases: ["ad", "advertising", "advert", "реклама", "контекстная реклама", "yandex direct", "direct advertising", "banner"] },
+  referral:{ label: "Переходы с сайтов",  aliases: ["referral", "referral links", "link", "переходы с сайтов", "ссылки"] },
+  internal:{ label: "Внутренние",         aliases: ["internal", "внутренние"] },
+};
+
+export function normaliseSource(name: string): { id: string; label: string } {
+  const n = name.toLowerCase().trim();
+  for (const [id, info] of Object.entries(SOURCE_MAP)) {
+    if (info.aliases.includes(n)) return { id, label: info.label };
+  }
+  // Return as-is with cleaned name
+  return { id: n.replace(/[^a-z0-9]/g, "_"), label: name };
+}
+
+function sourceStateFromResult(error?: string): SourceState {
+  const cfg = getConfig();
+  if (!cfg) {
+    return { id: "metrika", label: "Яндекс.Метрика", status: "not-configured", message: "YANDEX_METRIKA_TOKEN или YANDEX_METRIKA_COUNTER_ID не заданы" };
+  }
+  if (error) {
+    return { id: "metrika", label: "Яндекс.Метрика", status: "error", message: error };
+  }
+  return { id: "metrika", label: "Яндекс.Метрика", status: "ok" };
+}
+
+interface MetrikaTotalsResponse { totals: number[]; total_rows: number; sampled?: boolean }
+interface MetrikaDataResponse { data: Array<{ dimensions: Array<{ name: string }>; metrics: number[] }>; totals: number[]; total_rows: number }
+
+export async function getMetrics(
+  period: MarketingPeriod,
+  signal?: AbortSignal
+): Promise<{
+  visits: MetricValue;
+  users: MetricValue;
+  pageviews: MetricValue;
+  searchVisits: MetricValue;
+  directVisits: MetricValue;
+  socialVisits: MetricValue;
+  adVisits: MetricValue;
+  trafficSources: TrafficSourceRow[];
+  sourceState: SourceState;
+}> {
+  const pi = getPeriodInfo(period);
+  const cfg = getConfig();
+  if (!cfg) return { ...emptyMetrics(), sourceState: sourceStateFromResult() };
+
+  const cacheKey = `metrika:metrics:${period}`;
+  return memo(cacheKey, METRIKA_CACHE_TTL, async () => {
+    const metrics = "ym:s:visits,ym:s:users,ym:s:pageviews";
+    const dimensions = "ym:s:trafficSource";
+
+    const [curRes, prevRes] = await Promise.all([
+      fetchMetrika<MetrikaTotalsResponse>("stat/v1/data", {
+        date1: pi.currentStart, date2: pi.currentEnd, metrics,
+      }, signal),
+      fetchMetrika<MetrikaTotalsResponse>("stat/v1/data", {
+        date1: pi.previousStart, date2: pi.previousEnd, metrics,
+      }, signal),
+      fetchMetrika<MetrikaDataResponse>("stat/v1/data", {
+        date1: pi.currentStart, date2: pi.currentEnd, metrics, dimensions,
+      }, signal),
+      fetchMetrika<MetrikaDataResponse>("stat/v1/data", {
+        date1: pi.previousStart, date2: pi.previousEnd, metrics, dimensions,
+      }, signal),
+    ]);
+
+    if (!curRes.data) {
+      return { ...emptyMetrics(), sourceState: sourceStateFromResult(curRes.error || "no data") };
+    }
+
+    const totals = curRes.data.totals ?? [null, null, null];
+    const prevTotals = prevRes.data?.totals ?? [null, null, null];
+
+    const curSourceMap = normaliseSourceMap(curRes);
+    const prevSourceMap = normaliseSourceMap(prevRes);
+
+    const visits = metric(totals[0], prevTotals[0]);
+    const users = metric(totals[1], prevTotals[1]);
+    const pageviews = metric(totals[2], prevTotals[2]);
+
+    const sources: TrafficSourceRow[] = Object.keys(SOURCE_MAP).map((key) => ({
+      source: SOURCE_MAP[key].label,
+      visits: curSourceMap[key] ?? 0,
+      previousVisits: prevSourceMap[key] ?? null,
+      changePct: prevSourceMap[key] != null && prevSourceMap[key] > 0
+        ? Math.round(((curSourceMap[key] - prevSourceMap[key]) / prevSourceMap[key]) * 1000) / 10
+        : null,
+    }));
+
+    const searchVisits = sourceMetric(curSourceMap, "search", prevSourceMap);
+    const directVisits = sourceMetric(curSourceMap, "direct", prevSourceMap);
+    const socialVisits = sourceMetric(curSourceMap, "social", prevSourceMap);
+    const adVisits = sourceMetric(curSourceMap, "ad", prevSourceMap);
+
+    return {
+      visits, users, pageviews,
+      searchVisits, directVisits, socialVisits, adVisits,
+      trafficSources: sources,
+      sourceState: sourceStateFromResult(),
+    };
+  });
+}
+
+export async function getTrafficSources(
+  period: MarketingPeriod,
+  signal?: AbortSignal
+): Promise<TrafficSourceRow[]> {
+  const m = await getMetrics(period, signal);
+  return m.trafficSources;
+}
+
+export async function getTopPages(
+  period: MarketingPeriod,
+  limit = 20,
+  signal?: AbortSignal
+): Promise<Array<{ url: string; visits: number; previousVisits: number | null; searchVisits: null }>> {
+  const pi = getPeriodInfo(period);
+  const cacheKey = `metrika:topPages:${period}`;
+  return memo(cacheKey, METRIKA_CACHE_TTL, async () => {
+    const [curRes, prevRes] = await Promise.all([
+      fetchMetrika<MetrikaDataResponse>("stat/v1/data", {
+        date1: pi.currentStart, date2: pi.currentEnd,
+        metrics: "ym:s:visits",
+        dimensions: "ym:s:startURL",
+        limit: String(limit),
+        sort: "-ym:s:visits",
+      }, signal),
+      fetchMetrika<MetrikaDataResponse>("stat/v1/data", {
+        date1: pi.previousStart, date2: pi.previousEnd,
+        metrics: "ym:s:visits",
+        dimensions: "ym:s:startURL",
+        limit: String(limit),
+        sort: "-ym:s:visits",
+      }, signal),
+    ]);
+
+    const curMap = extractURLMap(curRes.data);
+    const prevMap = extractURLMap(prevRes.data);
+    const allURLs = [...new Set([...Object.keys(curMap), ...Object.keys(prevMap)])];
+
+    return allURLs.map((url) => ({
+      url,
+      visits: curMap[url] ?? 0,
+      previousVisits: prevMap[url] ?? null,
+      searchVisits: null,
+    })).sort((a, b) => b.visits - a.visits);
+  });
+}
+
+export async function getPageStats(
+  period: MarketingPeriod,
+  limit = 20,
+  signal?: AbortSignal
+): Promise<Array<{ url: string; visits: number; previousVisits: number | null; searchVisits: null }>> {
+  return getTopPages(period, limit, signal);
+}
+
+// ---- Goals ----
+
+interface MetrikaGoal { id: number; name: string; type: string; goal_source?: string }
+interface MetrikaGoalsResponse { goals: MetrikaGoal[] }
+
+/** Проверяет имя цели на точное совпадение с phone_click или booking_submit.
+ * Возвращает идентификатор цели или null, если не совпало.
+ * Никакого fuzzy fallback — только точное совпадение. */
+export function matchGoalName(rawName: string): "phone_click" | "booking_submit" | null {
+  const name = rawName.trim().toLowerCase();
+  if (name === "phone_click" || name === "phone click") return "phone_click";
+  if (name === "booking_submit" || name === "booking submit") return "booking_submit";
+  return null;
+}
+
+async function getGoalIds(signal?: AbortSignal): Promise<{ phoneClickId: number | null; bookingSubmitId: number | null }> {
+  const cfg = getConfig();
+  if (!cfg) return { phoneClickId: null, bookingSubmitId: null };
+
+  const cacheKey = "metrika:goalIds";
+  return memo(cacheKey, 300_000, async () => {
+    const res = await fetchMetrika<MetrikaGoalsResponse>("management/v1/counter/" + cfg.counterId + "/goals", {}, signal);
+    if (!res.data?.goals) return { phoneClickId: null, bookingSubmitId: null };
+
+    let phoneClickId: number | null = null;
+    let bookingSubmitId: number | null = null;
+
+    for (const g of res.data.goals) {
+      const matched = matchGoalName(g.name);
+      if (matched === "phone_click") phoneClickId = g.id;
+      if (matched === "booking_submit") bookingSubmitId = g.id;
+    }
+
+    return { phoneClickId, bookingSubmitId };
+  });
+}
+
+export async function getGoalConversions(
+  period: MarketingPeriod,
+  signal?: AbortSignal
+): Promise<{ phoneClicks: MetricValue; formSubmits: MetricValue }> {
+  const pi = getPeriodInfo(period);
+  const cfg = getConfig();
+  if (!cfg) return { phoneClicks: emptyMetric(), formSubmits: emptyMetric() };
+
+  const goals = await getGoalIds(signal);
+  const goalIds = [goals.phoneClickId, goals.bookingSubmitId].filter(Boolean) as number[];
+  if (goalIds.length === 0) return { phoneClicks: emptyMetric(), formSubmits: emptyMetric() };
+
+  const metrics = goalIds.map((id) => `ym:s:goal${id}visits`).join(",");
+
+  const [curRes, prevRes] = await Promise.all([
+    fetchMetrika<MetrikaTotalsResponse>("stat/v1/data", {
+      date1: pi.currentStart, date2: pi.currentEnd, metrics,
+    }, signal),
+    fetchMetrika<MetrikaTotalsResponse>("stat/v1/data", {
+      date1: pi.previousStart, date2: pi.previousEnd, metrics,
+    }, signal),
+  ]);
+
+  const curTotals = curRes?.data?.totals ?? [null, null];
+  const prevTotals = prevRes?.data?.totals ?? [null, null];
+
+  let phoneClicks: MetricValue;
+  let formSubmits: MetricValue;
+  let idx = 0;
+
+  if (goals.phoneClickId) {
+    phoneClicks = metric(curTotals[idx], prevTotals[idx]);
+    idx++;
+  } else {
+    phoneClicks = emptyMetric();
+  }
+
+  if (goals.bookingSubmitId) {
+    formSubmits = metric(curTotals[idx], prevTotals[idx]);
+  } else {
+    formSubmits = emptyMetric();
+  }
+
+  return { phoneClicks, formSubmits };
+}
+
+// ---- Search queries ----
+
+export async function getSearchQueries(
+  period: MarketingPeriod,
+  limit = 30,
+  signal?: AbortSignal
+): Promise<SearchQueryRow[]> {
+  const days = period === "7d" ? 7 : period === "30d" ? 30 : 90;
+  // Reuse existing fetchSearchQueries from src/lib/metrika.ts (safe — same preset, same API)
+  // previousVisits = null because fetchSearchQueries doesn't support exact date ranges
+  const cacheKey = `metrika:searchQueries:${period}`;
+  return memo(cacheKey, METRIKA_CACHE_TTL, async () => {
+    const result = await fetchSearchQueries(days, limit);
+    return result.queries
+      .map((q) => ({
+        phrase: q.phrase,
+        source: "metrika" as const,
+        visits: q.visits || 0,
+        previousVisits: null,
+        impressions: null,
+        clicks: null,
+        ctr: null,
+        position: null,
+        landingPage: null,
+      }))
+      .filter((q) => q.phrase && !q.phrase.startsWith("ym:") && q.visits > 0);
+  });
+}
+
+// ---- Helpers ----
+
+function metric(cur: unknown, prev: unknown): MetricValue {
+  const c = cur != null ? Number(cur) : null;
+  const p = prev != null ? Number(prev) : null;
+  return {
+    current: c,
+    previous: p,
+    changePct: c != null && p != null && p > 0 ? Math.round(((c - p) / p) * 1000) / 10 : null,
+  };
+}
+
+export { metric as metricValue };
+
+function emptyMetric(): MetricValue {
+  return { current: null, previous: null, changePct: null };
+}
+
+function emptyMetrics() {
+  const e = emptyMetric();
+  return {
+    visits: e, users: e, pageviews: e,
+    searchVisits: e, directVisits: e, socialVisits: e, adVisits: e,
+    trafficSources: [],
+    sourceState: sourceStateFromResult(),
+  };
+}
+
+function normaliseSourceMap(data: any): Record<string, number> {
+  if (!data?.data) return {};
+  const map: Record<string, number> = {};
+  for (const row of data.data) {
+    const rawName = String(row.dimensions?.[0]?.name ?? "").toLowerCase();
+    const visits = Number(row.metrics?.[0] ?? 0);
+    const { id } = normaliseSource(rawName);
+    map[id] = (map[id] || 0) + visits;
+  }
+  return map;
+}
+
+function extractURLMap(data: any): Record<string, number> {
+  if (!data?.data) return {};
+  const map: Record<string, number> = {};
+  for (const row of data.data) {
+    const url = String(row.dimensions?.[0]?.name ?? "").trim();
+    const visits = Number(row.metrics?.[0] ?? 0);
+    if (url) map[url] = (map[url] || 0) + visits;
+  }
+  return map;
+}
+
+function sourceMetric(map: Record<string, number>, key: string, prevMap: Record<string, number>): MetricValue {
+  const c = map[key] ?? 0;
+  const p = prevMap[key] ?? null;
+  return {
+    current: c,
+    previous: p,
+    changePct: p != null && p > 0 ? Math.round(((c - p) / p) * 1000) / 10 : null,
+  };
+}
+
+export function clearMetrikaCache(): void {
+  invalidateCache("metrika:");
+}
