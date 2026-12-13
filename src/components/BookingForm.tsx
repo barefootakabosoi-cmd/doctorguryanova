@@ -377,8 +377,8 @@ export default function BookingForm() {
 
               <div className="bg-amber-50 rounded-xl p-4 border border-amber-100">
                 <p className="text-sm text-amber-800">
-                  После нажатия кнопки вы будете перенаправлены на страницу безопасной оплаты ЮKassa.
-                  После оплаты получите подтверждение на email и ссылку на видеоконсультацию.
+                  После отправки заявки вы получите дальнейшие инструкции. Если потребуется онлайн-оплата,
+                  вы будете перенаправлены на защищённую страницу ЮKassa.
                 </p>
               </div>
 
@@ -401,7 +401,7 @@ export default function BookingForm() {
                   disabled={loading || !name || !phone}
                   className="bg-charcoal text-cream px-8 py-3 rounded-xl font-semibold text-sm hover:bg-charcoal/80 transition-all duration-300 shadow-lg shadow-slate-900/10 active:scale-[0.98] disabled:opacity-50"
                 >
-                  {loading ? "Создаём запись..." : "Записаться и оплатить"}
+                  {loading ? "Отправляем заявку..." : "Отправить заявку"}
                 </button>
               </div>
             </form>
