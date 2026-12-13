@@ -179,56 +179,86 @@ export async function getPageStats(
 interface MetrikaGoal { id: number; name: string; type: string; goal_source?: string }
 interface MetrikaGoalsResponse { goals: MetrikaGoal[] }
 
-/** Проверяет имя цели на точное совпадение с phone_click или booking_submit.
- * Возвращает идентификатор цели или null, если не совпало.
- * Никакого fuzzy fallback — только точное совпадение. */
-export function matchGoalName(rawName: string): "phone_click" | "booking_submit" | null {
+/** Только точные имена поддерживаемых целей, без fuzzy fallback. */
+export function matchGoalName(rawName: string): "phone_click" | "booking_submit" | "booking_attempt" | "booking_created" | "payment_succeeded" | null {
   const name = rawName.trim().toLowerCase();
   if (name === "phone_click" || name === "phone click") return "phone_click";
   if (name === "booking_submit" || name === "booking submit") return "booking_submit";
+  if (name === "booking_attempt" || name === "booking attempt") return "booking_attempt";
+  if (name === "booking_created" || name === "booking created") return "booking_created";
+  if (name === "payment_succeeded" || name === "payment succeeded") return "payment_succeeded";
   return null;
 }
 
-async function getGoalIds(signal?: AbortSignal): Promise<{ phoneClickId: number | null; bookingSubmitId: number | null; error?: string }> {
+async function getGoalIds(signal?: AbortSignal): Promise<{
+  phoneClickId: number | null;
+  bookingSubmitId: number | null;
+  bookingAttemptId: number | null;
+  bookingCreatedId: number | null;
+  paymentSucceededId: number | null;
+  error?: string;
+}> {
   const cfg = getConfig();
-  if (!cfg) return { phoneClickId: null, bookingSubmitId: null };
+  if (!cfg) return { phoneClickId: null, bookingSubmitId: null, bookingAttemptId: null, bookingCreatedId: null, paymentSucceededId: null };
 
   const cacheKey = "metrika:goalIds";
   return memo(cacheKey, 300_000, async () => {
     const res = await fetchMetrika<MetrikaGoalsResponse>("management/v1/counter/" + cfg.counterId + "/goals", {}, signal);
     if (res.error || !res.data?.goals) {
-      return { phoneClickId: null, bookingSubmitId: null, error: res.error || "Metrika API returned empty goals response" };
+      return { phoneClickId: null, bookingSubmitId: null, bookingAttemptId: null, bookingCreatedId: null, paymentSucceededId: null, error: res.error || "Metrika API returned empty goals response" };
     }
 
     let phoneClickId: number | null = null;
     let bookingSubmitId: number | null = null;
+    let bookingAttemptId: number | null = null;
+    let bookingCreatedId: number | null = null;
+    let paymentSucceededId: number | null = null;
 
     for (const g of res.data.goals) {
       const matched = matchGoalName(g.name);
       if (matched === "phone_click") phoneClickId = g.id;
       if (matched === "booking_submit") bookingSubmitId = g.id;
+      if (matched === "booking_attempt") bookingAttemptId = g.id;
+      if (matched === "booking_created") bookingCreatedId = g.id;
+      if (matched === "payment_succeeded") paymentSucceededId = g.id;
     }
 
-    return { phoneClickId, bookingSubmitId };
+    return { phoneClickId, bookingSubmitId, bookingAttemptId, bookingCreatedId, paymentSucceededId };
   });
 }
 
 export async function getGoalConversions(
   period: MarketingPeriod,
   signal?: AbortSignal
-): Promise<{ phoneClicks: MetricValue; formSubmits: MetricValue; sourceState?: SourceState }> {
+): Promise<{
+  phoneClicks: MetricValue;
+  formSubmits: MetricValue;
+  bookingsCreated: MetricValue;
+  paymentsSucceeded: MetricValue;
+  sourceState?: SourceState;
+}> {
   const pi = getPeriodInfo(period);
   const cfg = getConfig();
-  if (!cfg) return { phoneClicks: emptyMetric(), formSubmits: emptyMetric() };
+  if (!cfg) return { phoneClicks: emptyMetric(), formSubmits: emptyMetric(), bookingsCreated: emptyMetric(), paymentsSucceeded: emptyMetric() };
 
   const goals = await getGoalIds(signal);
   if (goals.error) {
-    return { phoneClicks: emptyMetric(), formSubmits: emptyMetric(), sourceState: sourceStateFromResult(goals.error) };
+    return { phoneClicks: emptyMetric(), formSubmits: emptyMetric(), bookingsCreated: emptyMetric(), paymentsSucceeded: emptyMetric(), sourceState: sourceStateFromResult(goals.error) };
   }
-  const goalIds = [goals.phoneClickId, goals.bookingSubmitId].filter(Boolean) as number[];
-  if (goalIds.length === 0) return { phoneClicks: emptyMetric(), formSubmits: emptyMetric() };
 
-  const metrics = goalIds.map((id) => `ym:s:goal${id}visits`).join(",");
+  // Build ordered list of (goalId, key) for the API call
+  const goalEntries: Array<{ id: number; key: "phoneClick" | "bookingSubmit" | "bookingAttempt" | "bookingCreated" | "paymentSucceeded" }> = [];
+  if (goals.phoneClickId) goalEntries.push({ id: goals.phoneClickId, key: "phoneClick" });
+  if (goals.bookingSubmitId) goalEntries.push({ id: goals.bookingSubmitId, key: "bookingSubmit" });
+  if (goals.bookingAttemptId) goalEntries.push({ id: goals.bookingAttemptId, key: "bookingAttempt" });
+  if (goals.bookingCreatedId) goalEntries.push({ id: goals.bookingCreatedId, key: "bookingCreated" });
+  if (goals.paymentSucceededId) goalEntries.push({ id: goals.paymentSucceededId, key: "paymentSucceeded" });
+
+  if (goalEntries.length === 0) {
+    return { phoneClicks: emptyMetric(), formSubmits: emptyMetric(), bookingsCreated: emptyMetric(), paymentsSucceeded: emptyMetric() };
+  }
+
+  const metrics = goalEntries.map((e) => `ym:s:goal${e.id}visits`).join(",");
 
   const [curRes, prevRes] = await Promise.all([
     fetchMetrika<MetrikaTotalsResponse>("stat/v1/data", {
@@ -241,30 +271,33 @@ export async function getGoalConversions(
 
   const firstError = [curRes, prevRes].find(r => r.error || !r.data);
   if (firstError) {
-    return { phoneClicks: emptyMetric(), formSubmits: emptyMetric(), sourceState: sourceStateFromResult(firstError.error || "Metrika API returned empty response") };
+    return { phoneClicks: emptyMetric(), formSubmits: emptyMetric(), bookingsCreated: emptyMetric(), paymentsSucceeded: emptyMetric(), sourceState: sourceStateFromResult(firstError.error || "Metrika API returned empty response") };
   }
 
-  const curTotals = curRes.data?.totals ?? [null, null];
-  const prevTotals = prevRes?.data?.totals ?? [null, null];
+  const curTotals = curRes.data?.totals ?? [];
+  const prevTotals = prevRes?.data?.totals ?? [];
 
-  let phoneClicks: MetricValue;
-  let formSubmits: MetricValue;
-  let idx = 0;
-
-  if (goals.phoneClickId) {
-    phoneClicks = metric(curTotals[idx], prevTotals[idx]);
-    idx++;
-  } else {
-    phoneClicks = emptyMetric();
+  function readMetric(idx: number): MetricValue {
+    if (idx < curTotals.length && idx < prevTotals.length) {
+      return metric(curTotals[idx], prevTotals[idx]);
+    }
+    return emptyMetric();
   }
 
-  if (goals.bookingSubmitId) {
-    formSubmits = metric(curTotals[idx], prevTotals[idx]);
-  } else {
-    formSubmits = emptyMetric();
-  }
+  const result: Record<string, MetricValue> = {};
+  goalEntries.forEach((e, i) => {
+    result[e.key] = readMetric(i);
+  });
 
-  return { phoneClicks, formSubmits };
+  // Map: booking_attempt → formSubmits (минимальный diff, клиент отправляет booking_attempt)
+  // booking_created → bookingsCreated
+  // payment_succeeded → paymentsSucceeded
+  return {
+    phoneClicks: result.phoneClick ?? emptyMetric(),
+    formSubmits: result.bookingAttempt ?? result.bookingSubmit ?? emptyMetric(),
+    bookingsCreated: result.bookingCreated ?? emptyMetric(),
+    paymentsSucceeded: result.paymentSucceeded ?? emptyMetric(),
+  };
 }
 
 // ---- Search queries ----

@@ -1,10 +1,12 @@
+import Link from "next/link";
+
 const diseases = [
-  "Головные боли и мигрени",
-  "Остеохондроз и боли в спине",
-  "Вегето-сосудистая дистония (ВСД)",
-  "Невралгия тройничного нерва",
-  "Бессонница и хроническая усталость",
-  "Артрозы и артриты",
+  { label: "Головные боли и мигрени", href: "/nevrologiya" },
+  { label: "Остеохондроз и боли в спине", href: "/nevrologiya" },
+  { label: "Вегето-сосудистая дистония (ВСД)", href: "/nevrologiya" },
+  { label: "Невралгия тройничного нерва", href: "/nevrologiya" },
+  { label: "Бессонница и хроническая усталость", href: "/nevrologiya" },
+  { label: "Артрозы и артриты", href: "/manualnaya-terapiya" },
 ];
 
 export default function SEOSections() {
@@ -13,11 +15,11 @@ export default function SEOSections() {
       <div className="mx-auto max-w-5xl">
         <h2 className="font-serif text-3xl text-pine">С какими симптомами можно обратиться</h2>
         <div className="mt-8 grid grid-cols-1 gap-x-12 md:grid-cols-2">
-          {diseases.map((d, i) => (
-            <div key={i} className="flex items-center gap-3 border-t border-pine/15 py-4 text-ink/75">
+          {diseases.map((d) => (
+            <Link key={d.label} href={d.href} className="flex items-center gap-3 border-t border-pine/15 py-4 text-ink/75 transition-colors hover:text-pine">
               <span className="h-1.5 w-1.5 rounded-full bg-gold" />
-              <span>{d}</span>
-            </div>
+              <span>{d.label}</span>
+            </Link>
           ))}
         </div>
       </div>

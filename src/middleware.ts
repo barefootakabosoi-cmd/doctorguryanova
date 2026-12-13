@@ -122,6 +122,7 @@ export function middleware(req: NextRequest) {
   const needsAuth =
     p.startsWith('/admin') ||
     p.startsWith('/api/content') ||
+    p.startsWith('/api/admin') ||
     p.startsWith('/api/ai') ||
     p.startsWith('/api/telegram/setup') ||
     p.startsWith('/api/marketing');

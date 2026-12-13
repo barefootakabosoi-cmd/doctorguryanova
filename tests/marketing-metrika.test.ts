@@ -207,4 +207,27 @@ describe("getGoalConversions — error propagation", () => {
     expect(result.phoneClicks.current).toBe(10);
     expect(result.formSubmits.current).toBe(5);
   });
+
+  it("maps booking_attempt, booking_created and payment_succeeded separately", async () => {
+    const extendedGoals = { data: { goals: [
+      { id: 123, name: "phone_click", type: "number" },
+      { id: 456, name: "booking_submit", type: "number" },
+      { id: 789, name: "booking_attempt", type: "number" },
+      { id: 321, name: "booking_created", type: "number" },
+      { id: 654, name: "payment_succeeded", type: "number" },
+    ] } };
+    const extendedTotals = { data: { totals: [10, 5, 7, 8, 4], total_rows: 1 } };
+    fetchMetrika
+      .mockResolvedValueOnce(extendedGoals)
+      .mockResolvedValueOnce(extendedTotals)
+      .mockResolvedValueOnce(extendedTotals);
+
+    const { getGoalConversions } = await import("../src/lib/marketing/metrika");
+    const result = await getGoalConversions("7d");
+
+    expect(result.phoneClicks.current).toBe(10);
+    expect(result.formSubmits.current).toBe(7);
+    expect(result.bookingsCreated.current).toBe(8);
+    expect(result.paymentsSucceeded.current).toBe(4);
+  });
 });

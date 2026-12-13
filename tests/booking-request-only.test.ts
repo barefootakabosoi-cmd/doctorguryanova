@@ -37,13 +37,14 @@ vi.mock("@/lib/notify", () => ({
   sendTelegramMessage: vi.fn(async () => true),
   sendEmail: vi.fn(async () => true),
 }));
-vi.mock("@/lib/schedule", () => ({
-  getWorkingHoursForDate: (date: string) => {
-    if (["2100-06-15", "2100-06-20", "2100-06-21"].includes(date)) {
-      return ["09:00", "10:00", "11:00", "14:00", "15:00", "16:00"];
-    }
-    return [];
-  },
+vi.mock("@/lib/schedule-store", () => ({
+  getSchedule: async () => ({ durationMinutes: 60, days: {}, overrides: [] }),
+  getAvailableSlots: async (_redis: unknown, date: string) => ({
+    date,
+    slots: ["2100-06-15", "2100-06-20", "2100-06-21"].includes(date)
+      ? ["09:00", "10:00", "11:00", "14:00", "15:00", "16:00"].map((time) => ({ date, time, available: true }))
+      : [],
+  }),
 }));
 vi.mock("@/lib/booking-security", () => ({
   generateBookingId: () => "NM-" + require("crypto").randomUUID(),
@@ -127,6 +128,7 @@ describe("Request-only (TEST_MODE=true)", () => {
     expect(mockStore["booking:2100-06-15:10:00"]).toBeUndefined();
     const tokenKeys = Object.keys(mockStore).filter((k) => k.startsWith("token:"));
     expect(tokenKeys).toHaveLength(0);
+    expect(mockStore[`request:details:${body.id}`]).toBeDefined();
   });
 
   it("does not return accessToken in request-only mode", async () => {
@@ -166,6 +168,7 @@ describe("Both notifications undelivered", () => {
     const body = await res.json();
     expect(body).not.toHaveProperty("requestOnly");
     expect(body.error).toBeDefined();
+    expect(Object.keys(mockStore).some((key) => key.startsWith("request:details:RQ-"))).toBe(true);
   });
 
   it("TEST_MODE: at least one channel delivered -> accepted", async () => {

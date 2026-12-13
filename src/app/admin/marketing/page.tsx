@@ -107,7 +107,7 @@ export default function OverviewPage() {
         <h2 className="font-serif text-lg text-pine mb-3">Конверсии</h2>
         <div className="grid grid-cols-2 md:grid-cols-5 gap-x-6 gap-y-5">
           <MetricCard label="Звонки" {...conversions.phoneClicks} />
-          <MetricCard label="Заявки" {...conversions.formSubmits} />
+          <MetricCard label="Попытки записи" {...conversions.formSubmits} />
           <MetricCard label="Записи" {...conversions.bookingsCreated} />
           <MetricCard label="Оплаты создано" {...conversions.paymentsCreated} />
           <MetricCard label="Оплаты успешно" {...conversions.paymentsSucceeded} />

@@ -99,7 +99,7 @@ describe("middleware auth", () => {
     expect(middleware(makeReq("/api/cron/generate", basic))).toBe("next");
   });
 
-  it.each(["/api/content/publish", "/api/ai/generate", "/api/telegram/setup"])(
+  it.each(["/api/content/publish", "/api/admin/schedule", "/api/ai/generate", "/api/telegram/setup"])(
     "denies protected path %s without auth",
     (path) => {
       expect(middleware(makeReq(path)).status).toBe(401);
@@ -140,7 +140,7 @@ describe("middleware CSRF protection", () => {
     }
   );
 
-  it.each(["/admin", "/api/content/publish", "/api/ai/generate", "/api/telegram/setup"])(
+  it.each(["/admin", "/api/content/publish", "/api/admin/schedule", "/api/ai/generate", "/api/telegram/setup"])(
     "allows Basic POST to %s with same-origin Origin",
     (path) => {
       const response = middleware(makeReq(path, basic, { method: "POST", origin: SAME_ORIGIN }));

@@ -44,7 +44,7 @@ export default function ConversionsPage() {
         <h2 className="font-serif text-lg text-pine mb-3">События</h2>
         <div className="grid grid-cols-2 md:grid-cols-5 gap-x-6 gap-y-5">
           <MetricCard label="Звонки" {...conversions.phoneClicks} />
-          <MetricCard label="Заявки (форма)" {...conversions.formSubmits} />
+          <MetricCard label="Попытки записи" {...conversions.formSubmits} />
           <MetricCard label="Записи на приём" {...conversions.bookingsCreated} />
           <MetricCard label="Оплаты (создано)" {...conversions.paymentsCreated} />
           <MetricCard label="Оплаты (успешно)" {...conversions.paymentsSucceeded} />
@@ -81,9 +81,13 @@ export default function ConversionsPage() {
         </div>
       </section>
 
-      {/* Attribution */}
+      {/* Attribution — периодная UTM-атрибуция каналов */}
       <section>
-        <h2 className="font-serif text-lg text-pine mb-3">Атрибуция</h2>
+        <h2 className="font-serif text-lg text-pine mb-3">Атрибуция каналов</h2>
+        <p className="text-xs text-ink/50 mb-3">
+          Агрегация обращений и оплат по utm_source за выбранный период (Europe/Moscow).
+          Bookings включает обращения без оплаты (request-only записи). Не требует CRM.
+        </p>
         {attribution.configured ? (
           attribution.rows.length > 0 ? (
             <DataTable
@@ -103,7 +107,7 @@ export default function ConversionsPage() {
                 },
                 {
                   key: "bookings",
-                  header: "Бронирования",
+                  header: "Обращения",
                   render: (r) => r.bookings.toLocaleString("ru"),
                   className: "text-right tabular-nums",
                 },
@@ -123,7 +127,7 @@ export default function ConversionsPage() {
         ) : (
           <div className="text-sm text-ink/50 border-t border-sage py-4">
             {attribution.message ||
-              "Атрибуция не настроена — данные о том, какие каналы приводят к записям и оплатам, недоступны. Чтобы настроить, подключите CRM и сквозную аналитику."}
+              "Атрибуция не настроена — данные о том, какие каналы приводят к записям и оплатам, недоступны."}
           </div>
         )}
       </section>

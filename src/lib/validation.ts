@@ -51,8 +51,17 @@ export const bookingSchema = z.object({
   symptoms: z.string().max(3000, "Описание слишком длинное").optional(),
   name: z.string().min(2, "Введите имя (минимум 2 символа)").max(100),
   phone: phoneUa,
-  email: z.string().email("Некорректный email").optional().or(z.literal("")),
+  email: z.string().min(1, "Введите email для подтверждения").email("Некорректный email"),
   consent: z.boolean().refine((v) => v === true, { message: "Требуется согласие на обработку данных" }),
+  attribution: z.object({
+    utm_source: z.string().max(200).optional(),
+    utm_medium: z.string().max(200).optional(),
+    utm_campaign: z.string().max(200).optional(),
+    utm_content: z.string().max(200).optional(),
+    utm_term: z.string().max(200).optional(),
+    yclid: z.string().max(200).optional(),
+    landingPage: z.string().max(200).regex(/^\//).optional(),
+  }).optional(),
   website: z.string().optional(), // honeypot
 });
 
@@ -61,7 +70,7 @@ export const paymentCreateSchema = z.object({
   serviceId: z.string().min(1).max(50),
   returnUrl: z.string().url().optional(),
   bookingId: z.string().min(1).max(64),
-  email: z.string().email("Некорректный email").optional().or(z.literal("")),
+  email: z.string().min(1, "Введите email для подтверждения").email("Некорректный email"),
   accessToken: z.string().min(1, "accessToken required"),
 });
 

@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+import { createBookingRequest, listBookingRequests, updateBookingRequestStatus } from "../src/lib/request-store";
+
+function fakeRedis() {
+  const store = new Map<string, unknown>();
+  return {
+    store,
+    get: async (key: string) => store.get(key) ?? null,
+    set: async (key: string, value: unknown) => { store.set(key, value); return "OK"; },
+    scan: async (cursor: string | number) => {
+      if (String(cursor) !== "0") return ["0", []] as [string, string[]];
+      return ["0", [...store.keys()].filter((key) => key.startsWith("request:details:"))] as [string, string[]];
+    },
+    mget: async (...keys: string[]) => keys.map((key) => store.get(key) ?? null),
+  };
+}
+
+const input = {
+  id: "RQ-123e4567-e89b-42d3-a456-426614174000",
+  serviceId: "nevro",
+  date: "2027-01-12",
+  time: "10:00",
+  name: "Пациент",
+  phone: "+79991234567",
+  email: "patient@example.com",
+};
+
+describe("booking request store", () => {
+  it("stores, lists and updates a request without a booking slot", async () => {
+    const redis = fakeRedis();
+    await createBookingRequest(redis, input);
+    expect(redis.store.has("booking:2027-01-12:10:00")).toBe(false);
+
+    const listed = await listBookingRequests(redis);
+    expect(listed).toHaveLength(1);
+    expect(listed[0].status).toBe("new");
+
+    const updated = await updateBookingRequestStatus(redis, input.id, "contacted");
+    expect(updated?.status).toBe("contacted");
+    expect(updated?.createdAt).toBe(listed[0].createdAt);
+  });
+
+  it("ignores malformed Redis values", async () => {
+    const redis = fakeRedis();
+    redis.store.set("request:details:RQ-bad", "{");
+    expect(await listBookingRequests(redis)).toEqual([]);
+  });
+});

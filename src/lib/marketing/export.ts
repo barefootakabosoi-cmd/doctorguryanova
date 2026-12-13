@@ -1,4 +1,3 @@
-// CSV export with injection protection
 import type { MarketingPeriod } from "./types";
 import { getOverviewData } from "./overview";
 import { getSeoData } from "./seo";
@@ -41,7 +40,7 @@ export async function exportCsv(section: ExportSection, period: MarketingPeriod)
       // Conversions as separate section
       const conv = data.conversions;
       rows.push({ section: "conversion", metric: "phone_clicks", value: conv.phoneClicks.current, previous: conv.phoneClicks.previous, change_pct: conv.phoneClicks.changePct });
-      rows.push({ section: "conversion", metric: "form_submits", value: conv.formSubmits.current, previous: conv.formSubmits.previous, change_pct: conv.formSubmits.changePct });
+      rows.push({ section: "conversion", metric: "booking_attempts", value: conv.formSubmits.current, previous: conv.formSubmits.previous, change_pct: conv.formSubmits.changePct });
       rows.push({ section: "conversion", metric: "bookings_created", value: conv.bookingsCreated.current, previous: conv.bookingsCreated.previous, change_pct: conv.bookingsCreated.changePct });
       rows.push({ section: "conversion", metric: "payments_created", value: conv.paymentsCreated.current, previous: conv.paymentsCreated.previous, change_pct: conv.paymentsCreated.changePct });
       rows.push({ section: "conversion", metric: "payments_succeeded", value: conv.paymentsSucceeded.current, previous: conv.paymentsSucceeded.previous, change_pct: conv.paymentsSucceeded.changePct });
@@ -118,7 +117,7 @@ export async function exportCsv(section: ExportSection, period: MarketingPeriod)
       const data = await getConversionsData(period);
       const metrics = [
         { metric: "phone_clicks", current: data.conversions.phoneClicks.current, previous: data.conversions.phoneClicks.previous, change_pct: data.conversions.phoneClicks.changePct },
-        { metric: "form_submits", current: data.conversions.formSubmits.current, previous: data.conversions.formSubmits.previous, change_pct: data.conversions.formSubmits.changePct },
+        { metric: "booking_attempts", current: data.conversions.formSubmits.current, previous: data.conversions.formSubmits.previous, change_pct: data.conversions.formSubmits.changePct },
         { metric: "bookings_created", current: data.conversions.bookingsCreated.current, previous: data.conversions.bookingsCreated.previous, change_pct: data.conversions.bookingsCreated.changePct },
         { metric: "payments_created", current: data.conversions.paymentsCreated.current, previous: data.conversions.paymentsCreated.previous, change_pct: data.conversions.paymentsCreated.changePct },
         { metric: "payments_succeeded", current: data.conversions.paymentsSucceeded.current, previous: data.conversions.paymentsSucceeded.previous, change_pct: data.conversions.paymentsSucceeded.changePct },
@@ -128,8 +127,16 @@ export async function exportCsv(section: ExportSection, period: MarketingPeriod)
         { metric: "stored_paid", current: data.storedRecords.paid, previous: "", change_pct: "" },
         { metric: "stored_payment_states", current: data.storedRecords.paymentStates, previous: "", change_pct: "" },
       ];
-      const rows = [...metrics, ...stored];
-      return { csv: toCsv(rows, ["metric", "current", "previous", "change_pct"]), filename };
+      const attributionRows = data.attribution.rows.map((r) => ({
+        metric: `attribution_${r.source}`,
+        current: `bookings=${r.bookings}, paid=${r.paid}`,
+        previous: "",
+        change_pct: "",
+        source: r.source,
+        landing_page: r.landingPage,
+      }));
+      const rows = [...metrics, ...stored, ...attributionRows];
+      return { csv: toCsv(rows, ["metric", "current", "previous", "change_pct", "source", "landing_page"]), filename };
     }
   }
 }

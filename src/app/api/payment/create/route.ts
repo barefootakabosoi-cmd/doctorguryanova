@@ -7,7 +7,7 @@ import { Redis } from "@upstash/redis"
 import { parseBody, paymentCreateSchema } from "@/lib/validation";
 import { verifyAccessToken, checkTestMode } from "@/lib/booking-security";
 import { checkRateLimit, clientIp, hashIP } from "@/lib/rate-limit";
-import { buildJitsiLink, getOrCreateJitsiRoom } from "@/lib/payment-webhook";
+import { buildJitsiLink, getOrCreateJitsiRoom, isPaymentCancelled, saveExpectedOrder } from "@/lib/payment-webhook";
 
 const redis = new Redis({
   url: process.env.KV_REST_API_URL || "",
@@ -44,12 +44,24 @@ export async function POST(request: NextRequest) {
       return Response.json({ error: "Недействительный токен доступа" }, { status: 403 });
     }
 
+    // Reject if this booking already has a cancelled payment
+    if (await isPaymentCancelled(redis, bookingId)) {
+      return Response.json({ error: "Платёж для этой записи был отменён. Создайте новую запись." }, { status: 400 });
+    }
+
     const detailsRaw = await redis.get(`booking:details:${bookingId}`);
-    if (detailsRaw) {
-      const details = typeof detailsRaw === "string" ? JSON.parse(detailsRaw) : detailsRaw;
-      if (details.serviceId && details.serviceId !== serviceId) {
-        return Response.json({ error: "Услуга не соответствует записи" }, { status: 400 });
-      }
+    if (!detailsRaw) {
+      return Response.json({ error: "Запись не найдена или устарела" }, { status: 404 });
+    }
+    const details = typeof detailsRaw === "string" ? JSON.parse(detailsRaw) : detailsRaw;
+    if (details.serviceId !== serviceId) {
+      return Response.json({ error: "Услуга не соответствует записи" }, { status: 400 });
+    }
+    if (!details.email) {
+      return Response.json({ error: "Email отсутствует в записи" }, { status: 400 });
+    }
+    if (details.email !== email) {
+      return Response.json({ error: "Email не соответствует записи" }, { status: 400 });
     }
 
     if (returnUrl) {
@@ -73,6 +85,14 @@ export async function POST(request: NextRequest) {
     }
     const amount = service.price
     const description = service.name
+    const paymentMetadata: Record<string, string> = { booking_id: bookingId, patient_email: email };
+    const attribution = details.attribution;
+    if (attribution && typeof attribution === "object") {
+      for (const key of ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "yclid", "landingPage"]) {
+        const value = attribution[key];
+        if (typeof value === "string") paymentMetadata[key] = value.slice(0, 200);
+      }
+    }
 
     if (process.env.TEST_MODE === "true") {
       const room = await getOrCreateJitsiRoom(redis, bookingId);
@@ -101,7 +121,7 @@ export async function POST(request: NextRequest) {
 
       if (email) {
         try {
-          const sent = await sendEmail({
+          await sendEmail({
             fromName: "Гурьянова В.А.",
             to: email,
             subject: "Тестовая ссылка на консультацию",
@@ -121,7 +141,6 @@ export async function POST(request: NextRequest) {
                 </p>
               </div>`,
           })
-          if (sent) console.log("Test email sent to:", email)
         } catch (e) { console.error("Test email error:", e) }
       }
 
@@ -157,9 +176,9 @@ export async function POST(request: NextRequest) {
         capture: true,
         confirmation: { type: "redirect", return_url: returnUrl },
         description,
-        metadata: { booking_id: bookingId, patient_email: email },
+        metadata: paymentMetadata,
         receipt: {
-          customer: { email: email || "info@doctorguryanova.ru" },
+          customer: { email },
           items: [{
             description: description,
             quantity: "1.00",
@@ -179,6 +198,25 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       )
     }
+
+    // If YooKassa returned an existing canceled payment for this Idempotence-Key, reject
+    if (data.status === "canceled") {
+      console.error("YooKassa returned canceled payment for booking", bookingId, "paymentId", data.id);
+      return Response.json(
+        { error: "Этот платёж был отменён. Создайте новую запись." },
+        { status: 400 }
+      )
+    }
+
+    await saveExpectedOrder(redis, bookingId, {
+      bookingId,
+      paymentId: data.id,
+      serviceId,
+      amount,
+      currency: "RUB",
+      email,
+      createdAt: new Date().toISOString(),
+    });
 
     return Response.json({
       paymentUrl: data.confirmation.confirmation_url,

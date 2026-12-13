@@ -102,9 +102,9 @@ export async function getOverviewData(period: MarketingPeriod): Promise<Overview
       conversions: {
         phoneClicks: goals.phoneClicks,
         formSubmits: goals.formSubmits,
-        bookingsCreated: { current: null, previous: null, changePct: null },
+        bookingsCreated: goals.bookingsCreated,
         paymentsCreated: { current: null, previous: null, changePct: null },
-        paymentsSucceeded: { current: null, previous: null, changePct: null },
+        paymentsSucceeded: goals.paymentsSucceeded,
       },
       insights,
       geo: geoData?.summary ?? {

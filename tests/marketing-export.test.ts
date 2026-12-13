@@ -165,6 +165,12 @@ describe("Goal name matching (matchGoalName)", () => {
     expect(matchGoalName("booking submit")).toBe("booking_submit");
   });
 
+  it("matches new booking and payment goals exactly", () => {
+    expect(matchGoalName("booking_attempt")).toBe("booking_attempt");
+    expect(matchGoalName("booking_created")).toBe("booking_created");
+    expect(matchGoalName("payment_succeeded")).toBe("payment_succeeded");
+  });
+
   it("returns null for fuzzy телефон", () => {
     expect(matchGoalName("Нажатие на телефон")).toBeNull();
   });

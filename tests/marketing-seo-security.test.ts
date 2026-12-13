@@ -12,6 +12,7 @@ import {
   clearSeoCache,
   _request,
   __setRequestTransport,
+  pinnedLookup,
 } from "../src/lib/marketing/seo";
 import type { LookupCallback } from "../src/lib/marketing/seo";
 
@@ -535,6 +536,121 @@ describe("safeFetch (mocked)", () => {
 });
 
 // ============================================================
+// pinnedLookup — regression tests for Node.js v22+ all:true
+// ============================================================
+describe("pinnedLookup", () => {
+  // Node.js v22+ passes { all: true } — expects callback(null, [{ address, family }])
+  it("handles opts.all === true (Node.js v22+ format)", () => {
+    const cb = pinnedLookup("93.158.134.3", 4);
+    cb("any-host", { all: true, family: 4, hints: 0 }, (err, addresses, family) => {
+      expect(err).toBeNull();
+      expect(Array.isArray(addresses)).toBe(true);
+      expect(addresses).toHaveLength(1);
+      expect(addresses[0]).toEqual({ address: "93.158.134.3", family: 4 });
+      expect(family).toBeUndefined();
+    });
+  });
+
+  it("handles opts.all === true with IPv6", () => {
+    const cb = pinnedLookup("2a00:1450:4010:80a::200e", 6);
+    cb("any-host", { all: true, family: 6, hints: 0 }, (err, addresses, family) => {
+      expect(err).toBeNull();
+      expect(Array.isArray(addresses)).toBe(true);
+      expect(addresses).toHaveLength(1);
+      expect(addresses[0]).toEqual({ address: "2a00:1450:4010:80a::200e", family: 6 });
+      expect(family).toBeUndefined();
+    });
+  });
+
+  // Older Node.js or fallback path — expects callback(null, address, family)
+  it("handles opts.all === false (legacy format)", () => {
+    const cb = pinnedLookup("93.158.134.3", 4);
+    cb("any-host", { all: false, family: 4, hints: 0 }, (err, address, family) => {
+      expect(err).toBeNull();
+      expect(address).toBe("93.158.134.3");
+      expect(family).toBe(4);
+    });
+  });
+
+  it("handles opts without all property (legacy format)", () => {
+    const cb = pinnedLookup("93.158.134.3", 4);
+    cb("any-host", { family: 4, hints: 0 }, (err, address, family) => {
+      expect(err).toBeNull();
+      expect(address).toBe("93.158.134.3");
+      expect(family).toBe(4);
+    });
+  });
+
+  it("handles opts with all: undefined (legacy format)", () => {
+    const cb = pinnedLookup("93.158.134.3", 4);
+    cb("any-host", { family: 4, hints: 0, all: undefined }, (err, address, family) => {
+      expect(err).toBeNull();
+      expect(address).toBe("93.158.134.3");
+      expect(family).toBe(4);
+    });
+  });
+
+  it("preserves the pinned IP and family through the mock transport", async () => {
+    const { lookup } = await import("dns/promises");
+
+    // Reset DNS mock to return a known IP
+    vi.mocked(lookup).mockResolvedValue(
+      [{ address: "93.158.134.3", family: 4 }] as unknown as Awaited<ReturnType<typeof lookup>>,
+    );
+
+    let capturedOpts: any;
+    const mockTransport = vi.fn().mockImplementation(async (_url: string, opts: any) => {
+      capturedOpts = opts;
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "text/html" }),
+        body: new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode("ok"));
+            controller.close();
+          },
+        }),
+        text: () => Promise.resolve("ok"),
+      };
+    });
+    __setRequestTransport(mockTransport as unknown as typeof _request);
+
+    const result = await safeFetch("https://doctorguryanova.ru/page");
+    expect(result.ok).toBe(true);
+
+    // The transport received a lookup function
+    expect(capturedOpts).toBeDefined();
+    expect(typeof capturedOpts.lookup).toBe("function");
+
+    // Simulate what Node.js v22 does: call lookup with { all: true }
+    const lookupResult = await new Promise<{ address?: string; family?: number; addresses?: Array<{ address: string; family: number }> }>((resolve) => {
+      capturedOpts.lookup("doctorguryanova.ru", { all: true, family: 4, hints: 32 }, (err: any, ...args: any[]) => {
+        if (err) {
+          resolve({});
+        } else if (args.length === 1 && Array.isArray(args[0])) {
+          resolve({ addresses: args[0] });
+        } else {
+          resolve({ address: args[0] as string, family: args[1] as number });
+        }
+      });
+    });
+
+    // With all:true, should get array format
+    if (lookupResult.addresses) {
+      expect(lookupResult.addresses).toHaveLength(1);
+      expect(lookupResult.addresses[0].address).toBe("93.158.134.3");
+      expect(lookupResult.addresses[0].family).toBe(4);
+    } else {
+      // Fallback for non-all format
+      expect(lookupResult.address).toBe("93.158.134.3");
+      expect(lookupResult.family).toBe(4);
+    }
+
+    // DNS was never called again (only by resolveAndCheckHost)
+    expect(lookup).toHaveBeenCalledTimes(1);
+  });
+});
 
 // ============================================================
 // getSeoData — network failure tests

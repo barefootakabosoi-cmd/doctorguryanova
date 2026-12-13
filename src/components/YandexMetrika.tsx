@@ -2,10 +2,27 @@
 
 import { useEffect, useState } from "react";
 import Script from "next/script";
+import { usePathname } from "next/navigation";
 import { getCookieConsent, onConsent } from "@/lib/cookie-consent";
+import { captureAttributionFromCurrentPage } from "@/lib/attribution";
+
+/**
+ * Отправляет цель в Яндекс.Метрику, если есть consent и ym инициализирован.
+ * Безопасно: проверяет окружение, наличие ym, consent и ID счётчика.
+ */
+export function sendMetrikaGoal(goalName: string): void {
+  if (typeof window === "undefined") return;
+  if (!getCookieConsent()) return;
+  const ymId = process.env.NEXT_PUBLIC_YANDEX_METRIKA_ID;
+  if (!ymId) return;
+  const w = window as typeof window & { ym?: (...args: unknown[]) => void };
+  if (typeof w.ym !== "function") return;
+  w.ym(Number(ymId), "reachGoal", goalName);
+}
 
 export default function YandexMetrika() {
   const ymId = process.env.NEXT_PUBLIC_YANDEX_METRIKA_ID;
+  const pathname = usePathname();
   const [consented, setConsented] = useState(false);
 
   useEffect(() => {
@@ -16,6 +33,10 @@ export default function YandexMetrika() {
     const unsub = onConsent(() => setConsented(true));
     return unsub;
   }, []);
+
+  useEffect(() => {
+    if (consented) captureAttributionFromCurrentPage();
+  }, [consented, pathname]);
 
   useEffect(() => {
     if (!ymId || !consented) return;

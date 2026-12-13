@@ -6,6 +6,8 @@ import { useState } from "react"
 import { cn } from "@/lib/utils"
 
 const navItems = [
+  { href: "/admin/schedule", label: "Расписание" },
+  { href: "/admin/requests", label: "Обращения" },
   { href: "/admin/marketing", label: "Обзор" },
   { href: "/admin/marketing/seo", label: "SEO" },
   { href: "/admin/marketing/queries", label: "Поисковые запросы" },

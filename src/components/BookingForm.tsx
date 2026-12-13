@@ -4,7 +4,9 @@ import { useState, useEffect } from "react"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
-import { getCookieConsent } from "@/lib/cookie-consent"
+import { sendMetrikaGoal } from "@/components/YandexMetrika"
+import { buildAttributionPayload, clearAttribution } from "@/lib/attribution"
+import { getMoscowDateString } from "@/lib/schedule"
 
 
 const bookingSchema = z.object({
@@ -17,7 +19,7 @@ const bookingSchema = z.object({
     const digits = val.replace(/\D/g, "")
     return digits.length >= 10
   }, "Введите корректный номер телефона"),
-  email: z.string().email("Введите корректный email").optional().or(z.literal("")),
+  email: z.string().min(1, "Введите email для подтверждения").email("Введите корректный email"),
   consent: z.boolean().refine((val) => val === true, {
     message: "Необходимо согласие на обработку персональных данных",
   }),
@@ -77,11 +79,7 @@ export default function BookingForm() {
   const phone = watch("phone")
 
   useEffect(() => {
-    const d = new Date();
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    setToday(`${y}-${m}-${day}`);
+    setToday(getMoscowDateString(new Date()));
   }, []);
 
   useEffect(() => {
@@ -127,18 +125,18 @@ export default function BookingForm() {
     setServerError("")
     setRequestSent(false)
     
-    // Отправка цели в Яндекс.Метрику
-    if (typeof window !== "undefined" && (window as any).ym) {
-      const ymId = process.env.NEXT_PUBLIC_YANDEX_METRIKA_ID;
-      if (ymId && getCookieConsent()) {
-        (window as any).ym(ymId, 'reachGoal', 'booking_submit');
-      }
-    }
+    // Событие: попытка бронирования после прохождения клиентской валидации
+    sendMetrikaGoal("booking_attempt");
+
+    // Добавляем UTM-атрибуцию к payload
+    const attribution = buildAttributionPayload();
+    const payload = { ...data, ...(Object.keys(attribution).length > 0 ? { attribution } : {}) };
+
     try {
       const bookingRes = await fetch("/api/booking/", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
+        body: JSON.stringify(payload),
       })
 
       if (!bookingRes.ok) {
@@ -154,6 +152,8 @@ export default function BookingForm() {
       const bookingData = await bookingRes.json()
 
       if (bookingData.requestOnly) {
+        sendMetrikaGoal("booking_created");
+        clearAttribution();
         setRequestSent(true)
         setLoading(false)
         return
@@ -161,6 +161,10 @@ export default function BookingForm() {
 
       const bookingId = bookingData.id || Date.now().toString()
       const accessToken = bookingData.accessToken || ""
+
+      // Событие: запись успешно создана (только после успешного ответа сервера)
+      sendMetrikaGoal("booking_created");
+      clearAttribution();
 
       const paymentRes = await fetch("/api/payment/create/", {
         method: "POST",
@@ -349,9 +353,10 @@ export default function BookingForm() {
                 </div>
               </div>
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-2">Email</label>
+                  <label className="block text-sm font-medium text-slate-700 mb-2">Email для подтверждения и ссылки</label>
                 <input
                   type="email"
+                    required
                   {...register("email")}
                   className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm"
                   placeholder="email@example.com"

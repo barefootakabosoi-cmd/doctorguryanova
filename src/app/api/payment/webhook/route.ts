@@ -11,8 +11,13 @@ import {
   acquireProcessingLock,
   releaseProcessingLock,
   savePaymentState,
+  verifyYooKassaPayment,
+  saveCancelledState,
+  isPaidPaymentValue,
+  releaseBookingSlot,
+  getBookingDateTime,
 } from "@/lib/payment-webhook"
-import type { PaymentState } from "@/lib/payment-webhook"
+import type { PaymentState, ExpectedOrder } from "@/lib/payment-webhook"
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +28,107 @@ const redis = new Redis({
 
 function svc(err: string): Response {
   return Response.json({ error: err }, { status: 503, headers: { "Retry-After": "30" } });
+}
+
+async function handleCanceled(body: any, redis: Redis): Promise<Response> {
+  const object = body.object;
+  if (!object) {
+    return Response.json({ received: true });
+  }
+
+  const bookingId = esc(object.metadata?.booking_id || "unknown");
+  const paymentId = esc(object.id);
+
+  console.log("Payment canceled:", { bookingId, paymentId });
+
+  // Idempotency: already marked cancelled
+  try {
+    const existing = await redis.get("cancelled:" + bookingId);
+    if (existing) {
+      console.log("Cancel already recorded for", bookingId);
+      return Response.json({ received: true });
+    }
+  } catch {
+    return svc("Redis error");
+  }
+
+  // Must NOT cancel if already paid (partial/completed/legacy 1)
+  let paidRaw: unknown;
+  try {
+    paidRaw = await redis.get("paid:" + bookingId);
+  } catch {
+    return svc("Redis error");
+  }
+  if (isPaidPaymentValue(paidRaw)) {
+    console.log("Payment already confirmed for", bookingId, "- not cancelling");
+    return Response.json({ received: true });
+  }
+
+  // Verify via YooKassa read-only GET
+  if (process.env.TEST_MODE !== "true") {
+    const shopId = process.env.YOOKASSA_SHOP_ID || "";
+    const secretKey = process.env.YOOKASSA_SECRET_KEY || "";
+    let paymentData: any;
+    try {
+      paymentData = await verifyYooKassaPayment(object.id, shopId, secretKey);
+    } catch (err) {
+      console.error("YooKassa verification error on cancel:", err);
+      return svc("Payment verification failed");
+    }
+
+    if (paymentData.status !== "canceled") {
+      console.error("Payment status is", paymentData.status, "- not canceled");
+      return Response.json({ error: "Payment not in canceled state" }, { status: 400 });
+    }
+
+    if (paymentData.id !== object.id) {
+      console.error("Payment ID mismatch:", paymentData.id, "vs", object.id);
+      return svc("Payment ID mismatch");
+    }
+
+    const metaBookingId = paymentData.metadata?.booking_id;
+    if (!metaBookingId || metaBookingId !== bookingId) {
+      console.error("Booking ID mismatch in YooKassa metadata:", metaBookingId, "vs", bookingId);
+      return svc("Booking ID mismatch in payment metadata");
+    }
+
+    // Check expected order
+    const expectedOrderRaw = await redis.get("booking:order:" + bookingId);
+    if (!expectedOrderRaw) {
+      console.error("No expected order found for booking", bookingId);
+      return svc("No expected order found");
+    }
+    const expectedOrder: ExpectedOrder = typeof expectedOrderRaw === "string"
+      ? JSON.parse(expectedOrderRaw)
+      : expectedOrderRaw;
+
+    if (expectedOrder.paymentId !== paymentData.id) {
+      console.error("Payment ID mismatch with expected order:", expectedOrder.paymentId, "vs", paymentData.id);
+      return svc("Payment ID mismatch with expected order");
+    }
+  }
+
+  // Release slot if owned by this booking
+  try {
+    const dt = await getBookingDateTime(redis, bookingId);
+    if (dt) {
+      const freed = await releaseBookingSlot(redis, dt.date, dt.time, bookingId);
+      console.log("Slot", dt.date, dt.time, "freed:", freed);
+    }
+  } catch (err) {
+    console.error("Slot release error:", err);
+    return svc("Slot release failed");
+  }
+
+  // Mark cancelled only after the slot was safely released.
+  try {
+    await saveCancelledState(redis, bookingId, paymentId);
+  } catch {
+    return svc("Redis error on save cancelled");
+  }
+
+  console.log("Cancel processed for booking", bookingId);
+  return Response.json({ received: true });
 }
 
 export async function POST(request: NextRequest) {
@@ -49,6 +155,10 @@ export async function POST(request: NextRequest) {
     const body = await request.json()
     const { event, object } = body
 
+    if (event === "payment.canceled") {
+      return handleCanceled(body, redis);
+    }
+
     if (event !== "payment.succeeded" || object?.status !== "succeeded") {
       return Response.json({ received: true });
     }
@@ -56,10 +166,69 @@ export async function POST(request: NextRequest) {
     const bookingId = esc(object.metadata?.booking_id || "unknown")
     const paymentId = esc(object.id)
     const amount = object.amount?.value
-    const patientEmail = esc(object.metadata?.patient_email || "не указан")
+    let patientEmail = esc(object.metadata?.patient_email || "не указан")
     const description = esc(object.description || "Консультация")
 
     console.log("Payment succeeded:", { bookingId, paymentId, amount })
+
+    if (process.env.TEST_MODE !== "true") {
+      const shopId = process.env.YOOKASSA_SHOP_ID || "";
+      const secretKey = process.env.YOOKASSA_SECRET_KEY || "";
+      let paymentData: any;
+      try {
+        paymentData = await verifyYooKassaPayment(object.id, shopId, secretKey);
+      } catch (err) {
+        console.error("YooKassa verification error:", err);
+        return svc("Payment verification failed");
+      }
+
+      if (paymentData.status !== "succeeded") {
+        console.error("Payment status is", paymentData.status, "- not succeeded");
+        return Response.json({ error: "Payment not in succeeded state" }, { status: 400 });
+      }
+
+      if (paymentData.paid !== true) {
+        return svc("Payment is not marked as paid");
+      }
+
+      if (paymentData.id !== object.id) {
+        console.error("Payment ID mismatch:", paymentData.id, "vs", object.id);
+        return svc("Payment ID mismatch");
+      }
+
+      const metaBookingId = paymentData.metadata?.booking_id;
+      if (!metaBookingId || metaBookingId !== bookingId) {
+        console.error("Booking ID mismatch in YooKassa metadata:", metaBookingId, "vs", bookingId);
+        return svc("Booking ID mismatch in payment metadata");
+      }
+
+      const expectedOrderRaw = await redis.get(`booking:order:${bookingId}`);
+      if (!expectedOrderRaw) {
+        console.error("No expected order found for booking", bookingId);
+        return svc("No expected order found");
+      }
+      const expectedOrder: ExpectedOrder = typeof expectedOrderRaw === "string"
+        ? JSON.parse(expectedOrderRaw)
+        : expectedOrderRaw;
+
+      if (expectedOrder.paymentId !== paymentData.id) {
+        console.error("Payment ID mismatch with expected order:", expectedOrder.paymentId, "vs", paymentData.id);
+        return svc("Payment ID mismatch with expected order");
+      }
+
+      const actualAmount = paymentData.amount?.value;
+      const actualCurrency = paymentData.amount?.currency;
+      const expectedAmount = Number(expectedOrder.amount).toFixed(2);
+      if (actualAmount !== expectedAmount || actualCurrency !== "RUB") {
+        console.error("Amount/currency mismatch:", actualAmount, actualCurrency, "expected:", expectedAmount, "RUB");
+        return svc("Amount or currency mismatch");
+      }
+
+      if (paymentData.metadata?.patient_email !== expectedOrder.email) {
+        return svc("Patient email mismatch");
+      }
+      patientEmail = expectedOrder.email;
+    }
 
     let existingRaw: unknown;
     try {
@@ -69,9 +238,12 @@ export async function POST(request: NextRequest) {
       return svc("Redis error");
     }
 
-    if (existingRaw === "1" || existingRaw === "true") {
+    if (existingRaw === "1") {
       console.log("Legacy paid flag for", bookingId, "- acknowledging");
       return Response.json({ received: true });
+    }
+    if (existingRaw === "true") {
+      console.log("Test-mode paid flag for", bookingId, "- not real payment, processing");
     }
 
     const existing = parsePaymentState(existingRaw);
@@ -93,6 +265,7 @@ export async function POST(request: NextRequest) {
     try {
       const state: PaymentState = existing || {
         status: "partial",
+        paidAt: new Date().toISOString(),
         telegram: false,
         emailPatient: false,
         emailDoctor: false,

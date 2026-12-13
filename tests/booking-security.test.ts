@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   generateBookingId,
   generateAccessToken,
@@ -80,6 +80,16 @@ describe("computeSlotTTL", () => {
     const near = computeSlotTTL("2026-12-13", "10:00");
     const far = computeSlotTTL("2027-06-01", "10:00");
     expect(far).toBeGreaterThan(near);
+  });
+
+  it("uses Europe/Moscow for appointment end", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2027-01-12T06:30:00.000Z"));
+    try {
+      expect(computeSlotTTL("2027-01-12", "10:00", 60)).toBe(91_800);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

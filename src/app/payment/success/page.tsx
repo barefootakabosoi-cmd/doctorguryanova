@@ -2,14 +2,15 @@
 import Link from "next/link";
 
 import { useSearchParams } from "next/navigation"
-import { Suspense, useState, useEffect, useCallback } from "react"
+import { Suspense, useState, useEffect, useCallback, useRef } from "react"
 
 function SuccessContent() {
   const searchParams = useSearchParams()
   const bookingId = searchParams.get("bookingId")
   const accessToken = searchParams.get("accessToken") || ""
+  const paidSentRef = useRef(false)
   const [jitsiLink, setJitsiLink] = useState<string | null>(null)
-  const [status, setStatus] = useState<"loading" | "pending" | "paid" | "timeout">("loading")
+  const [status, setStatus] = useState<"loading" | "pending" | "paid" | "cancelled" | "timeout">("loading")
 
   useEffect(() => {
     if (!bookingId || !accessToken) {
@@ -32,7 +33,18 @@ function SuccessContent() {
           if (!cancelled) {
             setJitsiLink(data.jitsiLink)
             setStatus("paid")
+            // payment_succeeded только после подтверждённого ответа API
+            if (!paidSentRef.current) {
+              paidSentRef.current = true;
+              const { sendMetrikaGoal } = await import("@/components/YandexMetrika");
+              sendMetrikaGoal("payment_succeeded");
+            }
           }
+          return true
+        }
+
+        if (data.status === "cancelled") {
+          if (!cancelled) setStatus("cancelled")
           return true
         }
       } catch (e) {
@@ -81,8 +93,17 @@ function SuccessContent() {
         {status === "paid" && (
           <>
             <h1 className="text-2xl font-bold text-slate-900 mb-3">Оплата подтверждена!</h1>
-            <p className="text-slate-500 mb-2">Запись создана. Подтверждение отправлено на email.</p>
+            <p className="text-slate-500 mb-2">Запись создана. Ссылка доступна на этой странице и отправляется на email.</p>
             {bookingId && <p className="text-xs text-slate-400 mb-6 font-mono">ID брони: {bookingId}</p>}
+          </>
+        )}
+
+        {status === "cancelled" && (
+          <>
+            <h1 className="text-2xl font-bold text-slate-900 mb-3">Платёж отменён</h1>
+            <p className="text-slate-500 mb-6">
+              Платёж был отменён. Если вы считаете, что это ошибка, попробуйте создать новую запись или напишите нам в Telegram <a href="https://t.me/Docguryanovabot" className="text-teal-600 hover:underline">@Docguryanovabot</a>.
+            </p>
           </>
         )}
 

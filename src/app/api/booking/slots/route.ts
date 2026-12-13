@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server"
-import { Redis } from "@upstash/redis"
-import { getWorkingHoursForDate } from "@/lib/schedule"
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
+import { Redis } from "@upstash/redis";
+import { getAvailableSlots } from "@/lib/schedule-store";
 
 export const dynamic = "force-dynamic";
 
@@ -10,50 +11,39 @@ const redis = new Redis({
 });
 
 export async function GET(request: NextRequest) {
-  const date = request.nextUrl.searchParams.get("date")
+  const { searchParams } = new URL(request.url);
+  const date = searchParams.get("date");
+
   if (!date) {
-    return NextResponse.json({ error: "date parameter required" }, { status: 400 })
+    return NextResponse.json({ error: "date parameter required" }, { status: 400 });
   }
 
-  let workingHours = getWorkingHoursForDate(date);
-  if (workingHours.length === 0) {
-    return NextResponse.json({ slots: [] });
-  }
-
-  const now = new Date();
-  const todayStr = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-${String(now.getUTCDate()).padStart(2, "0")}`;
-  if (date === todayStr) {
-    const currentHour = now.getUTCHours();
-    workingHours = workingHours.filter((t) => {
-      const [hh] = t.split(":").map(Number);
-      return hh > currentHour;
-    });
-  }
-
-  if (workingHours.length === 0) {
-    return NextResponse.json({ slots: [] });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return NextResponse.json({ error: "Invalid date format" }, { status: 400 });
   }
 
   if (!process.env.KV_REST_API_URL) {
-    return NextResponse.json({ slots: workingHours });
-  }
-
-  // Один pipeline вместо 10 последовательных запросов к Redis
-  const pipeline = redis.pipeline();
-  for (const t of workingHours) {
-    pipeline.get(`booking:${date}:${t}`);
-  }
-
-  let results: unknown[];
-  try {
-    results = await pipeline.exec();
-  } catch {
     return NextResponse.json(
-      { error: "Сервис временно недоступен. Попробуйте позже." },
+      { error: "Сервис временно недоступен" },
       { status: 503 }
     );
   }
 
-  const available = workingHours.filter((_, i) => !Boolean(results[i]));
-  return NextResponse.json({ slots: available });
+  try {
+    const result = await getAvailableSlots(redis, date);
+    return NextResponse.json({ slots: result.slots.map((s) => s.time) });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Unknown error";
+    if (message === "KV not configured" || message === "KV temporarily unavailable") {
+      return NextResponse.json(
+        { error: "Сервис временно недоступен. Попробуйте позже." },
+        { status: 503 }
+      );
+    }
+    console.error("Slots error:", err);
+    return NextResponse.json(
+      { error: "Внутренняя ошибка сервера" },
+      { status: 500 }
+    );
+  }
 }

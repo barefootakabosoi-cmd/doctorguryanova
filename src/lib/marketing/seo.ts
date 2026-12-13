@@ -139,6 +139,9 @@ async function resolveAndCheckHost(hostname: string): Promise<
     }
     const v4 = addresses.find((a) => a.family === 4);
     const chosen = v4 ?? addresses[0];
+    if (!chosen || typeof chosen.address !== 'string' || (chosen.family !== 4 && chosen.family !== 6)) {
+      return { ok: false as const, reason: 'DNS resolution returned invalid address entry' };
+    }
     return { ok: true as const, ip: chosen.address, family: chosen.family };
   } catch (e: any) {
     return { ok: false as const, reason: e?.message || "DNS resolution failed" };
@@ -185,7 +188,7 @@ interface SafeHttpResponse {
 export type LookupCallback = (
   hostname: string,
   options: dns.LookupOptions,
-  cb: (err: Error | null, address: string, family: number) => void,
+  cb: (err: Error | null, address: string | dns.LookupAddress[], family?: number) => void,
 ) => void;
 
 export type RequestTransport = (
@@ -293,13 +296,17 @@ async function nodeHttpRequest(
   });
 }
 
-function pinnedLookup(ip: string, family: number): LookupCallback {
+export function pinnedLookup(ip: string, family: number): LookupCallback {
   return (
     _hostname: string,
     _opts: dns.LookupOptions,
-    cb: (err: Error | null, address: string, family: number) => void,
+    cb: (err: Error | null, address: string | dns.LookupAddress[], family?: number) => void,
   ) => {
-    cb(null, ip, family);
+    if (_opts.all === true) {
+      cb(null, [{ address: ip, family }]);
+    } else {
+      cb(null, ip, family);
+    }
   };
 }
 

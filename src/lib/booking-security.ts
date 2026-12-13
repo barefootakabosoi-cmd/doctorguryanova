@@ -42,10 +42,10 @@ export function checkTestMode(): void {
   }
 }
 
-export function computeSlotTTL(date: string, time: string): number {
+export function computeSlotTTL(date: string, time: string, durationMinutes = 60): number {
   const [y, m, d] = date.split("-").map(Number);
   const [hh, mm] = time.split(":").map(Number);
-  const appointmentEnd = Date.UTC(y, m - 1, d, hh + 1, mm);
+  const appointmentEnd = Date.UTC(y, m - 1, d, hh - 3, mm) + durationMinutes * 60_000;
   const ttlEnd = appointmentEnd + 86400_000;
   const now = Date.now();
   return Math.max(300, Math.ceil((ttlEnd - now) / 1000));

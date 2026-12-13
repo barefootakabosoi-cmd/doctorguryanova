@@ -3,10 +3,11 @@ import { NextRequest } from "next/server"
 import { Redis } from "@upstash/redis"
 import { sendTelegramMessage, sendEmail } from "@/lib/notify"
 import { esc } from "@/lib/utils"
-import { getWorkingHoursForDate } from "@/lib/schedule"
+import { getAvailableSlots, getSchedule } from "@/lib/schedule-store";
 import { parseBody, bookingSchema, honeypotReject } from "@/lib/validation";
 import { generateBookingId, createBookingAccess, computeSlotTTL } from "@/lib/booking-security";
 import { checkRateLimit, clientIp, hashIP } from "@/lib/rate-limit";
+import { createBookingRequest } from "@/lib/request-store";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +41,7 @@ export async function POST(request: NextRequest) {
     const symptoms = esc(body.symptoms)
     const name = esc(body.name)
     const phone = esc(body.phone)
-    const email = typeof body.email === "string" ? esc(body.email) : undefined
+    const email = esc(body.email)
 
     const hp = honeypotReject(body);
     if (hp) return hp;
@@ -53,25 +54,12 @@ export async function POST(request: NextRequest) {
       return Response.json({ error: "Некорректный формат даты" }, { status: 400 })
     }
 
-    const [y, m, d] = date.split("-").map(Number);
-    const reqDate = new Date(Date.UTC(y, m - 1, d));
-    const today = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate()));
-
-    if (reqDate < today) {
-      return Response.json({ error: "Нельзя записаться на прошедшую дату" }, { status: 400 })
-    }
-
     const now = new Date();
-    if (reqDate.getTime() === today.getTime()) {
-      const [hh, mm] = time.split(":").map(Number);
-      const requestTime = new Date(Date.UTC(y, m - 1, d, hh, mm));
-      if (requestTime <= now) {
-        return Response.json({ error: "Нельзя записаться на прошедшее время" }, { status: 400 })
-      }
-    }
-
-    const allowedHours = getWorkingHoursForDate(date);
-    if (!allowedHours.includes(time)) {
+    const [settings, available] = await Promise.all([
+      getSchedule(redis),
+      getAvailableSlots(redis, date, now),
+    ]);
+    if (!available.slots.some((slot) => slot.time === time)) {
       return Response.json({ error: "Выбранное время недоступно для записи" }, { status: 400 })
     }
 
@@ -79,6 +67,17 @@ export async function POST(request: NextRequest) {
 
     if (isTestMode) {
       const requestId = "RQ-" + generateBookingId().slice(3);
+      await createBookingRequest(redis, {
+        id: requestId,
+        serviceId: body.direction,
+        date,
+        time,
+        name,
+        phone,
+        email,
+        symptoms,
+        attribution: body.attribution,
+      });
 
       const tgOk = await sendTelegramMessage(
         `📝 Новая заявка (не подтверждена)\n\n👤 ${name}\n📞 ${phone}\n📧 ${email || "не указан"}\n📋 ${direction}\n📅 ${date} в ${time}\n🆔 ${requestId}\n📝 ${symptoms || "нет жалоб"}`
@@ -110,7 +109,12 @@ export async function POST(request: NextRequest) {
 
     const bookingId = generateBookingId()
     const slotKey = `booking:${date}:${time}`
-    const slotTTL = computeSlotTTL(date, time);
+    const dayOfWeek = new Date(`${date}T12:00:00+03:00`).getUTCDay();
+    const override = settings.overrides.find((item) => item.date === date);
+    const durationMinutes = override?.durationMinutes
+      ?? (override ? undefined : settings.days[dayOfWeek]?.durationMinutes)
+      ?? settings.durationMinutes;
+    const slotTTL = computeSlotTTL(date, time, durationMinutes);
 
     const acquired = await redis.set(slotKey, bookingId, { nx: true, ex: slotTTL })
     if (!acquired) {
@@ -128,6 +132,9 @@ export async function POST(request: NextRequest) {
         serviceId: body.direction,
         date,
         time,
+        email,
+        attribution: body.attribution,
+        createdAt: new Date().toISOString(),
       }), { ex: 86400 * 90 });
 
       const tgOk = await sendTelegramMessage(

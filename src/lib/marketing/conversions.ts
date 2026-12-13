@@ -2,8 +2,9 @@
 // AGGREGATES ONLY — no PII returned to the client
 //
 // Разделение ответственности:
-//   ConversionMetrics — периодные значения (period); paymentsCreated/paymentsSucceeded = null
-//   storedRecords      — текущие Redis-записи, без фильтрации по выбранному периоду
+//   ConversionMetrics        — периодные значения (period); paymentsCreated = null
+//   storedRecords            — текущие Redis-записи, без фильтрации по выбранному периоду
+//   attribution.rows         — периодные агрегаты по utm_source (реальная UTM-атрибуция)
 import type { StoredConversionData, ConversionMetrics, SourceState, MetricValue } from "./types";
 import type { MarketingPeriod } from "./types";
 import { getPeriodInfo } from "./period";
@@ -69,6 +70,71 @@ export function parsePaidValue(raw: unknown): { completed: boolean } {
   return { completed: false };
 }
 
+// ---------------------------------------------------------------------------
+// UTM attribution helpers
+// ---------------------------------------------------------------------------
+
+/**
+ * Проверяет, попадает ли ISO-дата в период по Europe/Moscow.
+ *
+ * Границы периода заданы как YYYY-MM-DD в московском времени.
+ * Сравнение ведётся в UTC: обе даты переводятся в UTC через +03:00.
+ * Никакого дополнительного сдвига не делается.
+ */
+function inMoscowPeriod(isoDate: string, startDate: string, endDate: string): boolean {
+  const ms = new Date(isoDate).getTime();
+  const start = new Date(`${startDate}T00:00:00+03:00`).getTime();
+  const end = new Date(`${endDate}T23:59:59.999+03:00`).getTime();
+  return ms >= start && ms <= end;
+}
+
+interface AttrInfo {
+  source: string;
+  landingPage: string;
+  createdAt: string;
+}
+
+/** Извлекает utm_source, landingPage и createdAt из записи. Не возвращает PII. */
+function extractAttr(raw: unknown): AttrInfo | null {
+  let obj: Record<string, unknown> | null = null;
+  if (typeof raw === "string") {
+    try { obj = JSON.parse(raw); } catch { return null; }
+  } else if (raw && typeof raw === "object") {
+    obj = raw as Record<string, unknown>;
+  }
+  if (!obj) return null;
+
+  const createdAt = obj.createdAt;
+  if (typeof createdAt !== "string" || !createdAt) return null;
+
+  const attr = obj.attribution;
+  if (!attr || typeof attr !== "object") {
+    return { source: "Источник не указан", landingPage: "", createdAt };
+  }
+  const a = attr as Record<string, unknown>;
+  const source = typeof a.utm_source === "string" && a.utm_source.trim()
+    ? a.utm_source.trim()
+    : "Источник не указан";
+  const landingPage = typeof a.landingPage === "string" ? a.landingPage : "";
+  return { source, landingPage, createdAt };
+}
+
+/** Извлекает paidAt из paid-записи (JSON-объект webhook) */
+function extractPaidAt(raw: unknown): string | null {
+  if (typeof raw !== "string" || raw === "true" || raw === "false") return null;
+  try {
+    const obj = JSON.parse(raw);
+    if (obj && typeof obj === "object" && typeof obj.paidAt === "string") {
+      return obj.paidAt;
+    }
+  } catch { /* не JSON — нет paidAt */ }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Main
+// ---------------------------------------------------------------------------
+
 export async function getConversionsData(period: MarketingPeriod): Promise<StoredConversionData> {
   const cacheKey = `conversions:data:${period}`;
   return memo(cacheKey, CONV_CACHE_TTL, async () => {
@@ -81,18 +147,32 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
       sources.push(goalConversions.sourceState);
     }
 
+    // --- all-time stored records (unchanged semantics) ---
     let bookingsCount: number | null = null;
     let paidTotalKeys: number | null = null;
     let paidSuccessful: number | null = null;
     let paidTruncated = false;
 
+    // --- attribution state (declare at function scope) ---
+    let bookingTruncated = false;
+    let requestTruncated = false;
+    let bookingError = false;
+    let requestError = false;
+    let paidError = false;
+    // bookingId → { source, landingPage, createdAt } (all records, not just period)
+    const srcMap = new Map<string, AttrInfo>();
+    // aggregated rows keyed by "source|||landingPage"
+    const aggMap = new Map<string, { source: string; landingPage: string; bookings: number; paid: number }>();
+
     const redis = getRedis();
 
     if (redis) {
-      // booking:details:* — только подсчёт ключей
+      // ---- booking:details:* ----
       try {
         const bookingKeys = await scanKeys(redis, "booking:details:*");
-        if (bookingKeys.length >= SCAN_CAP) {
+        bookingTruncated = bookingKeys.length >= SCAN_CAP;
+
+        if (bookingTruncated) {
           bookingsCount = null;
           sources.push({
             id: "redis-booking",
@@ -103,21 +183,63 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
         } else {
           bookingsCount = bookingKeys.length;
           sources.push({ id: "redis-booking", label: "Бронирования (Redis)", status: "ok" });
+
+          if (bookingKeys.length > 0) {
+            const values = await redis.mget(...bookingKeys);
+            for (let i = 0; i < bookingKeys.length; i++) {
+              const id = bookingKeys[i].slice("booking:details:".length);
+              const info = extractAttr(values[i]);
+              if (info) srcMap.set(id, info);
+            }
+          }
         }
       } catch {
+        bookingError = true;
+        bookingTruncated = true;
         sources.push({ id: "redis-booking", label: "Бронирования (Redis)", status: "error", message: "Ошибка SCAN booking:details" });
       }
 
-      // paid:* — total keys + успешные оплаты (bounded mget всех найденных ключей)
+      // ---- request:details:* (request-only обращения) ----
+      try {
+        const requestKeys = await scanKeys(redis, "request:details:*");
+        requestTruncated = requestKeys.length >= SCAN_CAP;
+
+        if (!requestTruncated && requestKeys.length > 0) {
+          const values = await redis.mget(...requestKeys);
+          for (let i = 0; i < requestKeys.length; i++) {
+            const id = requestKeys[i].slice("request:details:".length);
+            const info = extractAttr(values[i]);
+            if (info) srcMap.set(id, info);
+          }
+        }
+      } catch {
+        requestError = true;
+        requestTruncated = true;
+        sources.push({
+          id: "redis-request",
+          label: "Заявки (Redis)",
+          status: "error",
+          message: "Ошибка SCAN request:details",
+        });
+      }
+
+      // ---- aggregate bookings by source (period-filtered) ----
+      for (const [, info] of srcMap) {
+        if (!inMoscowPeriod(info.createdAt, pi.currentStart, pi.currentEnd)) continue;
+        const key = `${info.source}|||${info.landingPage}`;
+        const row = aggMap.get(key) ?? { source: info.source, landingPage: info.landingPage, bookings: 0, paid: 0 };
+        row.bookings++;
+        aggMap.set(key, row);
+      }
+
+      // ---- paid:* (all-time storedRecords + period attribution) ----
       try {
         const paidKeys = await scanKeys(redis, "paid:*");
-        const truncated = paidKeys.length >= SCAN_CAP;
+        paidTruncated = paidKeys.length >= SCAN_CAP;
 
-        if (truncated) {
-          // При truncation не делаем mget — точное число недоступно
+        if (paidTruncated) {
           paidTotalKeys = null;
           paidSuccessful = null;
-          paidTruncated = true;
           sources.push({
             id: "redis-paid",
             label: "Оплаты (Redis)",
@@ -129,56 +251,117 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
           let successCount = 0;
           if (paidKeys.length > 0) {
             const values = await redis.mget(...paidKeys);
-            for (const v of values) {
-              if (parsePaidValue(v).completed) successCount++;
+            for (let i = 0; i < paidKeys.length; i++) {
+              const v = values[i];
+              const completed = parsePaidValue(v).completed;
+              if (completed) successCount++;
+
+              const paidAt = extractPaidAt(v);
+              if (completed && paidAt && inMoscowPeriod(paidAt, pi.currentStart, pi.currentEnd)) {
+                const bookingId = paidKeys[i].slice("paid:".length);
+                const srcInfo = srcMap.get(bookingId);
+                const source = srcInfo?.source ?? "Источник не указан";
+                const landingPage = srcInfo?.landingPage ?? "";
+                const key = `${source}|||${landingPage}`;
+                const row = aggMap.get(key) ?? { source, landingPage, bookings: 0, paid: 0 };
+                row.paid++;
+                aggMap.set(key, row);
+              }
             }
           }
           paidSuccessful = successCount;
           sources.push({ id: "redis-paid", label: "Оплаты (Redis)", status: "ok" });
         }
       } catch {
+        paidError = true;
+        paidTruncated = true;
         sources.push({ id: "redis-paid", label: "Оплаты (Redis)", status: "error", message: "Ошибка SCAN/MGET paid:*" });
       }
 
+      // ---- notes ----
       notes.push(
         "bookings — текущие booking:details:* ключи в Redis, без фильтрации по выбранному периоду",
         "paymentStates — общее число paid:* ключей в Redis (включая маркеры создания 'true'); срок хранения до 90 дней после webhook",
         "paid — число успешных оплат среди paid:* по JSON webhook c status=completed|succeeded|paid|partial; срок хранения до 90 дней после webhook",
-        "ConversionMetrics.paymentsCreated/paymentsSucceeded = null — нет надёжных timestamps для выбранного периода",
+        "ConversionMetrics.paymentsCreated = null — нет надёжного источника",
         "Маркер 'true' в paid:* НЕ считается успешной оплатой — это запись о создании платежа",
         "status=partial считается успешной оплатой (создаётся ПОСЛЕ payment.succeeded, post-processing ещё не завершён)",
       );
-      if (paidTruncated) {
-        notes.push(`Превышен лимит SCAN (${SCAN_CAP}) для paid:* — точное число недоступно`);
+
+      if (bookingTruncated || requestTruncated || paidTruncated) {
+        const parts: string[] = [];
+        if (bookingTruncated) parts.push("booking:details");
+        if (requestTruncated) parts.push("request:details");
+        if (paidTruncated) parts.push("paid");
+        notes.push(`Превышен лимит SCAN (${SCAN_CAP}) для ${parts.join(", ")} — атрибуция может быть неполной`);
+      }
+
+      if (bookingError || requestError || paidError) {
+        notes.push("Ошибка SCAN/MGET — данные атрибуции могут быть неполными или отсутствовать");
+      }
+
+      if (!bookingTruncated && !requestTruncated && !paidTruncated && !bookingError && !requestError && !paidError) {
+        notes.push(
+          "Атрибуция каналов: данные агрегированы по utm_source из booking:details:* и request:details:* за выбранный период (Europe/Moscow)",
+          "bookings включает обращения без оплаты (request-only записи) — учитываются новые записи с createdAt",
+          "paid привязаны к bookingId — источник оплаты определяется по utm_source из booking:details",
+        );
       }
     } else {
-      sources.push({ id: "redis-booking", label: "Бронирования (Redis)", status: "not-configured", message: "KV_REST_API_URL/KV_REST_API_TOKEN не заданы" });
-      notes.push("Redis не настроен — данные о бронированиях и оплатах недоступны");
+      sources.push({
+        id: "redis-booking",
+        label: "Бронирования (Redis)",
+        status: "not-configured",
+        message: "KV_REST_API_URL/KV_REST_API_TOKEN не заданы",
+      });
+      notes.push("Redis не настроен — данные о бронированиях, оплатах и атрибуции недоступны");
     }
 
+    const anyTruncation = bookingTruncated || requestTruncated || paidTruncated;
+    const anyError = bookingError || requestError || paidError;
+
     // ConversionMetrics — периодные значения (period)
+    // bookingsCreated и paymentsSucceeded приходят из Metrika (booking_created, payment_succeeded)
+    // paymentsCreated = null (нет надёжного источника)
     const conversions: ConversionMetrics = {
       phoneClicks: goalConversions.phoneClicks,
       formSubmits: goalConversions.formSubmits,
-      bookingsCreated: { current: null, previous: null, changePct: null },
+      bookingsCreated: goalConversions.bookingsCreated,
       paymentsCreated: { current: null, previous: null, changePct: null },
-      paymentsSucceeded: { current: null, previous: null, changePct: null },
+      paymentsSucceeded: goalConversions.paymentsSucceeded,
     };
+
+    const attributionConfigured = redis !== null && !bookingError && !requestError && !paidError && !bookingTruncated && !requestTruncated && !paidTruncated;
+    let attributionMessage = "";
+    if (!redis) {
+      attributionMessage = "Атрибуция каналов не подключена — Redis не настроен. Для отслеживания источников настройте KV_REST_API_URL и KV_REST_API_TOKEN.";
+    } else if (anyError) {
+      const parts: string[] = [];
+      if (bookingError) parts.push("booking:details");
+      if (requestError) parts.push("request:details");
+      if (paidError) parts.push("paid");
+      attributionMessage = `Ошибка SCAN/MGET для ${parts.join(", ")} — атрибуция недоступна`;
+    } else if (anyTruncation) {
+      const parts: string[] = [];
+      if (bookingTruncated) parts.push("booking:details");
+      if (requestTruncated) parts.push("request:details");
+      if (paidTruncated) parts.push("paid");
+      attributionMessage = `Превышен лимит SCAN (${SCAN_CAP}) для ${parts.join(", ")} — данные атрибуции могут быть неполными`;
+    }
 
     return {
       period: pi,
       sources,
       conversions,
-      // storedRecords — текущие Redis-записи, без фильтрации по периоду
       storedRecords: {
         bookings: bookingsCount,
         paid: paidSuccessful,
         paymentStates: paidTotalKeys,
       },
       attribution: {
-        configured: false,
-        message: "Атрибуция каналов не подключена к booking:details — отслеживание источников не настроено",
-        rows: [],
+        configured: attributionConfigured,
+        message: attributionMessage,
+        rows: Array.from(aggMap.values()),
       },
       notes,
     };
