@@ -2,6 +2,8 @@ import { NextRequest } from "next/server"
 import { Redis } from "@upstash/redis"
 import { esc } from "@/lib/utils"
 import { sendTelegramMessage, sendEmail } from "@/lib/notify"
+import { checkTestMode } from "@/lib/booking-security"
+import { previewGuard } from "@/lib/preview-guard"
 import {
   buildJitsiLink,
   getOrCreateJitsiRoom,
@@ -24,7 +26,11 @@ function svc(err: string): Response {
 }
 
 export async function POST(request: NextRequest) {
+  const guard = previewGuard();
+  if (guard) return guard;
   try {
+    checkTestMode();
+
     if (process.env.TEST_MODE !== "true") {
       const auth = request.headers.get("authorization") || ""
       if (!auth.startsWith("Basic ")) {
@@ -74,11 +80,6 @@ export async function POST(request: NextRequest) {
       return Response.json({ received: true });
     }
 
-    if (!process.env.TELEGRAM_BOT_TOKEN || !process.env.TELEGRAM_CHAT_ID) {
-      console.error("Telegram not configured — cannot process payment notification");
-      return svc("Telegram channel not configured");
-    }
-
     let locked = false;
     try {
       locked = await acquireProcessingLock(redis, bookingId);
@@ -106,9 +107,11 @@ export async function POST(request: NextRequest) {
         }
       }
       const jitsiLink = buildJitsiLink(state.jitsiRoom);
+      const telegramConfigured = !!(process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID);
 
-      if (!state.telegram) {
-        const msg = `<b>✅ ОПЛАТА ПОЛУЧЕНА</b>
+      if (telegramConfigured && !state.telegram) {
+        try {
+          const msg = `<b>✅ ОПЛАТА ПОЛУЧЕНА</b>
 
 💰 <b>Сумма:</b> ${amount} ₽
 👤 <b>Услуга:</b> ${description}
@@ -123,87 +126,96 @@ export async function POST(request: NextRequest) {
 🔗 <a href="${jitsiLink}"><b>ОТКРЫТЬ КОНСУЛЬТАЦИЮ</b></a>
 
 <i>⚠️ Не передавайте ссылку третьим лицам.</i>`
-        const sent = await sendTelegramMessage(msg, { disablePreview: true });
-        state.telegram = sent;
+          state.telegram = await sendTelegramMessage(msg, { disablePreview: true });
+        } catch {
+          state.telegram = false;
+        }
         try {
           await savePaymentState(redis, bookingId, state);
         } catch {
-          return svc("Redis error on state save");
-        }
-        if (!sent) {
-          return svc("Telegram send failed");
+          return svc("Redis error on state save after Telegram");
         }
       }
 
       if (!state.emailPatient && patientEmail && patientEmail !== "не указан") {
-        const sent = await sendEmail({
-          fromName: "Гурьянова В.А.",
-          to: patientEmail,
-          subject: "Подтверждение оплаты и ссылка на консультацию",
-          html: `
-            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-              <h2 style="color: #0f766e;">Оплата подтверждена</h2>
-              <p>Услуга: ${description}</p>
-              <p>Сумма: <b>${amount} ₽</b></p>
-              <div style="margin: 24px 0;">
-                <a href="${jitsiLink}" style="background: #0d9488; color: #fff; padding: 14px 28px; border-radius: 8px; text-decoration: none; display: inline-block; font-weight: bold;">
-                  Присоединиться к консультации
-                </a>
-              </div>
-              <p style="color: #666; font-size: 14px;">
-                Откройте ссылку в Chrome или Firefox за 5 минут до начала.<br>
-                Разрешите доступ к камере и микрофону.
-              </p>
-              <hr style="border: none; border-top: 1px solid #eee; margin: 24px 0;">
-              <p style="color: #999; font-size: 12px;">
-                ID платежа: ${paymentId}<br>
-                По вопросам: <a href="https://t.me/Docguryanovabot">@Docguryanovabot</a>
-              </p>
-            </div>`,
-        });
-        state.emailPatient = sent;
+        try {
+          state.emailPatient = await sendEmail({
+            fromName: "Гурьянова В.А.",
+            to: patientEmail,
+            subject: "Подтверждение оплаты и ссылка на консультацию",
+            html: `
+              <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+                <h2 style="color: #0f766e;">Оплата подтверждена</h2>
+                <p>Услуга: ${description}</p>
+                <p>Сумма: <b>${amount} ₽</b></p>
+                <div style="margin: 24px 0;">
+                  <a href="${jitsiLink}" style="background: #0d9488; color: #fff; padding: 14px 28px; border-radius: 8px; text-decoration: none; display: inline-block; font-weight: bold;">
+                    Присоединиться к консультации
+                  </a>
+                </div>
+                <p style="color: #666; font-size: 14px;">
+                  Откройте ссылку в Chrome или Firefox за 5 минут до начала.<br>
+                  Разрешите доступ к камере и микрофону.
+                </p>
+                <hr style="border: none; border-top: 1px solid #eee; margin: 24px 0;">
+                <p style="color: #999; font-size: 12px;">
+                  ID платежа: ${paymentId}<br>
+                  По вопросам: <a href="https://t.me/Docguryanovabot">@Docguryanovabot</a>
+                </p>
+              </div>`,
+          });
+        } catch {
+          state.emailPatient = false;
+        }
         try {
           await savePaymentState(redis, bookingId, state);
         } catch {
-          return svc("Redis error on state save");
-        }
-        if (!sent) {
-          return svc("Patient email failed");
+          return svc("Redis error on state save after patient email");
         }
       }
 
       if (!state.emailDoctor) {
-        const sent = await sendEmail({
-          subject: `✅ Оплата ${amount} ₽ — ${description}`,
-          html: `
-            <p><b>Оплата получена</b></p>
-            <p>Услуга: ${description}</p>
-            <p>Сумма: ${amount} ₽</p>
-            <p>Пациент: ${patientEmail}</p>
-            <p>ID: ${bookingId}</p>
-            <p><a href="${jitsiLink}">Jitsi-ссылка</a></p>
-            <hr>
-            <p><b>Инструкция:</b> отправьте ссылку пациенту за 10 минут до приёма.</p>`,
-        });
-        state.emailDoctor = sent;
+        try {
+          state.emailDoctor = await sendEmail({
+            subject: `✅ Оплата ${amount} ₽ — ${description}`,
+            html: `
+              <p><b>Оплата получена</b></p>
+              <p>Услуга: ${description}</p>
+              <p>Сумма: ${amount} ₽</p>
+              <p>Пациент: ${patientEmail}</p>
+              <p>ID: ${bookingId}</p>
+              <p><a href="${jitsiLink}">Jitsi-ссылка</a></p>
+              <hr>
+              <p><b>Инструкция:</b> отправьте ссылку пациенту за 10 минут до приёма.</p>`,
+          });
+        } catch {
+          state.emailDoctor = false;
+        }
         try {
           await savePaymentState(redis, bookingId, state);
         } catch {
-          return svc("Redis error on state save");
-        }
-        if (!sent) {
-          return svc("Doctor email failed");
+          return svc("Redis error on state save after doctor email");
         }
       }
 
-      state.status = "completed";
-      try {
-        await savePaymentState(redis, bookingId, state);
-      } catch {
-        return svc("Redis error on final state save");
+      const allDelivered =
+        (!telegramConfigured || state.telegram) &&
+        (!(patientEmail && patientEmail !== "не указан") || state.emailPatient) &&
+        state.emailDoctor;
+
+      if (allDelivered) {
+        state.status = "completed";
+        try {
+          await savePaymentState(redis, bookingId, state);
+        } catch {
+          return svc("Redis error on final state save");
+        }
+        console.log(`Payment ${paymentId} fully processed for booking ${bookingId}`);
+        return Response.json({ received: true });
+      } else {
+        console.log(`Payment ${paymentId} partially processed for booking ${bookingId}, will retry`);
+        return svc("Some channels not delivered");
       }
-      console.log(`Payment ${paymentId} fully processed for booking ${bookingId}`);
-      return Response.json({ received: true });
     } finally {
       try { await releaseProcessingLock(redis, bookingId); } catch {}
     }

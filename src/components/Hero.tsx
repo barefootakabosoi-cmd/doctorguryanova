@@ -1,4 +1,5 @@
 import Image from "next/image";
+import Link from "next/link";
 
 const credentials = [
   ["49 лет", "клинической практики"],
@@ -17,7 +18,7 @@ export default function Hero() {
             <h1 className="font-serif text-4xl leading-[1.08] tracking-tight text-pine sm:text-5xl lg:text-6xl">Онлайн-консультация невролога</h1>
             <p className="mt-6 max-w-xl text-lg leading-8 text-ink/70">Разберём симптомы, результаты обследований и медицинские заключения. Вы получите понятное объяснение ситуации и план дальнейших действий.</p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-              <a href="/#booking" className="inline-flex items-center justify-center bg-pine px-7 py-4 text-base font-semibold text-white transition-colors hover:bg-spruce">Выбрать время приёма</a>
+              <Link href="/#booking" className="inline-flex items-center justify-center bg-pine px-7 py-4 text-base font-semibold text-white transition-colors hover:bg-spruce">Выбрать время приёма</Link>
               <a href="#about" className="inline-flex items-center justify-center border border-pine/25 px-7 py-4 text-base font-medium text-pine transition-colors hover:border-pine hover:bg-white/60">Познакомиться с врачом</a>
             </div>
             <p className="mt-5 text-sm leading-6 text-ink/65">Консультация проходит в браузере — устанавливать приложение не нужно.</p>

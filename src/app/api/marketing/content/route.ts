@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { previewGuard } from "@/lib/preview-guard";
 import { getContentData, clearContentCache } from "@/lib/marketing/content";
 import type { MarketingPeriod } from "@/lib/marketing/types";
 
@@ -8,6 +9,8 @@ export const dynamic = "force-dynamic";
 const periodSchema = z.enum(["7d", "30d", "90d"]).default("30d");
 
 export async function GET(req: NextRequest) {
+  const guard = previewGuard();
+  if (guard) return guard;
   try {
     const period = periodSchema.parse(req.nextUrl.searchParams.get("period") || "30d") as MarketingPeriod;
     const data = await getContentData(period);
@@ -22,6 +25,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST() {
+  const guard = previewGuard();
+  if (guard) return guard;
   clearContentCache();
   return NextResponse.json({ ok: true, message: "Content cache cleared" });
 }

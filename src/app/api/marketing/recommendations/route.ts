@@ -22,6 +22,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST() {
+  const guard = previewGuard();
+  if (guard) return guard;
   clearRecommendationsCache();
   return NextResponse.json({ ok: true, message: "Recommendations cache cleared" });
 }

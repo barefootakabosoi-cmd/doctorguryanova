@@ -49,6 +49,8 @@ export default function BookingForm() {
   const [loading, setLoading] = useState(false)
   const [serverError, setServerError] = useState("")
   const [availableSlots, setAvailableSlots] = useState<string[]>([])
+  const [slotsError, setSlotsError] = useState(false)
+  const [requestSent, setRequestSent] = useState(false)
   const [today, setToday] = useState("")
 
 
@@ -84,12 +86,26 @@ export default function BookingForm() {
 
   useEffect(() => {
     if (!date) return
+    setSlotsError(false)
+    setAvailableSlots([])
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 5000)
     fetch(`/api/booking/slots?date=${date}`, { signal: controller.signal })
-      .then(r => r.json())
-      .then(data => setAvailableSlots(data.slots || []))
-      .catch(() => setAvailableSlots([]))
+      .then(r => {
+        if (!r.ok) {
+          setSlotsError(true)
+          setAvailableSlots([])
+          return null
+        }
+        return r.json()
+      })
+      .then(data => {
+        if (data) setAvailableSlots(data.slots || [])
+      })
+      .catch(() => {
+        setSlotsError(true)
+        setAvailableSlots([])
+      })
       .finally(() => clearTimeout(timeout))
     return () => {
       clearTimeout(timeout)
@@ -109,6 +125,7 @@ export default function BookingForm() {
   const onSubmit = async (data: BookingFormData) => {
     setLoading(true)
     setServerError("")
+    setRequestSent(false)
     
     // Отправка цели в Яндекс.Метрику
     if (typeof window !== "undefined" && (window as any).ym) {
@@ -135,6 +152,13 @@ export default function BookingForm() {
       }
 
       const bookingData = await bookingRes.json()
+
+      if (bookingData.requestOnly) {
+        setRequestSent(true)
+        setLoading(false)
+        return
+      }
+
       const bookingId = bookingData.id || Date.now().toString()
       const accessToken = bookingData.accessToken || ""
 
@@ -169,6 +193,7 @@ export default function BookingForm() {
     setStep(1)
     setPrice("")
     setServerError("")
+    setRequestSent(false)
   }
 
   return (
@@ -179,70 +204,112 @@ export default function BookingForm() {
           <h2 className="font-serif text-3xl">Запишитесь на онлайн-консультацию</h2>
           <p className="mt-2 text-sm text-white/65">Подтверждение и ссылку на консультацию отправим на email</p>
         </div>
-        <div className="p-8">
-          {step === 1 && (
+
+        <div className="p-8 sm:p-10">
+          {requestSent && (
+            <div className="text-center py-8">
+              <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-amber-100">
+                <svg className="h-8 w-8 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+              </div>
+              <h3 className="text-xl font-semibold text-charcoal mb-2">Заявка отправлена</h3>
+              <p className="text-charcoal/60 max-w-md mx-auto mb-6">
+                Это не подтверждённая запись. Врач свяжется с вами для согласования даты и времени.
+              </p>
+              <button
+                onClick={reset}
+                className="bg-charcoal text-cream px-8 py-3 rounded-xl font-semibold text-sm hover:bg-charcoal/80 transition-all duration-300"
+              >
+                Отправить ещё заявку
+              </button>
+            </div>
+          )}
+
+          {!requestSent && step === 1 && (
             <div className="space-y-6">
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-2">Направление</label>
-                <select
-                  value={direction}
-                  onChange={(e) => handleDirectionChange(e.target.value)}
-                  className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 bg-cream text-sm"
-                >
-                  <option value="">Выберите направление</option>
-                  <option value="nevro">Неврология — головные боли, остеохондроз</option>
-                  <option value="reflex">Рефлексотерапия (иглоукалывание)</option>
-                  <option value="girudo">Гирудотерапия</option>
-                  <option value="manual">Мануальная терапия</option>
-                  <option value="osteopat">Остеопатия</option>
-                  <option value="complex">Комплексная консультация</option>
-                </select>
+                <label className="block text-sm font-medium text-slate-700 mb-3">Направление</label>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  {Object.entries(directionNames).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => handleDirectionChange(key)}
+                      className={`p-4 rounded-xl border-2 text-left transition-all duration-200 ${
+                        direction === key
+                          ? "border-gold bg-gold/10 shadow-sm"
+                          : "border-charcoal/10 hover:border-charcoal/30 bg-white"
+                      }`}
+                    >
+                      <span className="text-sm font-medium text-charcoal">{label}</span>
+                      {prices[key] && (
+                        <span className="block text-xs text-charcoal/50 mt-1">
+                          от {prices[key].toLocaleString("ru-RU")} ₽
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
                 {errors.direction && <p className="text-red-500 text-xs mt-1">{errors.direction.message}</p>}
               </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-2">Дата</label>
-                  <input
-                    type="date"
-                    min={today || "1900-01-01"}
-                    {...register("date")}
-                    className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm"
-                  />
-                  {errors.date && <p className="text-red-500 text-xs mt-1">{errors.date.message}</p>}
-                </div>
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-2">Дата</label>
+                <input
+                  type="date"
+                  {...register("date")}
+                  min={today}
+                  className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm"
+                />
+                {errors.date && <p className="text-red-500 text-xs mt-1">{errors.date.message}</p>}
+              </div>
+
+              {date && (
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-2">Время</label>
-                  <select
-                    {...register("time")}
-                    disabled={Boolean(date) && availableSlots.length === 0}
-                    className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 bg-cream text-sm disabled:opacity-50"
-                  >
-                    <option value="">{date && availableSlots.length === 0 ? "Приём не ведётся" : "Выберите время"}</option>
-                    {availableSlots.map((t) => (
-                      <option key={t} value={t}>{t}</option>
-                    ))}
-                  </select>
-                  {date && availableSlots.length === 0 && (
-                    <p className="text-amber-600 text-xs mt-2">В этот день приём не ведётся, выберите другую дату.</p>
+                  {slotsError ? (
+                    <div className="rounded-xl bg-red-50 border border-red-100 p-4 text-sm text-red-700">
+                      Ошибка связи с сервером. Проверьте подключение к интернету и попробуйте снова.
+                    </div>
+                  ) : availableSlots.length === 0 ? (
+                    <div className="rounded-xl bg-amber-50 border border-amber-100 p-4 text-sm text-amber-700">
+                      На выбранную дату приём не ведётся. Пожалуйста, выберите другую дату.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                      {availableSlots.map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => setValue("time", t)}
+                          className={`p-3 rounded-xl border-2 text-sm font-medium transition-all duration-200 ${
+                            time === t
+                              ? "border-gold bg-gold/10 text-charcoal shadow-sm"
+                              : "border-charcoal/10 hover:border-charcoal/30 text-charcoal/70"
+                          }`}
+                        >
+                          {t}
+                        </button>
+                      ))}
+                    </div>
                   )}
                   {errors.time && <p className="text-red-500 text-xs mt-1">{errors.time.message}</p>}
                 </div>
-              </div>
+              )}
+
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-2">Опишите симптомы</label>
+                <label className="block text-sm font-medium text-slate-700 mb-2">Симптомы и вопросы</label>
                 <textarea
                   {...register("symptoms")}
-                  rows={3}
-                  className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 resize-none text-sm"
-                  placeholder="Например: головные боли в затылке, шум в ушах..."
+                  className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm min-h-[100px]"
+                  placeholder="Опишите, что вас беспокоит (необязательно)"
                 />
               </div>
-              <div className="flex items-center justify-between pt-4 border-t border-charcoal/5">
-                <div>
-                  <p className="text-xs text-charcoal/40 uppercase tracking-wide">Стоимость</p>
-                  <p className="text-3xl font-bold text-charcoal">{price || "—"}</p>
-                </div>
+
+              <div className="flex items-center justify-end pt-4">
                 <button
+                  type="button"
                   onClick={() => setStep(2)}
                   disabled={!canProceed}
                   className={`px-8 py-3 rounded-xl font-semibold text-sm transition-all duration-300 ${
@@ -257,7 +324,7 @@ export default function BookingForm() {
             </div>
           )}
 
-          {step === 2 && (
+          {!requestSent && step === 2 && (
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
               <div className="grid grid-cols-2 gap-4">
                 <div>

@@ -1,3 +1,4 @@
+import { previewGuard } from '@/lib/preview-guard';
 import { NextResponse } from "next/server";
 import { generateArticle } from "@/lib/content-pipeline";
 import { getRandomCluster } from "@/lib/seo-keywords";
@@ -14,6 +15,8 @@ const redis = new Redis({
 });
 
 export async function GET(req: Request) {
+  const guard = previewGuard();
+  if (guard) return guard;
   const cronSecret = process.env.CRON_SECRET;
   if (!cronSecret) {
     return NextResponse.json({ error: "Cron not configured" }, { status: 503 });

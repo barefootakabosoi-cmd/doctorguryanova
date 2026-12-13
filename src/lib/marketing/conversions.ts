@@ -77,6 +77,9 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
     const notes: string[] = [];
 
     const goalConversions = await getGoalConversions(period);
+    if (goalConversions.sourceState) {
+      sources.push(goalConversions.sourceState);
+    }
 
     let bookingsCount: number | null = null;
     let paidTotalKeys: number | null = null;

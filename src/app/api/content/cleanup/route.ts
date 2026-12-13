@@ -1,3 +1,4 @@
+import { previewGuard } from '@/lib/preview-guard';
 import { NextResponse } from "next/server";
 import { Redis } from "@upstash/redis";
 
@@ -10,6 +11,8 @@ const redis = new Redis({
 });
 
 export async function POST(req: Request) {
+  const guard = previewGuard();
+  if (guard) return guard;
   const authHeader = req.headers.get("authorization");
   const expectedBasic = `Basic ${Buffer.from(`${process.env.ADMIN_USER}:${process.env.ADMIN_PASS}`).toString("base64")}`;
   const expectedBearer = `Bearer ${process.env.CRON_SECRET}`;

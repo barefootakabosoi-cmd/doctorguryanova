@@ -6,6 +6,9 @@ import { memo, invalidateCache } from "./cache";
 import { getPeriodInfo } from "./period";
 import { SITE_URL } from "@/lib/site";
 import { getPageStats, getSearchQueries } from "./metrika";
+import { Readable } from "node:stream";
+import type { RequestOptions } from "node:http";
+import type dns from "dns";
 
 const SEO_CACHE_TTL = 300_000; // 5 min
 const CRAWL_TIMEOUT = 10_000;
@@ -28,23 +31,414 @@ interface SitemapEntry {
   lastmod: string | null;
 }
 
-// ---- Fetch helpers ----
+const MAX_BODY_BYTES = 5 * 1024 * 1024;
+const MAX_REDIRECTS = 5;
+const MAX_SITEMAP_DEPTH = 3;
+const MAX_SITEMAP_FILES = 20;
+const MAX_SITEMAP_ENTRIES = 5000;
+const ALLOWED_CONTENT_TYPES = ["text/html", "text/xml", "application/xml", "text/plain"];
+const ALLOWED_HOSTS: ReadonlySet<string> = (() => {
+  try {
+    const u = new URL(SITE_URL);
+    const hosts = [u.hostname];
+    if (!u.hostname.startsWith("www.")) hosts.push(`www.${u.hostname}`);
+    return new Set(hosts);
+  } catch {
+    return new Set(["doctorguryanova.ru", "www.doctorguryanova.ru"]);
+  }
+})();
+
+export function isPrivateIPv4(ip: string): boolean {
+  const parts = ip.split(".").map(Number);
+  if (parts.length !== 4 || parts.some(isNaN)) return false;
+  const [a, b, c, d] = parts;
+  if (a < 0 || a > 255 || b < 0 || b > 255 || c < 0 || c > 255 || d < 0 || d > 255) return false;
+  if (a === 10) return true;
+  if (a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 0) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true;
+  if (a >= 240) return true;
+  return false;
+}
+
+export function isPrivateIPv6(ip: string): boolean {
+  const lower = ip.toLowerCase();
+  if (lower === "::1" || lower === "0:0:0:0:0:0:0:1") return true;
+  const hextRe = lower.match(/^([0-9a-f]{1,4}):/);
+  if (hextRe) {
+    const val = parseInt(hextRe[1], 16);
+    if (val >= 0xfe80 && val <= 0xfebf) return true;
+    if (val >= 0xfc00 && val <= 0xfdff) return true;
+    if (val >= 0xff00) return true;
+    if (val === 0x2001 && lower.startsWith("2001:db8")) return true;
+    if (val === 0x2002) return true;
+  }
+  if (lower === "::" || lower === "0:0:0:0:0:0:0:0") return true;
+  return false;
+}
+
+export function parseObfuscatedIPv4(str: string): string | null {
+  if (/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(str)) return str;
+  if (/^0x[0-9a-fA-F]+$/.test(str)) {
+    const n = parseInt(str, 16);
+    if (!isNaN(n) && n >= 0 && n <= 0xffffffff) return [n >>> 24, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff].join(".");
+    return null;
+  }
+  if (/^0[0-7]+$/.test(str)) {
+    const n = parseInt(str, 8);
+    if (!isNaN(n) && n >= 0 && n <= 0xffffffff) return [n >>> 24, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff].join(".");
+    return null;
+  }
+  if (/^\d+$/.test(str)) {
+    const n = Number(str);
+    if (n >= 0 && n <= 0xffffffff) return [n >>> 24, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff].join(".");
+    return null;
+  }
+  return null;
+}
+
+export function isPrivateIP(ip: string): boolean {
+  const v4Mapped = ip.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
+  if (v4Mapped) return isPrivateIPv4(v4Mapped[1]);
+  const v4MappedObf = ip.match(/^::ffff:(.+)$/i);
+  if (v4MappedObf) {
+    const parsed = parseObfuscatedIPv4(v4MappedObf[1]);
+    if (parsed) return isPrivateIPv4(parsed);
+    return true;
+  }
+  const v4MappedHex = ip.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i);
+  if (v4MappedHex) {
+    const high = parseInt(v4MappedHex[1], 16);
+    const low = parseInt(v4MappedHex[2], 16);
+    return isPrivateIPv4(`${high >>> 8}.${high & 0xff}.${low >>> 8}.${low & 0xff}`);
+  }
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(ip)) return isPrivateIPv4(ip);
+  if (ip.includes(":")) return isPrivateIPv6(ip);
+  const parsed = parseObfuscatedIPv4(ip);
+  if (parsed) return isPrivateIPv4(parsed);
+  return false;
+}
+
+async function resolveAndCheckHost(hostname: string): Promise<
+  { ok: true; ip: string; family: number } | { ok: false; reason: string }
+> {
+  try {
+    const dns = await import("dns/promises");
+    const addresses = await dns.lookup(hostname, { all: true, verbatim: true });
+    if (addresses.length === 0) {
+      return { ok: false as const, reason: "DNS resolution returned no addresses" };
+    }
+    for (const { address } of addresses) {
+      if (isPrivateIP(address)) {
+        return { ok: false as const, reason: `DNS address ${address} is private/reserved` };
+      }
+    }
+    const v4 = addresses.find((a) => a.family === 4);
+    const chosen = v4 ?? addresses[0];
+    return { ok: true as const, ip: chosen.address, family: chosen.family };
+  } catch (e: any) {
+    return { ok: false as const, reason: e?.message || "DNS resolution failed" };
+  }
+}
+
+export let _request: typeof nodeHttpRequest = nodeHttpRequest;
+
+export function __setRequestTransport(t: typeof nodeHttpRequest): void {
+  _request = t;
+}
+
+export function isAllowedUrl(urlStr: string): { allowed: boolean; reason?: string } {
+  let url: URL;
+  try { url = new URL(urlStr); } catch {
+    return { allowed: false, reason: "Invalid URL" };
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    return { allowed: false, reason: "Only http/https protocols allowed" };
+  }
+  if (!ALLOWED_HOSTS.has(url.hostname)) {
+    return { allowed: false, reason: `Host ${url.hostname} not in allowed list` };
+  }
+  if (url.port) {
+    const port = parseInt(url.port, 10);
+    if ((url.protocol === "https:" && port !== 443) || (url.protocol === "http:" && port !== 80)) {
+      return { allowed: false, reason: "Non-standard port" };
+    }
+  }
+  if (url.username || url.password) {
+    return { allowed: false, reason: "Credentials in URL not allowed" };
+  }
+  return { allowed: true };
+}
+
+interface SafeHttpResponse {
+  ok: boolean;
+  status: number;
+  headers: Headers;
+  body: ReadableStream<Uint8Array> | null;
+  text(): Promise<string>;
+}
+
+export type LookupCallback = (
+  hostname: string,
+  options: dns.LookupOptions,
+  cb: (err: Error | null, address: string, family: number) => void,
+) => void;
+
+export type RequestTransport = (
+  url: string,
+  options: {
+    lookup: LookupCallback;
+    signal: AbortSignal;
+    headers: Record<string, string>;
+  },
+) => Promise<SafeHttpResponse>;
+
+async function nodeHttpRequest(
+  urlStr: string,
+  options: {
+    lookup: LookupCallback;
+    signal: AbortSignal;
+    headers: Record<string, string>;
+  },
+): Promise<SafeHttpResponse> {
+  const url = new URL(urlStr);
+  const isHttps = url.protocol === "https:";
+  const mod = isHttps ? await import("node:https") : await import("node:http");
+
+  return new Promise<SafeHttpResponse>((resolvePromise, rejectPromise) => {
+    let settled = false;
+
+    const reqOptions: RequestOptions & { servername?: string; lookup?: LookupCallback } = {
+      method: "GET",
+      hostname: url.hostname,
+      port: url.port || (isHttps ? 443 : 80),
+      path: url.pathname + url.search,
+      lookup: options.lookup,
+      headers: {
+        ...options.headers,
+        "Host": url.host,
+      },
+      servername: url.hostname,
+    };
+
+    const req = mod.request(reqOptions);
+
+    const onAbort = () => {
+      if (!req.destroyed) {
+        req.destroy(options.signal.reason instanceof Error ? options.signal.reason : new Error("Aborted"));
+      }
+    };
+    if (options.signal.aborted) {
+      onAbort();
+    } else {
+      options.signal.addEventListener("abort", onAbort, { once: true });
+    }
+
+    req.on("response", (incomingMessage) => {
+      if (settled) return;
+      const status = incomingMessage.statusCode ?? 0;
+      const responseHeaders = new Headers();
+      for (const [key, value] of Object.entries(incomingMessage.headers)) {
+        if (typeof value === "string") {
+          responseHeaders.set(key, value);
+        } else if (Array.isArray(value)) {
+          responseHeaders.set(key, value.join(", "));
+        }
+      }
+
+      let webBody: ReadableStream<Uint8Array> | null = null;
+      try {
+        webBody = Readable.toWeb(incomingMessage) as ReadableStream<Uint8Array>;
+      } catch (error) {
+        incomingMessage.destroy(error instanceof Error ? error : new Error("Unable to read response body"));
+        settled = true;
+        rejectPromise(error);
+        return;
+      }
+
+      let textPromise: Promise<string> | null = null;
+
+      settled = true;
+      resolvePromise({
+        ok: status >= 200 && status < 300,
+        status,
+        headers: responseHeaders,
+        body: webBody,
+        text: () => {
+          if (!textPromise) {
+            textPromise = new Promise<string>((resolveText, rejectText) => {
+              const chunks: Buffer[] = [];
+              incomingMessage.on("data", (chunk: Buffer) => chunks.push(chunk));
+              incomingMessage.on("end", () => resolveText(Buffer.concat(chunks).toString("utf-8")));
+              incomingMessage.on("error", rejectText);
+            });
+          }
+          return textPromise;
+        },
+      });
+    });
+
+    req.on("error", (err: Error) => {
+      if (!settled) {
+        settled = true;
+        rejectPromise(err);
+      }
+    });
+
+    req.end();
+  });
+}
+
+function pinnedLookup(ip: string, family: number): LookupCallback {
+  return (
+    _hostname: string,
+    _opts: dns.LookupOptions,
+    cb: (err: Error | null, address: string, family: number) => void,
+  ) => {
+    cb(null, ip, family);
+  };
+}
+
+async function withAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) throw signal.reason ?? new DOMException("Aborted", "AbortError");
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
+interface BodyReadable {
+  body: ReadableStream<Uint8Array> | null;
+  text(): Promise<string>;
+}
+
+async function readBodyWithLimit(res: BodyReadable, maxBytes: number, signal: AbortSignal): Promise<string> {
+  if (!res.body) {
+    const text = await withAbort(res.text(), signal);
+    if (new TextEncoder().encode(text).length > maxBytes) throw new Error(`Response body exceeded ${maxBytes} bytes`);
+    return text;
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  const chunks: string[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await withAbort(reader.read(), signal);
+      if (done) break;
+      total += value.length;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error(`Response body exceeded ${maxBytes} bytes`);
+      }
+      chunks.push(decoder.decode(value, { stream: true }));
+    }
+    chunks.push(decoder.decode());
+  } catch (e) {
+    await reader.cancel().catch(() => {});
+    throw e;
+  }
+  return chunks.join("");
+}
+
+export async function safeFetch(url: string, timeoutMs = CRAWL_TIMEOUT): Promise<{ ok: boolean; status: number; text: string; headers: Record<string, string>; error?: string }> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(new DOMException("Timeout", "AbortError")), timeoutMs);
+  try {
+    const check = isAllowedUrl(url);
+    if (!check.allowed) return { ok: false, status: 0, text: "", headers: {}, error: check.reason };
+
+    const urlObj = new URL(url);
+    const dnsResult = await withAbort(resolveAndCheckHost(urlObj.hostname), controller.signal);
+    if (!dnsResult.ok) return { ok: false, status: 0, text: "", headers: {}, error: dnsResult.reason };
+
+    let pinnedIp = dnsResult.ip;
+    let pinnedFamily = dnsResult.family;
+    let currentUrl = url;
+    let redirectCount = 0;
+
+    while (redirectCount <= MAX_REDIRECTS) {
+    try {
+      const res = await _request(currentUrl, {
+        lookup: pinnedLookup(pinnedIp, pinnedFamily),
+        signal: controller.signal,
+        headers: { "User-Agent": "MarketingCabinet/1.0" },
+      });
+
+      if (res.status >= 300 && res.status < 400) {
+        const location = res.headers.get("location");
+        if (!location) {
+          res.body?.cancel().catch(() => {});
+          return { ok: false, status: res.status, text: "", headers: {}, error: "Redirect without Location header" };
+        }
+        const redirectUrl = new URL(location, currentUrl).href;
+        const redirectCheck = isAllowedUrl(redirectUrl);
+        if (!redirectCheck.allowed) {
+          res.body?.cancel().catch(() => {});
+          return { ok: false, status: res.status, text: "", headers: {}, error: `Redirect blocked: ${redirectCheck.reason}` };
+        }
+        const redirectUrlObj = new URL(redirectUrl);
+        const redirectDns = await withAbort(resolveAndCheckHost(redirectUrlObj.hostname), controller.signal);
+        if (!redirectDns.ok) {
+          res.body?.cancel().catch(() => {});
+          return { ok: false, status: res.status, text: "", headers: {}, error: `Redirect target DNS: ${redirectDns.reason}` };
+        }
+        pinnedIp = redirectDns.ip;
+        pinnedFamily = redirectDns.family;
+        currentUrl = redirectUrl;
+        redirectCount++;
+        res.body?.cancel().catch(() => {});
+        continue;
+      }
+
+      const ct = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      if (ct && !ALLOWED_CONTENT_TYPES.includes(ct)) {
+        res.body?.cancel().catch(() => {});
+        return { ok: false, status: res.status, text: "", headers: {}, error: `Blocked content-type: ${ct}` };
+      }
+
+      const cl = res.headers.get("content-length");
+      if (cl) {
+        const len = parseInt(cl, 10);
+        if (!isNaN(len) && len > MAX_BODY_BYTES) {
+          res.body?.cancel().catch(() => {});
+          return { ok: false, status: res.status, text: "", headers: {}, error: `Content-Length ${len} exceeds ${MAX_BODY_BYTES}` };
+        }
+      }
+
+      let text: string;
+      try {
+        text = await readBodyWithLimit(res, MAX_BODY_BYTES, controller.signal);
+      } catch (e: any) {
+        res.body?.cancel().catch(() => {});
+        return { ok: false, status: res.status, text: "", headers: {}, error: e?.name === "AbortError" ? "Timeout" : e?.message || "Body read failed" };
+      }
+
+      const headers: Record<string, string> = {};
+      res.headers.forEach((v, k) => { headers[k.toLowerCase()] = v; });
+      return { ok: res.ok, status: res.status, text, headers };
+    } catch (e: any) {
+      if (e?.name === "AbortError") return { ok: false, status: 0, text: "", headers: {}, error: "Timeout" };
+      return { ok: false, status: 0, text: "", headers: {}, error: e?.message || "Fetch error" };
+    }
+  }
+    return { ok: false, status: 0, text: "", headers: {}, error: "Too many redirects" };
+  } catch (e: any) {
+    if (e?.name === "AbortError") return { ok: false, status: 0, text: "", headers: {}, error: "Timeout" };
+    return { ok: false, status: 0, text: "", headers: {}, error: e?.message || "Fetch error" };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
 async function fetchWithTimeout(url: string, timeoutMs = CRAWL_TIMEOUT): Promise<{ ok: boolean; status: number; text: string; headers: Record<string, string> }> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, { signal: controller.signal, headers: { "User-Agent": "MarketingCabinet/1.0" } });
-    clearTimeout(timeout);
-    const text = await res.text();
-    const headers: Record<string, string> = {};
-    res.headers.forEach((v, k) => { headers[k.toLowerCase()] = v; });
-    return { ok: res.ok, status: res.status, text, headers };
-  } catch (e: any) {
-    clearTimeout(timeout);
-    if (e?.name === "AbortError") return { ok: false, status: 0, text: "", headers: {} };
-    return { ok: false, status: 0, text: "", headers: {} };
-  }
+  const result = await safeFetch(url, timeoutMs);
+  return { ok: result.ok, status: result.status, text: result.text, headers: result.headers };
 }
 
 function extractMeta(html: string, baseUrl: string, httpStatus: number, responseHeaders: Record<string, string>): PageMeta {
@@ -143,8 +537,10 @@ async function fetchSitemapUrls(): Promise<{ entries: SitemapEntry[]; error?: st
 
   // Fetch robots.txt first
   const robots = await fetchWithTimeout(`${base}/robots.txt`, 5_000);
-  if (!robots.ok && robots.status !== 0) {
-    error = `robots.txt вернул HTTP ${robots.status}`;
+  if (!robots.ok) {
+    error = robots.status !== 0
+      ? `robots.txt вернул HTTP ${robots.status}`
+      : "Не удалось загрузить robots.txt — сетевая ошибка";
   }
 
   if (robots.ok) {
@@ -176,9 +572,24 @@ async function fetchSitemapUrls(): Promise<{ entries: SitemapEntry[]; error?: st
   return { entries: [...new Map(entries.map((e) => [normaliseUrl(e.url) || e.url, e])).values()], error };
 }
 
-async function parseSitemap(sitemapUrl: string): Promise<{ entries: SitemapEntry[]; error?: string }> {
+async function parseSitemap(
+  sitemapUrl: string,
+  depth = 0,
+  budget = { remaining: MAX_SITEMAP_FILES },
+): Promise<{ entries: SitemapEntry[]; error?: string }> {
+  if (depth > MAX_SITEMAP_DEPTH || budget.remaining <= 0) {
+    return { entries: [], error: "Превышен лимит вложенности или количества sitemap" };
+  }
+  budget.remaining--;
   const res = await fetchWithTimeout(sitemapUrl, 8_000);
-  if (!res.ok) return { entries: [], error: res.status !== 0 ? `sitemap ${sitemapUrl} HTTP ${res.status}` : undefined };
+  if (!res.ok) {
+    return {
+      entries: [],
+      error: res.status !== 0
+        ? `sitemap ${sitemapUrl} HTTP ${res.status}`
+        : "Не удалось загрузить sitemap — сетевая ошибка",
+    };
+  }
 
   const entries: SitemapEntry[] = [];
 
@@ -186,8 +597,10 @@ async function parseSitemap(sitemapUrl: string): Promise<{ entries: SitemapEntry
     const locRegex = /<loc>([^<]+)<\/loc>/gi;
     let match;
     while ((match = locRegex.exec(res.text)) !== null) {
-      const child = await parseSitemap(match[1].trim());
+      if (budget.remaining <= 0) break;
+      const child = await parseSitemap(match[1].trim(), depth + 1, budget);
       entries.push(...child.entries);
+      if (entries.length >= MAX_SITEMAP_ENTRIES) break;
     }
   } else {
     const locRegex = /<loc>([^<]+)<\/loc>/gi;
@@ -202,7 +615,7 @@ async function parseSitemap(sitemapUrl: string): Promise<{ entries: SitemapEntry
     }
   }
 
-  return { entries };
+  return { entries: entries.slice(0, MAX_SITEMAP_ENTRIES) };
 }
 
 // ---- Crawl pages ----
@@ -272,6 +685,15 @@ export async function getSeoData(
 
     if (crawlResult.error) {
       sources[0] = { ...sources[0], status: "error", message: crawlResult.error };
+    } else {
+      const totalPages = crawlResult.pages.length;
+      const pageBadNet = crawlResult.pages.filter(function(p) { return p.httpStatus === 0; }).length;
+      const pageOk = crawlResult.pages.filter(function(p) { return p.httpStatus >= 200 && p.httpStatus < 400; }).length;
+      if (totalPages > 0 && pageOk === 0) {
+        sources[0] = { ...sources[0], status: "error", message: "Не удалось загрузить ни одной страницы — все запросы завершились сетевой ошибкой" };
+      } else if (pageBadNet > 0) {
+        sources[0] = { ...sources[0], status: "partial", message: pageBadNet + " из " + totalPages + " страниц не загружены из-за сетевых ошибок" };
+      }
     }
 
     const base = SITE_URL.replace(/\/$/, "");

@@ -22,6 +22,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST() {
+  const guard = previewGuard();
+  if (guard) return guard;
   clearOverviewCache();
   return NextResponse.json({ ok: true, message: "Overview cache cleared" });
 }

@@ -1,3 +1,4 @@
+import { previewGuard } from '@/lib/preview-guard';
 import { NextRequest, NextResponse } from "next/server";
 import { Redis } from "@upstash/redis";
 import { validateDraftId, parseRedisValue } from "@/lib/content-publishing";
@@ -22,6 +23,8 @@ const draftPutSchema = z.object({
 });
 
 export async function PUT(req: NextRequest) {
+  const guard = previewGuard();
+  if (guard) return guard;
   try {
     const body = await req.json();
     const draftId = body.draftId || req.nextUrl.searchParams.get("draftId");

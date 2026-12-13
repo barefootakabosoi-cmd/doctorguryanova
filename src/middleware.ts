@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { isPreviewDeployment } from '@/lib/preview-guard';
 
 const STATE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -72,6 +73,20 @@ function deny(req: NextRequest) {
 export function middleware(req: NextRequest) {
   const p = req.nextUrl.pathname;
 
+  if (isPreviewDeployment()) {
+    if (p.startsWith('/api')) {
+      if (STATE_METHODS.has(req.method)) {
+        return new NextResponse('Preview deployment — write requests blocked', { status: 503 });
+      }
+      if (p.startsWith('/api/cron') || p.startsWith('/api/telegram/setup')) {
+        return new NextResponse('Preview deployment — request blocked', { status: 503 });
+      }
+    }
+    if (p.startsWith('/admin') && STATE_METHODS.has(req.method)) {
+      return new NextResponse('Preview deployment — write requests blocked', { status: 503 });
+    }
+  }
+
   if (
     p.startsWith('/api/booking') ||
     p.startsWith('/api/payment/create') ||
@@ -127,12 +142,7 @@ export function middleware(req: NextRequest) {
 
 export const config = {
   matcher: [
+    '/api/:path*',
     '/admin/:path*',
-    '/api/content/:path*',
-    '/api/ai/:path*',
-    '/api/telegram/setup/:path*',
-    '/api/telegram/setup-channel/:path*',
-    '/api/marketing/:path*',
-    '/api/cron/:path*',
   ],
 };

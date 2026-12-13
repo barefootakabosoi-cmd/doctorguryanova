@@ -40,7 +40,7 @@ function sourceStateFromResult(error?: string): SourceState {
 }
 
 interface MetrikaTotalsResponse { totals: number[]; total_rows: number; sampled?: boolean }
-interface MetrikaDataResponse { data: Array<{ dimensions: Array<{ name: string }>; metrics: number[] }>; totals: number[]; total_rows: number }
+interface MetrikaDataResponse { data: Array<{ dimensions: Array<{ id?: string; name: string }>; metrics: number[] }>; totals: number[]; total_rows: number }
 
 export async function getMetrics(
   period: MarketingPeriod,
@@ -65,7 +65,7 @@ export async function getMetrics(
     const metrics = "ym:s:visits,ym:s:users,ym:s:pageviews";
     const dimensions = "ym:s:trafficSource";
 
-    const [curRes, prevRes] = await Promise.all([
+    const allResults = await Promise.all([
       fetchMetrika<MetrikaTotalsResponse>("stat/v1/data", {
         date1: pi.currentStart, date2: pi.currentEnd, metrics,
       }, signal),
@@ -80,15 +80,18 @@ export async function getMetrics(
       }, signal),
     ]);
 
-    if (!curRes.data) {
-      return { ...emptyMetrics(), sourceState: sourceStateFromResult(curRes.error || "no data") };
+    const firstError = allResults.find(r => r.error || !r.data);
+    if (firstError) {
+      return { ...emptyMetrics(), sourceState: sourceStateFromResult(firstError.error || "Metrika API returned empty response") };
     }
 
-    const totals = curRes.data.totals ?? [null, null, null];
+    const [curRes, prevRes, curSourcesRes, prevSourcesRes] = allResults;
+
+    const totals = curRes.data?.totals ?? [null, null, null];
     const prevTotals = prevRes.data?.totals ?? [null, null, null];
 
-    const curSourceMap = normaliseSourceMap(curRes);
-    const prevSourceMap = normaliseSourceMap(prevRes);
+    const curSourceMap = normaliseSourceMap(curSourcesRes.data);
+    const prevSourceMap = normaliseSourceMap(prevSourcesRes.data);
 
     const visits = metric(totals[0], prevTotals[0]);
     const users = metric(totals[1], prevTotals[1]);
@@ -186,14 +189,16 @@ export function matchGoalName(rawName: string): "phone_click" | "booking_submit"
   return null;
 }
 
-async function getGoalIds(signal?: AbortSignal): Promise<{ phoneClickId: number | null; bookingSubmitId: number | null }> {
+async function getGoalIds(signal?: AbortSignal): Promise<{ phoneClickId: number | null; bookingSubmitId: number | null; error?: string }> {
   const cfg = getConfig();
   if (!cfg) return { phoneClickId: null, bookingSubmitId: null };
 
   const cacheKey = "metrika:goalIds";
   return memo(cacheKey, 300_000, async () => {
     const res = await fetchMetrika<MetrikaGoalsResponse>("management/v1/counter/" + cfg.counterId + "/goals", {}, signal);
-    if (!res.data?.goals) return { phoneClickId: null, bookingSubmitId: null };
+    if (res.error || !res.data?.goals) {
+      return { phoneClickId: null, bookingSubmitId: null, error: res.error || "Metrika API returned empty goals response" };
+    }
 
     let phoneClickId: number | null = null;
     let bookingSubmitId: number | null = null;
@@ -211,12 +216,15 @@ async function getGoalIds(signal?: AbortSignal): Promise<{ phoneClickId: number 
 export async function getGoalConversions(
   period: MarketingPeriod,
   signal?: AbortSignal
-): Promise<{ phoneClicks: MetricValue; formSubmits: MetricValue }> {
+): Promise<{ phoneClicks: MetricValue; formSubmits: MetricValue; sourceState?: SourceState }> {
   const pi = getPeriodInfo(period);
   const cfg = getConfig();
   if (!cfg) return { phoneClicks: emptyMetric(), formSubmits: emptyMetric() };
 
   const goals = await getGoalIds(signal);
+  if (goals.error) {
+    return { phoneClicks: emptyMetric(), formSubmits: emptyMetric(), sourceState: sourceStateFromResult(goals.error) };
+  }
   const goalIds = [goals.phoneClickId, goals.bookingSubmitId].filter(Boolean) as number[];
   if (goalIds.length === 0) return { phoneClicks: emptyMetric(), formSubmits: emptyMetric() };
 
@@ -231,7 +239,12 @@ export async function getGoalConversions(
     }, signal),
   ]);
 
-  const curTotals = curRes?.data?.totals ?? [null, null];
+  const firstError = [curRes, prevRes].find(r => r.error || !r.data);
+  if (firstError) {
+    return { phoneClicks: emptyMetric(), formSubmits: emptyMetric(), sourceState: sourceStateFromResult(firstError.error || "Metrika API returned empty response") };
+  }
+
+  const curTotals = curRes.data?.totals ?? [null, null];
   const prevTotals = prevRes?.data?.totals ?? [null, null];
 
   let phoneClicks: MetricValue;
@@ -311,13 +324,15 @@ function emptyMetrics() {
   };
 }
 
-function normaliseSourceMap(data: any): Record<string, number> {
+function normaliseSourceMap(data: MetrikaDataResponse | null | undefined): Record<string, number> {
   if (!data?.data) return {};
   const map: Record<string, number> = {};
   for (const row of data.data) {
-    const rawName = String(row.dimensions?.[0]?.name ?? "").toLowerCase();
+    const rawId = row.dimensions?.[0]?.id;
+    const rawName = String(row.dimensions?.[0]?.name ?? "");
+    const sourceName = rawId != null ? String(rawId) : rawName;
     const visits = Number(row.metrics?.[0] ?? 0);
-    const { id } = normaliseSource(rawName);
+    const { id } = normaliseSource(sourceName.toLowerCase());
     map[id] = (map[id] || 0) + visits;
   }
   return map;

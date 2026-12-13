@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 export default function FinalCTA() {
   return (
     <section className="bg-sage py-20">
@@ -8,12 +10,12 @@ export default function FinalCTA() {
         <p className="text-ink/65 mb-10 leading-relaxed text-lg">
           Если вы хотите разобрать симптомы, результаты МРТ или получить второе мнение — запишитесь на онлайн-консультацию.
         </p>
-        <a 
+        <Link
           href="/#booking" 
           className="inline-block bg-pine px-10 py-4 text-base font-semibold text-white transition-colors hover:bg-spruce"
         >
           Записаться на консультацию
-        </a>
+        </Link>
       </div>
     </section>
   );

@@ -1,3 +1,4 @@
+import { previewGuard } from '@/lib/preview-guard';
 import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -8,6 +9,8 @@ export async function GET() {
 }
 
 export async function POST() {
+  const guard = previewGuard();
+  if (guard) return guard;
   if (!process.env.TELEGRAM_WEBHOOK_SECRET) {
     return NextResponse.json({ error: "TELEGRAM_WEBHOOK_SECRET not configured" }, { status: 503 });
   }

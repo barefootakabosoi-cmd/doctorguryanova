@@ -1,3 +1,4 @@
+import { previewGuard } from '@/lib/preview-guard';
 import { NextRequest, NextResponse } from 'next/server';
 import { chatCompletion } from '@/lib/gigachat';
 import { parseBody, aiGenerateSchema } from "@/lib/validation";
@@ -38,6 +39,8 @@ const SYSTEM_PROMPTS: Record<string, string> = {
 };
 
 export async function POST(req: NextRequest) {
+  const guard = previewGuard();
+  if (guard) return guard;
   try {
     const parsed = await parseBody(req, aiGenerateSchema);
     if (!parsed.ok) return parsed.response;

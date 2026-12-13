@@ -22,6 +22,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST() {
+  const guard = previewGuard();
+  if (guard) return guard;
   clearSeoCache();
   return NextResponse.json({ ok: true, message: "SEO cache cleared" });
 }

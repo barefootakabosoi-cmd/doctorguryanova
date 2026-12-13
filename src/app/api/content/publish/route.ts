@@ -1,3 +1,4 @@
+import { previewGuard } from '@/lib/preview-guard';
 import { NextRequest, NextResponse } from "next/server";
 import { Redis } from "@upstash/redis";
 import { parseBody } from "@/lib/validation";
@@ -18,6 +19,8 @@ const redis = new Redis({
 });
 
 export async function POST(req: NextRequest) {
+  const guard = previewGuard();
+  if (guard) return guard;
   try {
     const parsedBody = await parseBody(req, publishBodySchema);
     if (!parsedBody.ok) return parsedBody.response;

@@ -189,3 +189,52 @@ describe("getConversionsData with mocked Redis", () => {
     expect(bookingSource?.status).toBe("not-configured");
   });
 });
+
+describe("getConversionsData — Metrika source error propagation", () => {
+  let redisMock: { scan: any; mget: any };
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    process.env.KV_REST_API_URL = "https://test.upstash.io";
+    process.env.KV_REST_API_TOKEN = "test-token";
+    process.env.YANDEX_METRIKA_TOKEN = "test-metrika";
+    process.env.YANDEX_METRIKA_COUNTER_ID = "12345";
+    redisMock = { scan: vi.fn(), mget: vi.fn() };
+    const { clearConversionsCache } = await import("../src/lib/marketing/conversions");
+    clearConversionsCache();
+  });
+
+  afterEach(async () => {
+    delete process.env.KV_REST_API_URL;
+    delete process.env.KV_REST_API_TOKEN;
+    delete process.env.YANDEX_METRIKA_TOKEN;
+    delete process.env.YANDEX_METRIKA_COUNTER_ID;
+    const { clearConversionsCache } = await import("../src/lib/marketing/conversions");
+    clearConversionsCache();
+  });
+
+  it("includes metrika source error when getGoalConversions returns sourceState error", async () => {
+    redisMock.scan.mockResolvedValue(["0", []]);
+    redisMock.mget.mockResolvedValue([]);
+
+    const { getGoalConversions } = await import("../src/lib/marketing/metrika");
+    vi.mocked(getGoalConversions).mockResolvedValue({
+      phoneClicks: { current: null, previous: null, changePct: null },
+      formSubmits: { current: null, previous: null, changePct: null },
+      sourceState: {
+        id: "metrika",
+        label: "Яндекс.Метрика",
+        status: "error",
+        message: "metrika-api 500: internal error",
+      },
+    });
+
+    const { getConversionsData } = await import("../src/lib/marketing/conversions");
+    const result = await getConversionsData("30d");
+
+    const metrikaSource = result.sources.find((s) => s.id === "metrika");
+    expect(metrikaSource).toBeDefined();
+    expect(metrikaSource!.status).toBe("error");
+    expect(metrikaSource!.message).toContain("500");
+  });
+});

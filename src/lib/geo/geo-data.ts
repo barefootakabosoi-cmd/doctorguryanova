@@ -47,13 +47,51 @@ function containsPii(text: string): boolean {
   return EMAIL_RE.test(text) || PHONE_RE.test(text);
 }
 
+const USERINFO_RE = /^https?:\/\/[^@\/\s]+@/;
+
+const SECRET_QUERY_PARAMS = [
+  "token", "api_key", "apikey", "api-key", "secret", "password", "passwd",
+  "access_token", "access-token", "refresh_token", "refresh-token",
+  "auth", "signature", "code", "state", "key",
+];
+
+function isPiiSafeUrl(url: string): boolean {
+  if (USERINFO_RE.test(url)) return false;
+  if (containsPii(url)) return false;
+  try {
+    const parsed = new URL(url);
+    for (const [key] of parsed.searchParams) {
+      if (SECRET_QUERY_PARAMS.includes(key.toLowerCase())) return false;
+    }
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+export function safeParseRedisJson<T>(value: unknown): T | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "object") return value as T;
+  if (typeof value === "string") {
+    try {
+      return JSON.parse(value) as T;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // Валидация
 // ---------------------------------------------------------------------------
 const httpsUrl = z
   .string()
   .regex(/^https:\/\//, "Only HTTPS URLs allowed")
-  .max(2048);
+  .max(2048)
+  .refine((v) => isPiiSafeUrl(v), {
+    message: "Source URL must not contain credentials, email addresses, or phone numbers",
+  });
 
 const piiCheckedString = (fieldName: string, maxLen: number) =>
   z
@@ -150,16 +188,9 @@ async function recalcSummary(redis: Redis): Promise<GeoSummary> {
   }
 
   const checkKeys = index.map(redisCheckKey);
-  const raw = await redis.mget<string[]>(...checkKeys);
+  const raw = await redis.mget<unknown[]>(...checkKeys);
   const checks: GeoCheck[] = raw
-    .filter((r): r is string => r !== null && r !== undefined)
-    .map((r) => {
-      try {
-        return JSON.parse(r) as GeoCheck;
-      } catch {
-        return null;
-      }
-    })
+    .map((r) => safeParseRedisJson<GeoCheck>(r))
     .filter((c): c is GeoCheck => c !== null);
 
   const uniqueQueries = new Set(checks.map((c) => c.query));
@@ -274,23 +305,16 @@ export async function readGeoData(): Promise<GeoData> {
       redis.smembers(redisChecksIndexKey()),
     ]);
 
-    summary = summaryRaw
-      ? JSON.parse(summaryRaw)
-      : { checks: 0, queries: 0, siteMentionRate: null, siteLinkRate: null, sourcePages: 0, lastCheckedAt: null };
+    const parsedSummary = safeParseRedisJson<GeoSummary>(summaryRaw);
+    summary = parsedSummary ??
+      { checks: 0, queries: 0, siteMentionRate: null, siteLinkRate: null, sourcePages: 0, lastCheckedAt: null };
 
     // SMEMBERS is unordered — load all up to GEO_MAX_CHECKS, sort by checkedAt, return last 50
     const allIds = index.slice(0, GEO_MAX_CHECKS);
     const checkKeys = allIds.map(redisCheckKey);
-    const rawChecks = checkKeys.length > 0 ? await redis.mget<string[]>(...checkKeys) : [];
+    const rawChecks = checkKeys.length > 0 ? await redis.mget<unknown[]>(...checkKeys) : [];
     const allChecks: GeoCheck[] = rawChecks
-      .filter((r): r is string => r !== null && r !== undefined)
-      .map((r) => {
-        try {
-          return JSON.parse(r) as GeoCheck;
-        } catch {
-          return null;
-        }
-      })
+      .map((r) => safeParseRedisJson<GeoCheck>(r))
       .filter((c): c is GeoCheck => c !== null)
       .sort((a, b) => b.checkedAt.localeCompare(a.checkedAt));
     checks = allChecks.slice(0, 50);
@@ -353,17 +377,13 @@ export async function saveGeoCheck(input: GeoCheckInput): Promise<{ check: GeoCh
   const index = await redis.smembers(redisChecksIndexKey());
   if (index.length > GEO_MAX_CHECKS) {
     const checkKeys = index.map(redisCheckKey);
-    const raw = await redis.mget<string[]>(...checkKeys);
+    const raw = await redis.mget<unknown[]>(...checkKeys);
     const withDates: Array<{ id: string; checkedAt: string }> = [];
     for (let i = 0; i < index.length; i++) {
       const r = raw[i];
       if (r) {
-        try {
-          const parsed = JSON.parse(r) as GeoCheck;
-          withDates.push({ id: index[i], checkedAt: parsed.checkedAt });
-        } catch {
-          withDates.push({ id: index[i], checkedAt: '' });
-        }
+        const parsed = safeParseRedisJson<GeoCheck>(r);
+        withDates.push({ id: index[i], checkedAt: parsed?.checkedAt ?? "" });
       }
     }
     withDates.sort((a, b) => a.checkedAt.localeCompare(b.checkedAt));

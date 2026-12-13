@@ -57,12 +57,12 @@ export default function Navbar() {
             </svg>
           </button>
 
-          <a
+          <Link
             href="/#booking"
             className="whitespace-nowrap bg-pine px-3 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-spruce sm:px-5"
           >
             Записаться
-          </a>
+          </Link>
         </div>
       </nav>
 

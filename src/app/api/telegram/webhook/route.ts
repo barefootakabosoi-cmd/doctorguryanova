@@ -12,6 +12,7 @@ import {
 } from "@/lib/content-publishing";
 import { verifyWebhookSecret, isCallbackActionAllowed } from "@/lib/telegram-security";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { previewGuard } from "@/lib/preview-guard";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -116,6 +117,8 @@ async function handlePatientMessage(chatId: number, text: string) {
 }
 
 export async function POST(req: NextRequest) {
+  const guard = previewGuard();
+  if (guard) return guard;
   try {
     if (!process.env.TELEGRAM_WEBHOOK_SECRET) {
       return NextResponse.json({ error: "Webhook secret not configured" }, { status: 503 });
@@ -168,11 +171,8 @@ export async function POST(req: NextRequest) {
 
     const [action, rawDraftId] = data.split("|");
 
-    if ((action === "publish" || action === "reject" || action === "kwgen") && rawDraftId) {
-      if (!isCallbackActionAllowed(fromId, chatId)) {
-        await answerCallbackQuery(callbackId, "Действие запрещено");
-        return NextResponse.json({ ok: true });
-      }
+    if (!isCallbackActionAllowed(fromId, chatId)) {
+      return NextResponse.json({ ok: true });
     }
 
     if (action === "publish" && rawDraftId) {
@@ -294,7 +294,7 @@ export async function POST(req: NextRequest) {
         await answerCallbackQuery(callbackId, "Ошибка генерации, попробуй ещё раз");
       }
     } else {
-      await answerCallbackQuery(callbackId, "Неизвестное действие");
+      return NextResponse.json({ ok: true });
     }
 
     return NextResponse.json({ ok: true });

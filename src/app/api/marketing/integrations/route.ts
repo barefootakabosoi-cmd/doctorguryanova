@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
+import { previewGuard } from "@/lib/preview-guard";
 import { getIntegrationsData } from "@/lib/marketing/integrations";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  const guard = previewGuard();
+  if (guard) return guard;
   try {
     const data = await getIntegrationsData();
     return NextResponse.json(data);

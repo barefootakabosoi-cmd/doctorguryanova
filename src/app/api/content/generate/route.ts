@@ -1,3 +1,4 @@
+import { previewGuard } from '@/lib/preview-guard';
 import { NextRequest, NextResponse } from "next/server";
 import { Redis } from "@upstash/redis";
 import { generateArticle, generateArticleByKeyword } from "@/lib/content-pipeline";
@@ -15,6 +16,8 @@ const redis = new Redis({
 });
 
 export async function POST(req: NextRequest) {
+  const guard = previewGuard();
+  if (guard) return guard;
   try {
     const parsed = await parseBody(req, contentGenerateSchema);
     if (!parsed.ok) return parsed.response;

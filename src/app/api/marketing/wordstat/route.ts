@@ -1,3 +1,4 @@
+import { previewGuard } from '@/lib/preview-guard';
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { Redis } from "@upstash/redis";
@@ -17,6 +18,8 @@ const inputSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
+  const guard = previewGuard();
+  if (guard) return guard;
   const token = process.env.YANDEX_DIRECT_TOKEN;
   if (!token) {
     return NextResponse.json({ error: "Yandex Direct token not configured" }, { status: 503 });

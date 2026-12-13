@@ -1,3 +1,4 @@
+import { previewGuard } from '@/lib/preview-guard';
 import { NextRequest } from "next/server"
 import { sendTelegramMessage, sendEmail } from "@/lib/notify"
 import { getService } from "@/lib/services"
@@ -16,6 +17,8 @@ const redis = new Redis({
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
+  const guard = previewGuard();
+  if (guard) return guard;
   try {
     checkTestMode();
 

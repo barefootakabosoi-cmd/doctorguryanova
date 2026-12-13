@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 
 export default function EditDraftPage() {
@@ -155,7 +156,7 @@ export default function EditDraftPage() {
           <button onClick={handlePublish} disabled={publishing} className="bg-emerald-600 text-cream px-6 py-2 rounded font-medium hover:bg-emerald-700 disabled:opacity-50">
             {publishing ? "Публикация..." : "Опубликовать"}
           </button>
-          <a href="/admin/content" className="px-6 py-2 text-charcoal/60 hover:text-charcoal">← Назад</a>
+          <Link href="/admin/content" className="px-6 py-2 text-charcoal/60 hover:text-charcoal">← Назад</Link>
         </div>
       </div>
     </main>

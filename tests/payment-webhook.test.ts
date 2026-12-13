@@ -135,6 +135,31 @@ describe("payment webhook route", () => {
       const res = await post(yooEvent());
       expect(res.status).toBe(200);
     });
+
+    it("returns 503 before side effects when test mode is enabled in production", async () => {
+      process.env.VERCEL_ENV = "production";
+      process.env.TEST_MODE = "true";
+
+      const res = await post(yooEvent());
+
+      expect(res.status).toBe(503);
+      expect(mockRedis.get).not.toHaveBeenCalled();
+      expect(mockRedis.set).not.toHaveBeenCalled();
+      expect(mockTelegram).not.toHaveBeenCalled();
+      expect(mockEmail).not.toHaveBeenCalled();
+    });
+
+    it("returns 503 before side effects in preview", async () => {
+      process.env.VERCEL_ENV = "preview";
+
+      const res = await post(yooEvent());
+
+      expect(res.status).toBe(503);
+      expect(mockRedis.get).not.toHaveBeenCalled();
+      expect(mockRedis.set).not.toHaveBeenCalled();
+      expect(mockTelegram).not.toHaveBeenCalled();
+      expect(mockEmail).not.toHaveBeenCalled();
+    });
   });
 
   describe("event filtering", () => {
@@ -196,7 +221,9 @@ describe("payment webhook route", () => {
       const state1 = JSON.parse(mockRedisStore["paid:NM-test-booking"] as string);
       expect(state1.status).toBe("partial");
       expect(state1.telegram).toBe(false);
-      expect(mockEmail).not.toHaveBeenCalled();
+      expect(state1.emailPatient).toBe(true);
+      expect(state1.emailDoctor).toBe(true);
+      expect(mockEmail).toHaveBeenCalledTimes(2);
 
       mockTelegram.mockResolvedValueOnce(true);
       const res2 = await post(yooEvent({ id: "pi_456" }));
@@ -275,11 +302,12 @@ describe("payment webhook route", () => {
       expect(res.headers.get("Retry-After")).toBe("30");
     });
 
-    it("Telegram not configured returns 503", async () => {
+    it("Telegram not configured skips Telegram but still delivers emails", async () => {
       delete process.env.TELEGRAM_BOT_TOKEN;
       const res = await post(yooEvent());
-      expect(res.status).toBe(503);
+      expect(res.status).toBe(200);
       expect(mockTelegram).not.toHaveBeenCalled();
+      expect(mockEmail).toHaveBeenCalledTimes(2);
     });
   });
 });

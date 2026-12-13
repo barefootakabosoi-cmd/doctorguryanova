@@ -1,4 +1,5 @@
 "use client"
+import Link from "next/link";
 
 import { useSearchParams } from "next/navigation"
 import { Suspense, useState, useEffect, useCallback } from "react"
@@ -117,9 +118,9 @@ function SuccessContent() {
           </div>
         )}
 
-        <a href="/" className="inline-block bg-slate-900 text-white px-7 py-3 rounded-xl text-sm font-semibold hover:bg-slate-800 transition-all">
+        <Link href="/" className="inline-block bg-slate-900 text-white px-7 py-3 rounded-xl text-sm font-semibold hover:bg-slate-800 transition-all">
           Вернуться на сайт
-        </a>
+        </Link>
       </div>
     </main>
   )

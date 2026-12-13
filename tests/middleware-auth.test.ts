@@ -19,7 +19,12 @@ vi.mock("next/server", () => {
   return { NextResponse: NextResponseMock };
 });
 
+vi.mock("../src/lib/preview-guard", () => ({
+  isPreviewDeployment: vi.fn(),
+}));
+
 import { middleware } from "../src/middleware";
+import { isPreviewDeployment } from "../src/lib/preview-guard";
 
 const SAME_ORIGIN = "https://doctorguryanova.ru";
 const CROSS_ORIGIN = "https://evil.example";
@@ -203,5 +208,88 @@ describe("middleware CSRF protection", () => {
       method: "POST",
       origin: SAME_ORIGIN,
     }))).toBe("next");
+  });
+});
+
+describe("middleware preview guard", () => {
+  const originalEnv = process.env;
+
+  beforeEach(() => {
+    process.env = { ...originalEnv };
+    process.env.ADMIN_USER = "admin";
+    process.env.ADMIN_PASS = "pass";
+    process.env.ADMIN_API_SECRET = "api-secret";
+    process.env.CRON_SECRET = "cron-secret";
+    vi.mocked(isPreviewDeployment).mockReturnValue(true);
+  });
+
+  afterEach(() => {
+    vi.mocked(isPreviewDeployment).mockReturnValue(false);
+    process.env = originalEnv;
+  });
+
+  it("blocks POST to API route in preview", () => {
+    const res = middleware(makeReq("/api/booking", undefined, { method: "POST" }));
+    expect(res.status).toBe(503);
+  });
+
+  it("blocks PUT to API route in preview", () => {
+    const res = middleware(makeReq("/api/content/draft", basic, { method: "PUT", origin: SAME_ORIGIN }));
+    expect(res.status).toBe(503);
+  });
+
+  it("blocks PATCH to API route in preview", () => {
+    const res = middleware(makeReq("/api/content/publish", basic, { method: "PATCH", origin: SAME_ORIGIN }));
+    expect(res.status).toBe(503);
+  });
+
+  it("blocks DELETE to API route in preview", () => {
+    const res = middleware(makeReq("/api/content/cleanup", bearer, { method: "DELETE" }));
+    expect(res.status).toBe(503);
+  });
+
+  it("blocks POST to admin in preview", () => {
+    const res = middleware(makeReq("/admin", basic, { method: "POST", origin: SAME_ORIGIN }));
+    expect(res.status).toBe(503);
+  });
+
+  it("blocks PUT to admin in preview", () => {
+    const res = middleware(makeReq("/admin", basic, { method: "PUT", origin: SAME_ORIGIN }));
+    expect(res.status).toBe(503);
+  });
+
+  it("allows GET to API route in preview", () => {
+    const res = middleware(makeReq("/api/booking"));
+    expect(res).toBe("next");
+  });
+
+  it("allows GET to admin in preview", () => {
+    const res = middleware(makeReq("/admin", basic));
+    expect(res).toBe("next");
+  });
+
+  it("blocks GET to /api/cron/* in preview regardless of method", () => {
+    const res = middleware(makeReq("/api/cron/generate", "Bearer cron-secret"));
+    expect(res.status).toBe(503);
+  });
+
+  it("blocks GET to /api/telegram/setup in preview regardless of method", () => {
+    const res = middleware(makeReq("/api/telegram/setup", basic));
+    expect(res.status).toBe(503);
+  });
+
+  it("blocks GET to /api/telegram/setup-channel in preview regardless of method", () => {
+    const res = middleware(makeReq("/api/telegram/setup-channel", bearer));
+    expect(res.status).toBe(503);
+  });
+
+  it("allows GET to read-only API like /api/health in preview", () => {
+    const res = middleware(makeReq("/api/health"));
+    expect(res).toBe("next");
+  });
+
+  it("preserves public path bypass in preview for GET", () => {
+    const res = middleware(makeReq("/api/booking", undefined, { method: "GET" }));
+    expect(res).toBe("next");
   });
 });

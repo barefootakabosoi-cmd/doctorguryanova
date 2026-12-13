@@ -1,9 +1,10 @@
+import { previewGuard } from '@/lib/preview-guard';
 import { NextRequest } from "next/server"
 import { Redis } from "@upstash/redis"
 import { sendTelegramMessage, sendEmail } from "@/lib/notify"
 import { esc } from "@/lib/utils"
 import { getWorkingHoursForDate } from "@/lib/schedule"
-import { parseBody, bookingSchema } from "@/lib/validation";
+import { parseBody, bookingSchema, honeypotReject } from "@/lib/validation";
 import { generateBookingId, createBookingAccess, computeSlotTTL } from "@/lib/booking-security";
 import { checkRateLimit, clientIp, hashIP } from "@/lib/rate-limit";
 
@@ -15,6 +16,8 @@ const redis = new Redis({
 })
 
 export async function POST(request: NextRequest) {
+  const guard = previewGuard();
+  if (guard) return guard;
   try {
     if (!process.env.KV_REST_API_URL) {
       return Response.json({ error: "KV not configured" }, { status: 503 });
@@ -39,6 +42,9 @@ export async function POST(request: NextRequest) {
     const phone = esc(body.phone)
     const email = typeof body.email === "string" ? esc(body.email) : undefined
 
+    const hp = honeypotReject(body);
+    if (hp) return hp;
+
     if (!direction || !date || !time || !name || !phone || !consent) {
       return Response.json({ error: "Заполните обязательные поля и дайте согласие" }, { status: 400 })
     }
@@ -55,9 +61,51 @@ export async function POST(request: NextRequest) {
       return Response.json({ error: "Нельзя записаться на прошедшую дату" }, { status: 400 })
     }
 
+    const now = new Date();
+    if (reqDate.getTime() === today.getTime()) {
+      const [hh, mm] = time.split(":").map(Number);
+      const requestTime = new Date(Date.UTC(y, m - 1, d, hh, mm));
+      if (requestTime <= now) {
+        return Response.json({ error: "Нельзя записаться на прошедшее время" }, { status: 400 })
+      }
+    }
+
     const allowedHours = getWorkingHoursForDate(date);
     if (!allowedHours.includes(time)) {
       return Response.json({ error: "Выбранное время недоступно для записи" }, { status: 400 })
+    }
+
+    const isTestMode = process.env.TEST_MODE === "true";
+
+    if (isTestMode) {
+      const requestId = "RQ-" + generateBookingId().slice(3);
+
+      const tgOk = await sendTelegramMessage(
+        `📝 Новая заявка (не подтверждена)\n\n👤 ${name}\n📞 ${phone}\n📧 ${email || "не указан"}\n📋 ${direction}\n📅 ${date} в ${time}\n🆔 ${requestId}\n📝 ${symptoms || "нет жалоб"}`
+      );
+      const emailOk = await sendEmail({
+        subject: `Заявка: ${name} — ${direction} (не подтверждена)`,
+        html: `
+          <h2>Новая заявка на консультацию (не подтверждена)</h2>
+          <p><b>Пациент:</b> ${name}</p>
+          <p><b>Телефон:</b> ${phone}</p>
+          <p><b>Email:</b> ${email || "не указан"}</p>
+          <p><b>Направление:</b> ${direction}</p>
+          <p><b>Желаемая дата и время:</b> ${date} в ${time}</p>
+          <p><b>Симптомы:</b> ${symptoms || "не указаны"}</p>
+          <p><b>ID заявки:</b> ${requestId}</p>
+          <p><i>Пациент не оплатил — свяжитесь с ним для подтверждения.</i></p>
+        `,
+      });
+
+      if (!tgOk && !emailOk) {
+        return Response.json(
+          { error: "Не удалось доставить уведомление. Попробуйте позже." },
+          { status: 502 }
+        );
+      }
+
+      return Response.json({ requestOnly: true, id: requestId });
     }
 
     const bookingId = generateBookingId()
@@ -82,30 +130,36 @@ export async function POST(request: NextRequest) {
         time,
       }), { ex: 86400 * 90 });
 
-      try {
-        await sendTelegramMessage(
-          `🩺 Новая запись\n\n👤 ${name}\n📞 ${phone}\n📧 ${email || "не указан"}\n📋 ${direction}\n📅 ${date} в ${time}\n🆔 ${bookingId}\n📝 ${symptoms || "нет жалоб"}`
-        )
-      } catch (tgErr) {
-        console.error("Telegram failed (non-fatal):", tgErr)
-      }
+      const tgOk = await sendTelegramMessage(
+        `🩺 Новая запись\n\n👤 ${name}\n📞 ${phone}\n📧 ${email || "не указан"}\n📋 ${direction}\n📅 ${date} в ${time}\n🆔 ${bookingId}\n📝 ${symptoms || "нет жалоб"}`
+      );
+      const emailOk = await sendEmail({
+        subject: `Новая запись: ${name} — ${direction}`,
+        html: `
+          <h2>Новая запись на консультацию</h2>
+          <p><b>Пациент:</b> ${name}</p>
+          <p><b>Телефон:</b> ${phone}</p>
+          <p><b>Email:</b> ${email || "не указан"}</p>
+          <p><b>Направление:</b> ${direction}</p>
+          <p><b>Дата и время:</b> ${date} в ${time}</p>
+          <p><b>Симптомы:</b> ${symptoms || "не указаны"}</p>
+          <p><b>ID брони:</b> ${bookingId}</p>
+        `,
+      });
 
-      try {
-        await sendEmail({
-          subject: `Новая запись: ${name} — ${direction}`,
-          html: `
-            <h2>Новая запись на консультацию</h2>
-            <p><b>Пациент:</b> ${name}</p>
-            <p><b>Телефон:</b> ${phone}</p>
-            <p><b>Email:</b> ${email || "не указан"}</p>
-            <p><b>Направление:</b> ${direction}</p>
-            <p><b>Дата и время:</b> ${date} в ${time}</p>
-            <p><b>Симптомы:</b> ${symptoms || "не указаны"}</p>
-            <p><b>ID брони:</b> ${bookingId}</p>
-          `,
-        })
-      } catch (smtpErr) {
-        console.error("SMTP failed (non-fatal):", smtpErr)
+      if (!tgOk && !emailOk) {
+        try {
+          const owner = await redis.get(slotKey);
+          if (owner === bookingId) await redis.del(slotKey);
+          await redis.del(`token:${bookingId}`);
+          await redis.del(`booking:details:${bookingId}`);
+        } catch (rollbackError) {
+          console.error("Booking rollback failed:", rollbackError);
+        }
+        return Response.json(
+          { error: "Не удалось доставить уведомление. Попробуйте позже." },
+          { status: 502 }
+        );
       }
 
       rollback = false;
@@ -115,6 +169,8 @@ export async function POST(request: NextRequest) {
         try {
           const owner = await redis.get(slotKey);
           if (owner === bookingId) await redis.del(slotKey);
+          await redis.del(`token:${bookingId}`);
+          await redis.del(`booking:details:${bookingId}`);
         } catch (rollbackError) {
           console.error("Booking rollback failed:", rollbackError);
         }

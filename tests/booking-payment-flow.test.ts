@@ -73,6 +73,12 @@ vi.mock("@/lib/validation", () => {
       email: z.string().email().optional().or(z.literal("")),
       accessToken: z.string().min(1),
     }),
+    honeypotReject: (body: { website?: string }) => {
+      if (body.website && body.website.trim().length > 0) {
+        return new Response(JSON.stringify({ error: "bot detected" }), { status: 400 });
+      }
+      return null;
+    },
   };
 });
 
@@ -141,7 +147,7 @@ describe("concurrent booking", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     Object.keys(mockStore).forEach((k) => delete mockStore[k]);
-    process.env.TEST_MODE = "true";
+    process.env.TEST_MODE = "false";
     process.env.KV_REST_API_URL = "https://redis.example.com";
     process.env.TELEGRAM_BOT_TOKEN = "bot";
     process.env.TELEGRAM_CHAT_ID = "chat";
@@ -181,7 +187,7 @@ describe("booking rollback", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     Object.keys(mockStore).forEach((k) => delete mockStore[k]);
-    process.env.TEST_MODE = "true";
+    process.env.TEST_MODE = "false";
     process.env.KV_REST_API_URL = "https://redis.example.com";
     process.env.TELEGRAM_BOT_TOKEN = "bot";
     process.env.TELEGRAM_CHAT_ID = "chat";

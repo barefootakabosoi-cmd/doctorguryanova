@@ -28,10 +28,20 @@ export async function parseBody<T extends z.ZodTypeAny>(
   return { ok: true, data: parsed.data };
 }
 
+export function honeypotReject(body: { website?: string }): Response | null {
+  if (body.website && body.website.trim().length > 0) {
+    return Response.json({ error: "Обнаружен бот" }, { status: 400 });
+  }
+  return null;
+}
+
 const phoneUa = z
   .string()
   .min(10, "Введите телефон")
-  .max(20, "Слишком длинный номер телефона");
+  .max(20, "Слишком длинный номер телефона")
+  .refine((val) => val.replace(/\D/g, "").length >= 10, {
+    message: "В номере телефона должно быть минимум 10 цифр",
+  });
 
 /** POST /api/booking */
 export const bookingSchema = z.object({

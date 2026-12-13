@@ -1,4 +1,5 @@
 import type { GeoPageAudit } from "@/lib/marketing/types";
+import { safeFetch } from "@/lib/marketing/seo";
 
 export interface AuditOptions {
   timeoutMs?: number;
@@ -110,17 +111,10 @@ export async function auditPage(
     return cached.result;
   }
 
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const result = await safeFetch(fullUrl, timeoutMs);
 
-    const response = await fetch(fullUrl, {
-      signal: controller.signal,
-      headers: { "User-Agent": "DoctorGuryanova-GEO-Audit/1.0" },
-    });
-    clearTimeout(timer);
-
-    if (!response.ok) {
+  if (!result.ok) {
+    if (result.status > 0) {
       return cacheAndReturn(fullUrl, cacheTtlMs, {
         url,
         status: "error",
@@ -129,24 +123,9 @@ export async function auditPage(
         hasDates: null,
         hasSources: null,
         hasStructuredData: null,
-        issues: [`HTTP ${response.status} ${response.statusText}`],
+        issues: [`HTTP ${result.status}`],
       });
     }
-
-    const html = await response.text();
-
-    return cacheAndReturn(fullUrl, cacheTtlMs, {
-      url,
-      status: "ok",
-      hasClearAnswer: hasClearAnswer(html),
-      hasAuthor: hasAuthorMeta(html),
-      hasDates: hasDates(html),
-      hasSources: hasScientificSources(html),
-      hasStructuredData: hasJsonLd(html),
-      issues: extractIssues(html),
-    });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Unknown error";
     return cacheAndReturn(fullUrl, cacheTtlMs, {
       url,
       status: "error",
@@ -155,9 +134,22 @@ export async function auditPage(
       hasDates: null,
       hasSources: null,
       hasStructuredData: null,
-      issues: [`Ошибка загрузки: ${message}`],
+      issues: [`Ошибка загрузки: ${result.error ?? "Unknown error"}`],
     });
   }
+
+  const html = result.text;
+
+  return cacheAndReturn(fullUrl, cacheTtlMs, {
+    url,
+    status: "ok",
+    hasClearAnswer: hasClearAnswer(html),
+    hasAuthor: hasAuthorMeta(html),
+    hasDates: hasDates(html),
+    hasSources: hasScientificSources(html),
+    hasStructuredData: hasJsonLd(html),
+    issues: extractIssues(html),
+  });
 }
 
 /** Аудит всех целевых страниц (параллельно) */

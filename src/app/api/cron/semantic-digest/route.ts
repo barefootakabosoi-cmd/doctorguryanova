@@ -1,3 +1,4 @@
+import { previewGuard } from '@/lib/preview-guard';
 import { NextResponse } from "next/server";
 import { Redis } from "@upstash/redis";
 import { fetchSearchQueries } from "@/lib/metrika";
@@ -23,6 +24,8 @@ const redis = new Redis({
  * «Метрика не настроена» (или ничего, если и Telegram не настроен).
  */
 export async function GET() {
+  const guard = previewGuard();
+  if (guard) return guard;
   try {
     const { queries, problem } = await fetchSearchQueries(14, 50);
 

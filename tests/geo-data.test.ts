@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { geoCheckInputSchema, type GeoCheckInput } from "../src/lib/geo/geo-data";
+import { geoCheckInputSchema, safeParseRedisJson, type GeoCheckInput } from "../src/lib/geo/geo-data";
 
 describe("geoCheckInputSchema", () => {
   const validInput: GeoCheckInput = {
@@ -181,5 +181,169 @@ describe("GeoCheckInput type — no PII fields", () => {
     for (const field of piiFields) {
       expect(geoCheckInputSchema.shape).not.toHaveProperty(field);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// safeParseRedisJson
+// ---------------------------------------------------------------------------
+describe("safeParseRedisJson", () => {
+  it("returns null for undefined input", () => {
+    expect(safeParseRedisJson<unknown>(undefined)).toBeNull();
+  });
+
+  it("parses valid JSON string", () => {
+    const result = safeParseRedisJson<{ checks: number }>('{"checks": 5}');
+    expect(result).toEqual({ checks: 5 });
+  });
+
+  it("returns object as-is (pre-parsed by @upstash/redis)", () => {
+    const obj = { checks: 3, queries: 2 };
+    const result = safeParseRedisJson<{ checks: number; queries: number }>(obj);
+    expect(result).toBe(obj);
+  });
+
+  it("returns null for malformed JSON string", () => {
+    const result = safeParseRedisJson<unknown>("{invalid}");
+    expect(result).toBeNull();
+  });
+
+  it("returns null for non-JSON string like number", () => {
+    const result = safeParseRedisJson<unknown>("just a string");
+    expect(result).toBeNull();
+  });
+
+  it("handles array objects pre-parsed", () => {
+    const arr = [{ id: "1" }, { id: "2" }];
+    const result = safeParseRedisJson<Array<{ id: string }>>(arr);
+    expect(result).toBe(arr);
+  });
+
+  it("returns null for number input", () => {
+    const result = safeParseRedisJson<unknown>(42);
+    expect(result).toBeNull();
+  });
+
+  it("returns null for boolean input", () => {
+    const result = safeParseRedisJson<unknown>(true);
+    expect(result).toBeNull();
+  });
+
+  it("returns null for empty string (fails JSON.parse)", () => {
+    const result = safeParseRedisJson<unknown>("");
+    expect(result).toBeNull();
+  });
+
+  it("parses a JSON object from already-deserialized object", () => {
+    const obj = { a: 1, b: "hello" };
+    const result = safeParseRedisJson<Record<string, unknown>>(obj);
+    expect(result).toBe(obj);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// sourceUrls PII/credentials validation
+// ---------------------------------------------------------------------------
+describe("sourceUrls PII and credentials rejection", () => {
+  const baseInput = {
+    provider: "chatgpt" as const,
+    query: "test query",
+    checkedAt: "2026-12-13T10:00:00.000Z",
+    siteMentioned: false,
+    doctorMentioned: false,
+    siteLinked: false,
+    competingSources: [],
+    accuracy: "not-mentioned" as const,
+  };
+
+  it("rejects sourceUrl with userinfo (username:password)", () => {
+    const result = geoCheckInputSchema.safeParse({
+      ...baseInput,
+      sourceUrls: ["https://user:pass@example.com/page"],
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects sourceUrl with userinfo (username only)", () => {
+    const result = geoCheckInputSchema.safeParse({
+      ...baseInput,
+      sourceUrls: ["https://ivan@example.com/page"],
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects sourceUrl with email in query", () => {
+    const result = geoCheckInputSchema.safeParse({
+      ...baseInput,
+      sourceUrls: ["https://example.com/path?email=test@example.com"],
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects sourceUrl with phone number", () => {
+    const result = geoCheckInputSchema.safeParse({
+      ...baseInput,
+      sourceUrls: ["https://example.com/+7-999-123-45-67"],
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects sourceUrl with token query parameter", () => {
+    const result = geoCheckInputSchema.safeParse({
+      ...baseInput,
+      sourceUrls: ["https://example.com/api?token=abc123"],
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects sourceUrl with api_key query parameter", () => {
+    const result = geoCheckInputSchema.safeParse({
+      ...baseInput,
+      sourceUrls: ["https://example.com/data?api_key=sk-xxx"],
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects sourceUrl with secret query parameter", () => {
+    const result = geoCheckInputSchema.safeParse({
+      ...baseInput,
+      sourceUrls: ["https://example.com/data?secret=xxx"],
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects sourceUrl with password query parameter", () => {
+    const result = geoCheckInputSchema.safeParse({
+      ...baseInput,
+      sourceUrls: ["https://example.com/admin?password=123"],
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("accepts clean HTTPS source URL", () => {
+    const result = geoCheckInputSchema.safeParse({
+      ...baseInput,
+      sourceUrls: ["https://example.com/article"],
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("accepts complex but clean URL with path and query", () => {
+    const result = geoCheckInputSchema.safeParse({
+      ...baseInput,
+      sourceUrls: ["https://example.com/route?page=1&sort=desc&q=невролог"],
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("accepts multiple clean URLs", () => {
+    const result = geoCheckInputSchema.safeParse({
+      ...baseInput,
+      sourceUrls: [
+        "https://doctor.ru/nevrolog",
+        "https://clinic.org/reviews",
+      ],
+    });
+    expect(result.success).toBe(true);
   });
 });

@@ -1,3 +1,4 @@
+import { previewGuard } from '@/lib/preview-guard';
 import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
@@ -8,6 +9,8 @@ export async function GET() {
 }
 
 export async function POST() {
+  const guard = previewGuard();
+  if (guard) return guard;
   const botToken = process.env.TELEGRAM_BOT_TOKEN;
   const channelId = process.env.TELEGRAM_CHANNEL_ID;
 
