@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import fs from "fs";
+import path from "path";
 
 import { buildRequestOptions } from "../src/lib/gigachat";
 
@@ -55,6 +57,16 @@ describe("buildRequestOptions", () => {
       "Content-Type": "application/x-www-form-urlencoded",
     });
     expect(opts.ca).toBe("cafile");
+  });
+});
+
+
+describe("TLS source integrity", () => {
+  it("source file contains no disable-TLS patterns", () => {
+    const sourcePath = path.resolve(__dirname, "../src/lib/gigachat.ts");
+    const source = fs.readFileSync(sourcePath, "utf-8");
+    expect(source).not.toContain("rejectUnauthorized");
+    expect(source).not.toContain("NODE_TLS_REJECT_UNAUTHORIZED");
   });
 });
 

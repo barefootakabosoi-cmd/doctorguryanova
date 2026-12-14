@@ -28,7 +28,7 @@
 ```
 
 **Side effects:**
-- Redis: `booking:{date}:{time}` (NX, 409 при занято), `token:{bookingId}` (SHA-256), `booking:details:{bookingId}` (serviceId/date/time)
+- Redis: `booking:{date}:{time}` (NX, 409 при занято), `token:{bookingId}` (SHA-256), `booking:details:{bookingId}`, `request:details:{bookingId}` для административной обработки
 - Telegram + email уведомления
 
 ---
@@ -48,16 +48,6 @@
 }
 ```
 
-**Response 200 (TEST_MODE):**
-```json
-{
-  "paymentUrl": "/payment/success?bookingId=...&accessToken=...",
-  "paymentId": "NM-uuid",
-  "testMode": true,
-  "jitsiLink": "https://meet.jit.si/..."
-}
-```
-
 **Response 200 (ЮKassa):**
 ```json
 {
@@ -70,7 +60,7 @@
 
 ## POST /api/payment/webhook
 
-Webhook от ЮKassa. Idempotent: повтор уведомления не дублирует побочные эффекты.
+Webhook от ЮKassa для `payment.succeeded`, `payment.canceled` и `refund.succeeded`. Idempotent: повтор уведомления не дублирует побочные эффекты и историю операций.
 При сбое Redis/SMTP/Telegram/Jitsi возвращает 503 с Retry-After; 200 только для успешно завершённых или legacy-уже-обработанных.
 
 **Request:**
@@ -145,4 +135,4 @@ Admin-protected. См. `MARKETING_SETUP.md`.
 - OAuth 2.0 Client Credentials (Basic auth с base64-decoded secret)
 
 ---
-*Последнее обновление: 12 декабря 2026*
+*Последнее обновление: 14 декабря 2026*

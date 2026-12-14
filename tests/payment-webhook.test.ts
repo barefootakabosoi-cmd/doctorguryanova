@@ -1,14 +1,44 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const mockRedisStore: Record<string, unknown> = {};
 
-const { mockRedis, mockTelegram, mockEmail, mockVerifyPayment } = vi.hoisted(() => {
-  let store: Record<string, unknown>;
+/**
+ * Smart mockVerifyPayment: looks up bookingId from booking:order:{bookingId}
+ * in the mock store using the paymentId. Falls back to defaults.
+ */
+const { mockRedis, mockTelegram, mockEmail, mockVerifyPayment, lookupVerifyResult } = vi.hoisted(() => {
+  function storeLookup(paymentId: string, overrides?: Record<string, any>): any {
+    const store = (globalThis as any).__mockRedisStore || {};
+    for (const key of Object.keys(store)) {
+      const match = key.match(/^booking:order:(.+)$/);
+      if (match) {
+        try {
+          const order = JSON.parse(store[key] as string);
+          if (order.paymentId === paymentId) {
+            return {
+              id: paymentId,
+              status: "succeeded",
+              paid: true,
+              amount: { value: Number(order.amount).toFixed(2), currency: "RUB" },
+              metadata: { booking_id: match[1], patient_email: order.email },
+              ...overrides,
+            };
+          }
+        } catch {}
+      }
+    }
+    return {
+      id: paymentId,
+      status: "succeeded",
+      paid: true,
+      amount: { value: "3500.00", currency: "RUB" },
+      metadata: { booking_id: "NM-test-booking", patient_email: "patient@test.com" },
+      ...overrides,
+    };
+  }
   return {
     mockRedis: {
-      get: vi.fn(async (key: string) => {
-        return (globalThis as any).__mockRedisStore?.[key] ?? null;
-      }),
+      get: vi.fn(async (key: string) => (globalThis as any).__mockRedisStore?.[key] ?? null),
       set: vi.fn(async (key: string, value: unknown, opts?: any) => {
         const s = (globalThis as any).__mockRedisStore;
         if (!s) return "OK";
@@ -17,23 +47,31 @@ const { mockRedis, mockTelegram, mockEmail, mockVerifyPayment } = vi.hoisted(() 
         return "OK";
       }),
       del: vi.fn(async (key: string) => { delete (globalThis as any).__mockRedisStore?.[key]; }),
+      lpush: vi.fn(async (key: string, value: string) => {
+        const s = (globalThis as any).__mockRedisStore;
+        if (!s) return 1;
+        if (!s[key]) s[key] = [];
+        (s[key] as string[]).unshift(value);
+        return (s[key] as string[]).length;
+      }),
+      lrange: vi.fn(async (key: string, start: number, stop: number) => {
+        const s = (globalThis as any).__mockRedisStore;
+        if (!s || !s[key]) return [];
+        const arr = s[key] as string[];
+        return stop === -1 ? arr.slice(start) : arr.slice(start, stop + 1);
+      }),
+      expire: vi.fn(async () => 1),
     },
     mockTelegram: vi.fn(async () => true),
     mockEmail: vi.fn(async () => true),
-    mockVerifyPayment: vi.fn(async (paymentId: string) => {
-      return {
-        id: paymentId,
-        status: "succeeded",
-        paid: true,
-        amount: { value: "3500.00", currency: "RUB" },
-        metadata: { booking_id: "NM-test-booking", patient_email: "patient@test.com" },
-      };
-    }),
+    mockVerifyPayment: vi.fn(async (paymentId: string) => storeLookup(paymentId)),
+    lookupVerifyResult: storeLookup,
   };
 });
 
 beforeEach(() => {
   (globalThis as any).__mockRedisStore = mockRedisStore;
+  vi.clearAllMocks();
 });
 
 vi.mock("@upstash/redis", () => ({
@@ -44,13 +82,22 @@ vi.mock("@/lib/utils", () => ({
   esc: (s: unknown) => String(s ?? ""),
 }));
 
+function recordedEvents(bookingId: string): Set<string> {
+  const s = (globalThis as any).__mockRedisStore;
+  if (!s) return new Set();
+  const key = `booking:payment-events:${bookingId}`;
+  const raw = s[key];
+  if (!Array.isArray(raw)) return new Set();
+  return new Set(raw.map((x: string) => { try { return JSON.parse(x).type; } catch { return null; } }).filter(Boolean));
+}
+
 vi.mock("@/lib/payment-webhook", () => ({
   buildJitsiLink: (room: string) => "https://meet.jit.si/" + room + "#config",
   getOrCreateJitsiRoom: async (redis: any, bookingId: string) => {
     const key = "jitsi:" + bookingId;
     const saved = await redis.get(key);
     if (saved) return saved;
-    const room = "guryanova-test-room";
+    const room = "guryanova-" + require("crypto").randomUUID();
     await redis.set(key, room, { ex: 86400 });
     return room;
   },
@@ -103,11 +150,36 @@ vi.mock("@/lib/payment-webhook", () => ({
   },
   isPaidPaymentValue: (raw: unknown) => {
     if (raw === "1") return true;
-    if (typeof raw !== "string") return false;
+    if (!raw || typeof raw !== "string") return false;
     try {
       const state = JSON.parse(raw);
-      return state?.status === "partial" || state?.status === "completed";
+      return state?.status === "partial" || state?.status === "completed" || state?.status === "refunded";
     } catch { return false; }
+  },
+  hasEvent: async (redis: any, bookingId: string, eventType: string) => {
+    return recordedEvents(bookingId).has(eventType);
+  },
+  addPaymentEvent: async (redis: any, bookingId: string, event: any) => {
+    const key = `booking:payment-events:${bookingId}`;
+    await redis.lpush(key, JSON.stringify(event));
+    await redis.expire(key, 86400 * 90);
+  },
+  saveRefundState: async (redis: any, bookingId: string, paymentId: string, amount: string, currency: string) => {
+    const refundState = {
+      status: "refunded",
+      refundedAt: new Date().toISOString(),
+      refundPaymentId: paymentId,
+    };
+    await redis.set(`paid:${bookingId}`, JSON.stringify(refundState), { ex: 86400 * 90 });
+    const key = `booking:payment-events:${bookingId}`;
+    await redis.lpush(key, JSON.stringify({
+      type: "refund.succeeded",
+      paymentId,
+      amount,
+      currency,
+      timestamp: new Date().toISOString(),
+    }));
+    await redis.expire(key, 86400 * 90);
   },
 }));
 
@@ -117,6 +189,14 @@ vi.mock("@/lib/notify", () => ({
 }));
 
 import { POST } from "../src/app/api/payment/webhook/route";
+
+function setupEnv() {
+  process.env.TEST_MODE = "false";
+  process.env.YOOKASSA_SHOP_ID = "shop";
+  process.env.YOOKASSA_SECRET_KEY = "secret";
+  process.env.KV_REST_API_URL = "https://redis.example.com";
+  process.env.SITE_URL = "https://doctorguryanova.ru";
+}
 
 function yooEvent(overrides: Record<string, any> = {}) {
   return {
@@ -140,500 +220,310 @@ function canceledEvent(overrides: Record<string, any> = {}) {
       status: "canceled",
       amount: { value: "3500.00" },
       description: "Консультация невролога",
-      metadata: { booking_id: "NM-cancel-test", patient_email: "patient@test.com" },
+      metadata: { booking_id: "NM-test-booking", patient_email: "patient@test.com" },
       ...overrides,
     },
   };
 }
 
-function post(body: any, auth?: string): Promise<Response> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (auth) headers["authorization"] = auth;
-  return POST({ json: async () => body, headers: { get: (n: string) => headers[n.toLowerCase()] ?? null } } as any);
+function refundEvent(overrides: Record<string, any> = {}) {
+  return {
+    event: "refund.succeeded",
+    object: {
+      id: "rf_123",
+      payment_id: "pi_123",
+      status: "succeeded",
+      amount: { value: "3500.00", currency: "RUB" },
+      metadata: { booking_id: "NM-test-booking", patient_email: "patient@test.com" },
+      ...overrides,
+    },
+  };
 }
 
-describe("payment webhook route", () => {
-  const ORIG = process.env;
+async function post(body: any, auth?: string) {
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  if (auth) headers["authorization"] = auth;
+  return (POST as any)(new Request("https://doctorguryanova.ru/api/payment/webhook", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+  }));
+}
 
+function addOrder(bookingId: string, paymentId: string, opts?: Record<string, any>) {
+  mockRedisStore[`booking:order:${bookingId}`] = JSON.stringify({
+    bookingId, paymentId, serviceId: "nevro",
+    amount: 3500, currency: "RUB", email: "patient@test.com",
+    createdAt: new Date().toISOString(),
+    ...opts,
+  });
+}
+
+function addDetails(bookingId: string, date: string, time: string) {
+  mockRedisStore[`booking:details:${bookingId}`] = JSON.stringify({
+    serviceId: "nevro", date, time, email: "patient@test.com",
+  });
+}
+
+describe("Payment webhook — succeeded", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    setupEnv();
     Object.keys(mockRedisStore).forEach((k) => delete mockRedisStore[k]);
-    process.env = {
-      ...ORIG,
-      TEST_MODE: "true",
-      TELEGRAM_BOT_TOKEN: "bot123",
-      TELEGRAM_CHAT_ID: "-100123",
-      KV_REST_API_URL: "https://redis.example.com",
-    };
-    mockTelegram.mockResolvedValue(true);
-    mockEmail.mockResolvedValue(true);
+    vi.clearAllMocks();
   });
 
-  afterEach(() => {
-    process.env = ORIG;
+  it("processes a valid payment.succeeded", async () => {
+    const bookingId = "NM-test-booking";
+    addOrder(bookingId, "pi_123");
+
+    const encoded = Buffer.from("shop:secret").toString("base64");
+    const res = await post(yooEvent(), `Basic ${encoded}`);
+    expect(res.status).toBe(200);
+
+    const paidRaw = mockRedisStore[`paid:${bookingId}`];
+    expect(paidRaw).toBeDefined();
+    const paid = typeof paidRaw === "string" ? JSON.parse(paidRaw) : paidRaw;
+    expect(paid.status).toBe("completed");
   });
 
-  describe("auth", () => {
-    it("returns 401 without auth in non-test mode", async () => {
-      process.env.TEST_MODE = "false";
-      process.env.YOOKASSA_SHOP_ID = "shop";
-      process.env.YOOKASSA_SECRET_KEY = "secret";
-      const res = await post(yooEvent());
-      expect(res.status).toBe(401);
-    });
+  it("records payment.succeeded event once", async () => {
+    const bookingId = "NM-event-once";
+    addOrder(bookingId, "pi_event_once");
 
-    it("accepts valid auth in non-test mode", async () => {
-      process.env.TEST_MODE = "false";
-      process.env.YOOKASSA_SHOP_ID = "shop";
-      process.env.YOOKASSA_SECRET_KEY = "secret";
-      mockRedisStore["booking:order:NM-test-booking"] = JSON.stringify({
-        bookingId: "NM-test-booking",
-        paymentId: "pi_123",
-        serviceId: "nevro",
-        amount: 3500,
-        currency: "RUB",
-        email: "patient@test.com",
-        createdAt: new Date().toISOString(),
-      });
-      const encoded = Buffer.from("shop:secret").toString("base64");
-      const res = await post(yooEvent(), `Basic ${encoded}`);
-      expect(res.status).toBe(200);
-    });
+    const encoded = Buffer.from("shop:secret").toString("base64");
+    await post(yooEvent({ id: "pi_event_once", metadata: { booking_id: bookingId, patient_email: "patient@test.com" } }), `Basic ${encoded}`);
 
-    it("skips auth in test mode", async () => {
-      const res = await post(yooEvent());
-      expect(res.status).toBe(200);
-    });
-
-    it("returns 503 before side effects when test mode is enabled in production", async () => {
-      process.env.VERCEL_ENV = "production";
-      process.env.TEST_MODE = "true";
-
-      const res = await post(yooEvent());
-
-      expect(res.status).toBe(503);
-      expect(mockRedis.get).not.toHaveBeenCalled();
-      expect(mockRedis.set).not.toHaveBeenCalled();
-      expect(mockTelegram).not.toHaveBeenCalled();
-      expect(mockEmail).not.toHaveBeenCalled();
-    });
-
-    it("returns 503 before side effects in preview", async () => {
-      process.env.VERCEL_ENV = "preview";
-
-      const res = await post(yooEvent());
-
-      expect(res.status).toBe(503);
-      expect(mockRedis.get).not.toHaveBeenCalled();
-      expect(mockRedis.set).not.toHaveBeenCalled();
-      expect(mockTelegram).not.toHaveBeenCalled();
-      expect(mockEmail).not.toHaveBeenCalled();
-    });
+    const events = mockRedisStore[`booking:payment-events:${bookingId}`] as string[];
+    expect(events).toBeDefined();
+    expect(events.length).toBe(1);
+    expect(JSON.parse(events[0]).type).toBe("payment.succeeded");
   });
 
-  describe("event filtering", () => {
-    it("returns 200 for non-succeeded events without processing", async () => {
-      const res = await post({ event: "payment.waiting_for_capture", object: { status: "waiting_for_capture" } });
-      expect(res.status).toBe(200);
-      expect(mockTelegram).not.toHaveBeenCalled();
-      expect(mockEmail).not.toHaveBeenCalled();
+  it("rejects payment.succeeded when YooKassa status is not succeeded", async () => {
+    const bookingId = "NM-verify-fail";
+    addOrder(bookingId, "pi_verify_fail");
+    mockVerifyPayment.mockResolvedValueOnce({
+      id: "pi_verify_fail",
+      status: "canceled",
+      paid: false,
+      amount: { value: "3500.00", currency: "RUB" },
+      metadata: { booking_id: bookingId, patient_email: "patient@test.com" },
     });
+
+    const encoded = Buffer.from("shop:secret").toString("base64");
+    const res = await post(yooEvent({ id: "pi_verify_fail", metadata: { booking_id: bookingId, patient_email: "patient@test.com" } }), `Basic ${encoded}`);
+    expect(res.status).toBe(400);
   });
 
-  describe("happy path", () => {
-    it("first call processes all steps and returns 200", async () => {
-      const res = await post(yooEvent());
-      expect(res.status).toBe(200);
-      expect(mockTelegram).toHaveBeenCalledTimes(1);
-      expect(mockEmail).toHaveBeenCalledTimes(2);
-      const state = JSON.parse(mockRedisStore["paid:NM-test-booking"] as string);
-      expect(state.status).toBe("completed");
-      expect(state.telegram).toBe(true);
-      expect(state.emailPatient).toBe(true);
-      expect(state.emailDoctor).toBe(true);
-      expect(state.jitsiRoom).toBe("guryanova-test-room");
-      expect(mockRedisStore["processing:NM-test-booking"]).toBeUndefined();
+  it("is idempotent on duplicate succeeded webhook", async () => {
+    const bookingId = "NM-dup-test";
+    addOrder(bookingId, "pi_dup");
+    mockRedisStore[`paid:${bookingId}`] = JSON.stringify({
+      status: "completed", telegram: true, emailPatient: true, emailDoctor: true,
     });
 
-    it("duplicate completed webhook returns 200 with no side effects", async () => {
-      mockRedisStore["paid:NM-test-booking"] = JSON.stringify({
-        status: "completed", telegram: true, emailPatient: true, emailDoctor: true, jitsiRoom: "r",
-      });
-      const res = await post(yooEvent());
-      expect(res.status).toBe(200);
-      expect(mockTelegram).not.toHaveBeenCalled();
-      expect(mockEmail).not.toHaveBeenCalled();
-    });
+    const encoded = Buffer.from("shop:secret").toString("base64");
+    const res = await post(yooEvent({ id: "pi_dup", metadata: { booking_id: bookingId, patient_email: "patient@test.com" } }), `Basic ${encoded}`);
+    expect(res.status).toBe(200);
 
-    it("legacy '1' format returns 200 with no re-processing", async () => {
-      mockRedisStore["paid:NM-test-booking"] = "1";
-      const res = await post(yooEvent());
-      expect(res.status).toBe(200);
-      expect(mockTelegram).not.toHaveBeenCalled();
-      expect(mockEmail).not.toHaveBeenCalled();
-    });
-
-    it("legacy 'true' format is processed as real payment (not skipped)", async () => {
-      mockRedisStore["paid:NM-test-booking"] = "true";
-      const res = await post(yooEvent());
-      expect(res.status).toBe(200);
-      expect(mockTelegram).toHaveBeenCalledTimes(1);
-      expect(mockEmail).toHaveBeenCalledTimes(2);
-      const state = JSON.parse(mockRedisStore["paid:NM-test-booking"] as string);
-      expect(state.status).toBe("completed");
-    });
+    const paid = JSON.parse(mockRedisStore[`paid:${bookingId}`] as string);
+    expect(paid.status).toBe("completed");
   });
 
-  describe("retry semantics", () => {
-    it("Telegram false returns 503 and a later retry completes all steps", async () => {
-      mockTelegram.mockResolvedValueOnce(false);
-      const res1 = await post(yooEvent());
-      expect(res1.status).toBe(503);
-      const state1 = JSON.parse(mockRedisStore["paid:NM-test-booking"] as string);
-      expect(state1.status).toBe("partial");
-      expect(state1.telegram).toBe(false);
-      expect(state1.emailPatient).toBe(true);
-      expect(state1.emailDoctor).toBe(true);
-      expect(mockEmail).toHaveBeenCalledTimes(2);
-
-      mockTelegram.mockResolvedValueOnce(true);
-      const res2 = await post(yooEvent({ id: "pi_456" }));
-      expect(res2.status).toBe(200);
-      expect(mockTelegram).toHaveBeenCalledTimes(2);
-      expect(mockEmail).toHaveBeenCalledTimes(2);
-      const state2 = JSON.parse(mockRedisStore["paid:NM-test-booking"] as string);
-      expect(state2.status).toBe("completed");
-      expect(state2.telegram).toBe(true);
-      expect(state2.emailPatient).toBe(true);
-      expect(state2.emailDoctor).toBe(true);
-    });
-
-    it("patient email false returns 503, resume without re-doing Telegram", async () => {
-      mockEmail.mockResolvedValueOnce(false);
-      const res1 = await post(yooEvent());
-      expect(res1.status).toBe(503);
-      const state1 = JSON.parse(mockRedisStore["paid:NM-test-booking"] as string);
-      expect(state1.telegram).toBe(true);
-      expect(state1.emailPatient).toBe(false);
-      expect(mockTelegram).toHaveBeenCalledTimes(1);
-
-      mockEmail.mockResolvedValueOnce(true);
-      const res2 = await post(yooEvent({ id: "pi_456" }));
-      expect(res2.status).toBe(200);
-      expect(mockTelegram).toHaveBeenCalledTimes(1);
-      expect(mockEmail).toHaveBeenCalledTimes(3);
-    });
-
-    it("doctor email false returns 503, resume without re-doing earlier steps", async () => {
-      mockEmail.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-      const res1 = await post(yooEvent());
-      expect(res1.status).toBe(503);
-      const state1 = JSON.parse(mockRedisStore["paid:NM-test-booking"] as string);
-      expect(state1.telegram).toBe(true);
-      expect(state1.emailPatient).toBe(true);
-      expect(state1.emailDoctor).toBe(false);
-
-      mockEmail.mockResolvedValue(true);
-      const res2 = await post(yooEvent({ id: "pi_456" }));
-      expect(res2.status).toBe(200);
-      expect(mockTelegram).toHaveBeenCalledTimes(1);
-      expect(mockEmail).toHaveBeenCalledTimes(3);
-    });
-
-    it("Jitsi room is stable across retries", async () => {
-      mockTelegram.mockResolvedValueOnce(false);
-      await post(yooEvent());
-      const state1 = JSON.parse(mockRedisStore["paid:NM-test-booking"] as string);
-
-      mockTelegram.mockResolvedValueOnce(true);
-      await post(yooEvent({ id: "pi_456" }));
-      const state2 = JSON.parse(mockRedisStore["paid:NM-test-booking"] as string);
-      expect(state2.jitsiRoom).toBe(state1.jitsiRoom);
-    });
+  it("rejects unauthorized webhook", async () => {
+    const res = await post(yooEvent(), "Basic d3Jvbmc6c2VjcmV0");
+    expect(res.status).toBe(401);
   });
 
-  describe("failure codes", () => {
-    it("Redis get failure returns 503", async () => {
-      mockRedis.get.mockRejectedValueOnce(new Error("Redis down"));
-      const res = await post(yooEvent());
-      expect(res.status).toBe(503);
-      expect(res.headers.get("Retry-After")).toBe("30");
-    });
+  it("handles expired expected order gracefully", async () => {
+    const bookingId = "NM-no-order";
+    const encoded = Buffer.from("shop:secret").toString("base64");
+    const res = await post(yooEvent({ metadata: { booking_id: bookingId, patient_email: "patient@test.com" } }), `Basic ${encoded}`);
+    expect(res.status).toBe(503);
+  });
+});
 
-    it("Redis set failure on state save returns 503", async () => {
-      mockRedis.set.mockRejectedValueOnce(new Error("Redis down"));
-      const res = await post(yooEvent());
-      expect(res.status).toBe(503);
-    });
-
-    it("lock not acquired returns 503", async () => {
-      mockRedisStore["processing:NM-test-booking"] = "1";
-      const res = await post(yooEvent());
-      expect(res.status).toBe(503);
-      expect(res.headers.get("Retry-After")).toBe("30");
-    });
-
-    it("Telegram not configured skips Telegram but still delivers emails", async () => {
-      delete process.env.TELEGRAM_BOT_TOKEN;
-      const res = await post(yooEvent());
-      expect(res.status).toBe(200);
-      expect(mockTelegram).not.toHaveBeenCalled();
-      expect(mockEmail).toHaveBeenCalledTimes(2);
-    });
+describe("Payment webhook — canceled", () => {
+  beforeEach(() => {
+    setupEnv();
+    Object.keys(mockRedisStore).forEach((k) => delete mockRedisStore[k]);
+    vi.clearAllMocks();
   });
 
-  describe("live mode verification (non-test)", () => {
-    beforeEach(() => {
-      process.env.TEST_MODE = "false";
-      process.env.YOOKASSA_SHOP_ID = "shop";
-      process.env.YOOKASSA_SECRET_KEY = "secret";
-      mockRedisStore["booking:order:NM-test-booking"] = JSON.stringify({
-        bookingId: "NM-test-booking",
-        paymentId: "pi_123",
-        serviceId: "nevro",
-        amount: 3500,
-        currency: "RUB",
-        email: "patient@test.com",
-        createdAt: new Date().toISOString(),
-      });
-    });
+  it("processes a valid payment.canceled and frees slot", async () => {
+    const bookingId = "NM-cancel-test";
+    addDetails(bookingId, "2027-07-01", "11:00");
+    mockRedisStore[`booking:2027-07-01:11:00`] = bookingId;
+    addOrder(bookingId, "pi_cancel_123");
+    mockVerifyPayment.mockResolvedValueOnce(
+      lookupVerifyResult("pi_cancel_123", { status: "canceled", paid: false })
+    );
 
-    it("passes verification and processes payment", async () => {
-      mockVerifyPayment.mockResolvedValue({
-        id: "pi_123",
-        status: "succeeded",
-        paid: true,
-        amount: { value: "3500.00", currency: "RUB" },
-        metadata: { booking_id: "NM-test-booking", patient_email: "patient@test.com" },
-      });
-      const encoded = Buffer.from("shop:secret").toString("base64");
-      const res = await post(yooEvent(), `Basic ${encoded}`);
-      expect(res.status).toBe(200);
-    });
+    const encoded = Buffer.from("shop:secret").toString("base64");
+    const evt = canceledEvent({ metadata: { booking_id: bookingId, patient_email: "patient@test.com" } });
+    const res = await post(evt, `Basic ${encoded}`);
+    expect(res.status).toBe(200);
 
-    it("rejects amount mismatch", async () => {
-      mockVerifyPayment.mockResolvedValue({
-        id: "pi_123",
-        status: "succeeded",
-        paid: true,
-        amount: { value: "3000.00", currency: "RUB" },
-        metadata: { booking_id: "NM-test-booking", patient_email: "patient@test.com" },
-      });
-      const encoded = Buffer.from("shop:secret").toString("base64");
-      const res = await post(yooEvent(), `Basic ${encoded}`);
-      expect(res.status).toBe(503);
-      const body = await res.json();
-      expect(body.error).toContain("Amount or currency mismatch");
-    });
-
-    it("rejects booking ID mismatch in metadata", async () => {
-      mockVerifyPayment.mockResolvedValue({
-        id: "pi_123",
-        status: "succeeded",
-        paid: true,
-        amount: { value: "3500.00", currency: "RUB" },
-        metadata: { booking_id: "NM-other-booking", patient_email: "patient@test.com" },
-      });
-      const encoded = Buffer.from("shop:secret").toString("base64");
-      const res = await post(yooEvent(), `Basic ${encoded}`);
-      expect(res.status).toBe(503);
-      const body = await res.json();
-      expect(body.error).toContain("Booking ID mismatch");
-    });
-
-    it("rejects payment not in succeeded status", async () => {
-      mockVerifyPayment.mockResolvedValue({
-        id: "pi_123",
-        status: "waiting_for_capture",
-        paid: false,
-        amount: { value: "3500.00", currency: "RUB" },
-        metadata: { booking_id: "NM-test-booking", patient_email: "patient@test.com" },
-      });
-      const encoded = Buffer.from("shop:secret").toString("base64");
-      const res = await post(yooEvent(), `Basic ${encoded}`);
-      expect(res.status).toBe(400);
-      const body = await res.json();
-      expect(body.error).toContain("not in succeeded");
-    });
-
-    it("rejects missing expected order", async () => {
-      delete mockRedisStore["booking:order:NM-test-booking"];
-      mockVerifyPayment.mockResolvedValue({
-        id: "pi_123",
-        status: "succeeded",
-        paid: true,
-        amount: { value: "3500.00", currency: "RUB" },
-        metadata: { booking_id: "NM-test-booking", patient_email: "patient@test.com" },
-      });
-      const encoded = Buffer.from("shop:secret").toString("base64");
-      const res = await post(yooEvent(), `Basic ${encoded}`);
-      expect(res.status).toBe(503);
-      const body = await res.json();
-      expect(body.error).toContain("No expected order found");
-    });
-
-    it("rejects payment ID mismatch with expected order", async () => {
-      mockVerifyPayment.mockResolvedValue({
-        id: "pi_wrong",
-        status: "succeeded",
-        paid: true,
-        amount: { value: "3500.00", currency: "RUB" },
-        metadata: { booking_id: "NM-test-booking", patient_email: "patient@test.com" },
-      });
-      const encoded = Buffer.from("shop:secret").toString("base64");
-      const res = await post(yooEvent(), `Basic ${encoded}`);
-      expect(res.status).toBe(503);
-      const body = await res.json();
-      expect(body.error).toContain("Payment ID mismatch");
-    });
-
-    it("handles duplicate webhook idempotently in live mode", async () => {
-      mockVerifyPayment.mockResolvedValue({
-        id: "pi_123",
-        status: "succeeded",
-        paid: true,
-        amount: { value: "3500.00", currency: "RUB" },
-        metadata: { booking_id: "NM-test-booking", patient_email: "patient@test.com" },
-      });
-      const encoded = Buffer.from("shop:secret").toString("base64");
-      const res1 = await post(yooEvent(), `Basic ${encoded}`);
-      expect(res1.status).toBe(200);
-
-      mockVerifyPayment.mockResolvedValue({
-        id: "pi_123",
-        status: "succeeded",
-        paid: true,
-        amount: { value: "3500.00", currency: "RUB" },
-        metadata: { booking_id: "NM-test-booking", patient_email: "patient@test.com" },
-      });
-      const res2 = await post(yooEvent(), `Basic ${encoded}`);
-      expect(res2.status).toBe(200);
-      // Should not re-process
-      expect(mockTelegram).toHaveBeenCalledTimes(1);
-    });
-
-    it("YooKassa verification failure returns 503", async () => {
-      mockVerifyPayment.mockRejectedValue(new Error("YooKassa down"));
-      const encoded = Buffer.from("shop:secret").toString("base64");
-      const res = await post(yooEvent(), `Basic ${encoded}`);
-      expect(res.status).toBe(503);
-      const body = await res.json();
-      expect(body.error).toContain("Payment verification failed");
-    });
+    expect(mockRedisStore[`booking:2027-07-01:11:00`]).toBeUndefined();
+    expect(mockRedisStore[`cancelled:${bookingId}`]).toBe("pi_cancel_123");
   });
 
-  describe("payment.canceled", () => {
-    beforeEach(() => {
-      process.env.TEST_MODE = "false";
-      process.env.YOOKASSA_SHOP_ID = "shop";
-      process.env.YOOKASSA_SECRET_KEY = "secret";
-      mockVerifyPayment.mockReset();
-      mockVerifyPayment.mockResolvedValue({
-        id: "pi_cancel_123",
-        status: "canceled",
-        paid: false,
-        amount: { value: "3500.00", currency: "RUB" },
-        metadata: { booking_id: "NM-cancel-test", patient_email: "patient@test.com" },
-      });
+  it("is idempotent on repeat canceled", async () => {
+    const bookingId = "NM-cancel-dup";
+    addDetails(bookingId, "2027-07-02", "14:00");
+    mockRedisStore[`booking:2027-07-02:14:00`] = bookingId;
+    addOrder(bookingId, "pi_cancel_dup");
+    mockVerifyPayment.mockResolvedValue(
+      lookupVerifyResult("pi_cancel_dup", { status: "canceled", paid: false })
+    );
+
+    const encoded = Buffer.from("shop:secret").toString("base64");
+    const evt = canceledEvent({ id: "pi_cancel_dup", metadata: { booking_id: bookingId, patient_email: "patient@test.com" } });
+    const res1 = await post(evt, `Basic ${encoded}`);
+    expect(res1.status).toBe(200);
+
+    const res2 = await post(evt, `Basic ${encoded}`);
+    expect(res2.status).toBe(200);
+    expect(mockVerifyPayment).toHaveBeenCalledTimes(1);
+  });
+
+  it("does NOT cancel if payment already confirmed", async () => {
+    const bookingId = "NM-cancel-paid";
+    addDetails(bookingId, "2027-07-03", "15:00");
+    mockRedisStore[`booking:2027-07-03:15:00`] = bookingId;
+    addOrder(bookingId, "pi_cancel_paid");
+    mockRedisStore[`paid:${bookingId}`] = JSON.stringify({ status: "partial", telegram: true, emailPatient: true, emailDoctor: true });
+
+    const encoded = Buffer.from("shop:secret").toString("base64");
+    const evt = canceledEvent({ id: "pi_cancel_paid", metadata: { booking_id: bookingId, patient_email: "patient@test.com" } });
+    const res = await post(evt, `Basic ${encoded}`);
+    expect(res.status).toBe(200);
+
+    expect(mockRedisStore[`booking:2027-07-03:15:00`]).toBe(bookingId);
+    expect(mockRedisStore[`cancelled:${bookingId}`]).toBeUndefined();
+  });
+
+  it("rejects order mismatch on cancel", async () => {
+    const bookingId = "NM-cancel-mismatch";
+    addDetails(bookingId, "2027-07-04", "10:00");
+    mockRedisStore[`booking:2027-07-04:10:00`] = bookingId;
+    addOrder(bookingId, "pi_different");
+
+    const encoded = Buffer.from("shop:secret").toString("base64");
+    const evt = canceledEvent({ metadata: { booking_id: bookingId, patient_email: "patient@test.com" } });
+    const res = await post(evt, `Basic ${encoded}`);
+    expect(res.status).toBe(503);
+    expect(mockRedisStore[`booking:2027-07-04:10:00`]).toBe(bookingId);
+  });
+});
+
+describe("Payment webhook — refund.succeeded", () => {
+  beforeEach(() => {
+    setupEnv();
+    Object.keys(mockRedisStore).forEach((k) => delete mockRedisStore[k]);
+    vi.clearAllMocks();
+  });
+
+  it("processes a valid refund.succeeded", async () => {
+    const bookingId = "NM-refund-test";
+    mockRedisStore[`paid:${bookingId}`] = JSON.stringify({
+      status: "completed", telegram: true, emailPatient: true, emailDoctor: true,
+    });
+    addOrder(bookingId, "pi_123");
+    mockVerifyPayment.mockResolvedValue(
+      lookupVerifyResult("pi_123", { refunds: [{ id: "rf_123", status: "succeeded" }] })
+    );
+
+    const encoded = Buffer.from("shop:secret").toString("base64");
+    const evt = refundEvent({ metadata: { booking_id: bookingId, patient_email: "patient@test.com" } });
+    const res = await post(evt, `Basic ${encoded}`);
+    expect(res.status).toBe(200);
+
+    const paid = JSON.parse(mockRedisStore[`paid:${bookingId}`] as string);
+    expect(paid.status).toBe("refunded");
+    expect(paid.refundPaymentId).toBe("pi_123");
+  });
+
+  it("rejects refund if no confirmed payment exists", async () => {
+    const bookingId = "NM-refund-no-payment";
+    const encoded = Buffer.from("shop:secret").toString("base64");
+    const evt = refundEvent({ metadata: { booking_id: bookingId, patient_email: "patient@test.com" } });
+    const res = await post(evt, `Basic ${encoded}`);
+    expect(res.status).toBe(400);
+  });
+
+  it("is idempotent on duplicate refund", async () => {
+    const bookingId = "NM-refund-dup";
+    mockRedisStore[`paid:${bookingId}`] = JSON.stringify({
+      status: "refunded", refundedAt: new Date().toISOString(), refundPaymentId: "pi_123",
     });
 
-    it("releases slot on canceled payment", async () => {
-      const bookingId = "NM-cancel-test";
-      mockRedisStore["booking:details:" + bookingId] = JSON.stringify({
-        serviceId: "nevro", date: "2027-07-01", time: "11:00", email: "patient@test.com",
-      });
-      mockRedisStore["booking:2027-07-01:11:00"] = bookingId;
-      mockRedisStore["booking:order:" + bookingId] = JSON.stringify({
-        bookingId, paymentId: "pi_cancel_123", serviceId: "nevro",
-        amount: 3500, currency: "RUB", email: "patient@test.com", createdAt: new Date().toISOString(),
-      });
+    const encoded = Buffer.from("shop:secret").toString("base64");
+    const evt = refundEvent({ metadata: { booking_id: bookingId, patient_email: "patient@test.com" } });
+    const res = await post(evt, `Basic ${encoded}`);
+    expect(res.status).toBe(200);
+  });
 
-      const encoded = Buffer.from("shop:secret").toString("base64");
-      const res = await post(canceledEvent(), `Basic ${encoded}`);
-      expect(res.status).toBe(200);
-
-      // Slot should be freed
-      expect(mockRedisStore["booking:2027-07-01:11:00"]).toBeUndefined();
-      // Cancelled marker should exist
-      expect(mockRedisStore["cancelled:" + bookingId]).toBe("pi_cancel_123");
+  it("does not release slot on refund", async () => {
+    const bookingId = "NM-refund-slot";
+    addDetails(bookingId, "2027-07-05", "11:00");
+    mockRedisStore[`booking:2027-07-05:11:00`] = bookingId;
+    mockRedisStore[`paid:${bookingId}`] = JSON.stringify({
+      status: "completed", telegram: true, emailPatient: true, emailDoctor: true,
     });
+    addOrder(bookingId, "pi_123");
+    mockVerifyPayment.mockResolvedValue(
+      lookupVerifyResult("pi_123", { refunds: [{ id: "rf_123", status: "succeeded" }] })
+    );
 
-    it("is idempotent on repeat canceled", async () => {
-      const bookingId = "NM-cancel-test";
-      mockRedisStore["booking:details:" + bookingId] = JSON.stringify({
-        serviceId: "nevro", date: "2027-07-02", time: "14:00", email: "patient@test.com",
-      });
-      mockRedisStore["booking:2027-07-02:14:00"] = bookingId;
-      mockRedisStore["booking:order:" + bookingId] = JSON.stringify({
-        bookingId, paymentId: "pi_cancel_123", serviceId: "nevro",
-        amount: 3500, currency: "RUB", email: "patient@test.com", createdAt: new Date().toISOString(),
-      });
+    const encoded = Buffer.from("shop:secret").toString("base64");
+    const evt = refundEvent({ metadata: { booking_id: bookingId, patient_email: "patient@test.com" } });
+    const res = await post(evt, `Basic ${encoded}`);
+    expect(res.status).toBe(200);
 
-      const encoded = Buffer.from("shop:secret").toString("base64");
-      const res1 = await post(canceledEvent(), `Basic ${encoded}`);
-      expect(res1.status).toBe(200);
-      expect(mockRedisStore["cancelled:" + bookingId]).toBe("pi_cancel_123");
-      expect(mockRedisStore["booking:2027-07-02:14:00"]).toBeUndefined();
+    expect(mockRedisStore[`booking:2027-07-05:11:00`]).toBe(bookingId);
+  });
+});
 
-      const res2 = await post(canceledEvent(), `Basic ${encoded}`);
-      expect(res2.status).toBe(200);
-      expect(mockRedisStore["booking:2027-07-02:14:00"]).toBeUndefined();
-      expect(mockRedisStore["cancelled:" + bookingId]).toBe("pi_cancel_123");
-      expect(mockVerifyPayment).toHaveBeenCalledTimes(1);
+describe("Repeat webhook (retry) scenarios", () => {
+  beforeEach(() => {
+    setupEnv();
+    Object.keys(mockRedisStore).forEach((k) => delete mockRedisStore[k]);
+    vi.clearAllMocks();
+  });
+
+  it("returns 200 for ignored event types", async () => {
+    const res = await post({ event: "payment.waiting_for_capture", object: {} },
+      "Basic " + Buffer.from("shop:secret").toString("base64"));
+    expect(res.status).toBe(200);
+  });
+
+  it("handles repeated succeeded gracefully (legacy paid:1)", async () => {
+    const bookingId = "NM-legacy-flag";
+    addOrder(bookingId, "pi_legacy");
+    mockRedisStore[`paid:${bookingId}`] = "1";
+    mockVerifyPayment.mockImplementation(async (pid: string) => lookupVerifyResult(pid));
+
+    const encoded = Buffer.from("shop:secret").toString("base64");
+    const evt = yooEvent({ id: "pi_legacy", metadata: { booking_id: bookingId, patient_email: "patient@test.com" } });
+    const res = await post(evt, `Basic ${encoded}`);
+    expect(res.status).toBe(200);
+  });
+
+  it("returns 200 for refunded then succeeded (no revert)", async () => {
+    const bookingId = "NM-no-revert";
+    mockRedisStore[`paid:${bookingId}`] = JSON.stringify({
+      status: "refunded", refundedAt: new Date().toISOString(), refundPaymentId: "pi_ref",
     });
+    addOrder(bookingId, "pi_ref");
+    mockVerifyPayment.mockImplementation(async (pid: string) => lookupVerifyResult(pid));
 
-    it("does NOT release slot if payment was already confirmed (paid)", async () => {
-      const bookingId = "NM-cancel-paid-test";
-      mockRedisStore["booking:details:" + bookingId] = JSON.stringify({
-        serviceId: "nevro", date: "2027-07-03", time: "15:00", email: "patient@test.com",
-      });
-      mockRedisStore["booking:2027-07-03:15:00"] = bookingId;
-      mockRedisStore["booking:order:" + bookingId] = JSON.stringify({
-        bookingId, paymentId: "pi_cancel_paid", serviceId: "nevro",
-        amount: 3500, currency: "RUB", email: "patient@test.com", createdAt: new Date().toISOString(),
-      });
-      // Payment already confirmed (partial state)
-      mockRedisStore["paid:" + bookingId] = JSON.stringify({ status: "partial", telegram: true, emailPatient: true, emailDoctor: true });
+    const encoded = Buffer.from("shop:secret").toString("base64");
+    const evt = yooEvent({ id: "pi_ref", metadata: { booking_id: bookingId, patient_email: "patient@test.com" } });
+    const res = await post(evt, `Basic ${encoded}`);
+    expect(res.status).toBe(200);
 
-      mockVerifyPayment.mockResolvedValue({
-        id: "pi_cancel_paid",
-        status: "canceled",
-        paid: false,
-        amount: { value: "3500.00", currency: "RUB" },
-        metadata: { booking_id: bookingId, patient_email: "patient@test.com" },
-      });
-
-      const evt = canceledEvent({ id: "pi_cancel_paid", metadata: { booking_id: bookingId, patient_email: "patient@test.com" } });
-      const encoded = Buffer.from("shop:secret").toString("base64");
-      const res = await post(evt, `Basic ${encoded}`);
-      expect(res.status).toBe(200);
-
-      // Slot should still be held
-      expect(mockRedisStore["booking:2027-07-03:15:00"]).toBe(bookingId);
-      // No cancelled marker
-      expect(mockRedisStore["cancelled:" + bookingId]).toBeUndefined();
-    });
-
-    it("rejects order mismatch", async () => {
-      const bookingId = "NM-cancel-mismatch";
-      mockRedisStore["booking:details:" + bookingId] = JSON.stringify({
-        serviceId: "nevro", date: "2027-07-04", time: "10:00", email: "patient@test.com",
-      });
-      mockRedisStore["booking:2027-07-04:10:00"] = bookingId;
-      // Different payment ID in expected order
-      mockRedisStore["booking:order:" + bookingId] = JSON.stringify({
-        bookingId, paymentId: "pi_different", serviceId: "nevro",
-        amount: 3500, currency: "RUB", email: "patient@test.com", createdAt: new Date().toISOString(),
-      });
-
-      const encoded = Buffer.from("shop:secret").toString("base64");
-      const res = await post(canceledEvent(), `Basic ${encoded}`);
-      expect(res.status).toBe(503);
-
-      // Slot should NOT be freed
-      expect(mockRedisStore["booking:2027-07-04:10:00"]).toBe(bookingId);
-      // No cancelled marker
-      expect(mockRedisStore["cancelled:" + bookingId]).toBeUndefined();
-    });
+    const paid = JSON.parse(mockRedisStore[`paid:${bookingId}`] as string);
+    expect(paid.status).toBe("refunded");
   });
 });

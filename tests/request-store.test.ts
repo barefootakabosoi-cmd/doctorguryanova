@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createBookingRequest, listBookingRequests, updateBookingRequestStatus } from "../src/lib/request-store";
+import { createBookingRequest, listBookingRequests, resolvePaymentStatus, updateBookingRequestStatus } from "../src/lib/request-store";
 
 function fakeRedis() {
   const store = new Map<string, unknown>();
@@ -12,6 +12,10 @@ function fakeRedis() {
       return ["0", [...store.keys()].filter((key) => key.startsWith("request:details:"))] as [string, string[]];
     },
     mget: async (...keys: string[]) => keys.map((key) => store.get(key) ?? null),
+    lrange: async (key: string) => {
+      const value = store.get(key);
+      return Array.isArray(value) ? value as string[] : [];
+    },
   };
 }
 
@@ -44,5 +48,26 @@ describe("booking request store", () => {
     const redis = fakeRedis();
     redis.store.set("request:details:RQ-bad", "{");
     expect(await listBookingRequests(redis)).toEqual([]);
+  });
+
+  it("shows the actual payment state for an online booking", async () => {
+    const redis = fakeRedis();
+    const bookingId = "NM-123e4567-e89b-42d3-a456-426614174000";
+    await createBookingRequest(redis, { ...input, id: bookingId });
+    expect((await listBookingRequests(redis))[0]).toMatchObject({ kind: "booking", paymentStatus: "pending" });
+
+    redis.store.set(`paid:${bookingId}`, JSON.stringify({ status: "completed", paidAt: "2027-01-01T10:00:00.000Z" }));
+    expect((await listBookingRequests(redis))[0]).toMatchObject({ paymentStatus: "paid", paymentUpdatedAt: "2027-01-01T10:00:00.000Z" });
+
+    redis.store.set(`booking:payment-events:${bookingId}`, [JSON.stringify({ type: "payment.succeeded", paymentId: "payment-1", amount: "3500.00", currency: "RUB", timestamp: "2027-01-01T10:00:00.000Z" })]);
+    expect((await listBookingRequests(redis))[0].paymentEvents).toHaveLength(1);
+
+    redis.store.set(`paid:${bookingId}`, JSON.stringify({ status: "refunded", refundedAt: "2027-01-02T10:00:00.000Z" }));
+    expect((await listBookingRequests(redis))[0]).toMatchObject({ paymentStatus: "refunded" });
+  });
+
+  it("does not report a cancelled payment as paid", () => {
+    expect(resolvePaymentStatus(null, "payment-id").paymentStatus).toBe("cancelled");
+    expect(resolvePaymentStatus(JSON.stringify({ status: "completed" }), "payment-id").paymentStatus).toBe("paid");
   });
 });

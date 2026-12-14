@@ -11,7 +11,7 @@ const redis = new Redis({
 });
 
 const updateSchema = z.object({
-  id: z.string().regex(/^RQ-[a-f0-9-]+$/),
+  id: z.string().regex(/^(?:RQ|NM)-[a-f0-9-]+$/),
   status: z.enum(REQUEST_STATUSES),
 });
 

@@ -162,6 +162,7 @@ describe("Both notifications undelivered", () => {
       time: "10:00",
       name: "Ivan",
       phone: "+79991234567",
+      email: "patient@example.com",
       consent: true,
     });
     expect(res.status).toBe(502);
@@ -205,12 +206,14 @@ describe("LIVE: notification failures", () => {
       time: "10:00",
       name: "Ivan",
       phone: "+79991234567",
+      email: "patient@example.com",
       consent: true,
     });
     expect(res.status).toBe(502);
     const body = await res.json();
     expect(body).not.toHaveProperty("success");
     expect(mockStore["booking:2100-06-15:10:00"]).toBeUndefined();
+    expect(Object.keys(mockStore).some((key) => key.startsWith("request:details:NM-"))).toBe(false);
   });
 
   it("LIVE: at least one delivered -> booking created with slot + token", async () => {
@@ -223,6 +226,7 @@ describe("LIVE: notification failures", () => {
       time: "10:00",
       name: "Ivan",
       phone: "+79991234567",
+      email: "patient@example.com",
       consent: true,
     });
     expect(res.status).toBe(200);
@@ -230,6 +234,20 @@ describe("LIVE: notification failures", () => {
     expect(body.success).toBe(true);
     expect(mockStore["booking:2100-06-15:10:00"]).toBe(body.id);
     expect(mockStore["token:" + body.id]).toBeDefined();
+    expect(mockStore["request:details:" + body.id]).toBeDefined();
+  });
+
+  it("LIVE: requires email before reserving a slot", async () => {
+    const res = await bookingReq({
+      direction: "nevro",
+      date: "2100-06-15",
+      time: "10:00",
+      name: "Ivan",
+      phone: "+79991234567",
+      consent: true,
+    });
+    expect(res.status).toBe(400);
+    expect(mockStore["booking:2100-06-15:10:00"]).toBeUndefined();
   });
 });
 

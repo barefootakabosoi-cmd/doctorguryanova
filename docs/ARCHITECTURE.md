@@ -44,7 +44,7 @@ doctorguryanova/
 │   │   ├── privacy/
 │   │   │   └── page.tsx        # политика 152-ФЗ
 │   │   ├── requisites/
-│   │   │   └── page.tsx        # оферта, ИНН 770943003
+│   │   │   └── page.tsx        # оферта и реквизиты исполнителя
 │   │   ├── payment/
 │   │   │   └── success/
 │   │   │       └── page.tsx    # страница успеха оплаты

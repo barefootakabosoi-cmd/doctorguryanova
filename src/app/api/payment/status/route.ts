@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Redis } from "@upstash/redis";
 import { verifyAccessToken } from "@/lib/booking-security";
-import { buildJitsiLink, isPaidPaymentValue, parseJitsiValue, isPaymentCancelled } from "@/lib/payment-webhook";
+import { buildJitsiLink, isPaidPaymentValue, parseJitsiValue, isPaymentCancelled, parsePaymentState } from "@/lib/payment-webhook";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,8 +12,9 @@ const redis = new Redis({
 });
 
 export async function GET(req: NextRequest) {
-  const bookingId = req.nextUrl.searchParams.get("bookingId");
-  const accessToken = req.nextUrl.searchParams.get("accessToken");
+  const url = new URL(req.url);
+  const bookingId = url.searchParams.get("bookingId");
+  const accessToken = url.searchParams.get("accessToken");
 
   if (!bookingId || !bookingId.startsWith("NM-")) {
     return NextResponse.json({ error: "Invalid bookingId" }, { status: 400 });
@@ -32,17 +33,21 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ status: "pending" });
   }
 
+  if (await isPaymentCancelled(redis, bookingId)) {
+    return NextResponse.json({ status: "cancelled" });
+  }
+
   const paidValue = await redis.get(`paid:${bookingId}`);
   const isPaid = isPaidPaymentValue(paidValue);
   if (isPaid) {
+    const state = parsePaymentState(paidValue);
+    if (state?.status === "refunded") {
+      return NextResponse.json({ status: "refunded" });
+    }
     const raw = await redis.get(`jitsi:${bookingId}`);
     const room = raw ? parseJitsiValue(raw) : "";
     const jitsiLink = room ? buildJitsiLink(room) : null;
     return NextResponse.json({ status: "paid", jitsiLink });
-  }
-
-  if (await isPaymentCancelled(redis, bookingId)) {
-    return NextResponse.json({ status: "cancelled" });
   }
 
   return NextResponse.json({ status: "pending" });

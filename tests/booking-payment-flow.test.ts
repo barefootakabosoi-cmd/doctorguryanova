@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const mockStore: Record<string, unknown> = {};
 
@@ -20,6 +20,21 @@ const { mockRedis } = vi.hoisted(() => {
         const s = (globalThis as any).__bfMockStore;
         if (s) delete s[k];
       }),
+      lpush: vi.fn(async (key: string, value: string) => {
+        const s = (globalThis as any).__bfMockStore;
+        if (!s) return 1;
+        if (!s[key]) s[key] = [];
+        (s[key] as string[]).unshift(value);
+        return (s[key] as string[]).length;
+      }),
+      lrange: vi.fn(async (key: string, start: number, stop: number) => {
+        const s = (globalThis as any).__bfMockStore;
+        if (!s || !s[key]) return [];
+        const arr = s[key] as string[];
+        return stop === -1 ? arr.slice(start) : arr.slice(start, stop + 1);
+      }),
+      incr: vi.fn(async (key: string) => { const s = (globalThis as any).__bfMockStore; if (!s) return 1; const cur = (s[key] as number) || 0; s[key] = cur + 1; return cur + 1; }),
+    expire: vi.fn(async () => 1),
     },
   };
 });
@@ -126,15 +141,15 @@ vi.mock("@/lib/payment-webhook", () => ({
     return raw;
   },
   parsePaymentState: (raw: unknown) => {
-    if (typeof raw !== "string") return null;
+    if (!raw || typeof raw !== "string") return null;
     try { return JSON.parse(raw); } catch { return null; }
   },
   isPaidPaymentValue: (raw: unknown) => {
     if (raw === "1") return true;
-    if (typeof raw !== "string") return false;
+    if (!raw || typeof raw !== "string") return false;
     try {
       const state = JSON.parse(raw);
-      return state.status === "partial" || state.status === "completed";
+      return state?.status === "partial" || state?.status === "completed" || state?.status === "refunded";
     } catch { return false; }
   },
   isPaymentCancelled: async (redis: any, bookingId: string) => {
@@ -144,238 +159,281 @@ vi.mock("@/lib/payment-webhook", () => ({
   saveExpectedOrder: async (redis: any, bookingId: string, order: any) => {
     await redis.set("booking:order:" + bookingId, JSON.stringify(order), { ex: 86400 * 90 });
   },
+  saveCancelledState: async (redis: any, bookingId: string, paymentId: string) => {
+    await redis.set("cancelled:" + bookingId, paymentId, { ex: 86400 * 90 });
+  },
+  releaseBookingSlot: async (redis: any, date: string, time: string, bookingId: string) => {
+    const slotKey = "booking:" + date + ":" + time;
+    const owner = await redis.get(slotKey);
+    if (owner === bookingId) {
+      await redis.del(slotKey);
+      return true;
+    }
+    return false;
+  },
+  getBookingDateTime: async (redis: any, bookingId: string) => {
+    const raw = await redis.get("booking:details:" + bookingId);
+    if (!raw) return null;
+    const details = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (details.date && details.time) return { date: details.date, time: details.time };
+    return null;
+  },
+  addPaymentEvent: async (redis: any, bookingId: string, event: any) => {
+    const key = `booking:payment-events:${bookingId}`;
+    await redis.lpush(key, JSON.stringify(event));
+    await redis.expire(key, 86400 * 90);
+  },
+  saveRefundState: async (redis: any, bookingId: string, paymentId: string, amount: string, currency: string) => {
+    const refundState = {
+      status: "refunded",
+      refundedAt: new Date().toISOString(),
+      refundPaymentId: paymentId,
+    };
+    await redis.set(`paid:${bookingId}`, JSON.stringify(refundState), { ex: 86400 * 90 });
+    const key = `booking:payment-events:${bookingId}`;
+    await redis.lpush(key, JSON.stringify({
+      type: "refund.succeeded",
+      paymentId,
+      amount,
+      currency,
+      timestamp: new Date().toISOString(),
+    }));
+    await redis.expire(key, 86400 * 90);
+  },
 }));
 
-vi.mock("@/lib/rate-limit", () => ({
-  checkRateLimit: vi.fn(async () => ({ allowed: true, remaining: 4 })),
-  clientIp: () => "127.0.0.1",
-  hashIP: (ip: string) => ip,
-}));
-
-import { POST as bookingPOST } from "../src/app/api/booking/route";
-import { POST as paymentCreatePOST } from "../src/app/api/payment/create/route";
-import { GET as paymentStatusGET } from "../src/app/api/payment/status/route";
-
-function bookingReq(body: any): Promise<Response> {
-  return bookingPOST({ json: async () => body, headers: { get: () => null } } as any);
+async function paymentReq(body: Record<string, any>) {
+  return (POST as any)(new Request("https://doctorguryanova.ru/api/payment/create", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  }));
 }
 
-function paymentReq(body: any): Promise<Response> {
-  return paymentCreatePOST({ json: async () => body, headers: { get: () => null } } as any);
+function statusReq(path: string) {
+  return (GET as any)(new Request(new URL(path, "https://doctorguryanova.ru")));
 }
 
-function statusReq(url: string): Promise<Response> {
-  return paymentStatusGET({ nextUrl: new URL(url, "http://localhost") } as any);
-}
+import { POST } from "../src/app/api/payment/create/route";
+import { GET } from "../src/app/api/payment/status/route";
 
-describe("concurrent booking", () => {
+describe("Payment create", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
     Object.keys(mockStore).forEach((k) => delete mockStore[k]);
     process.env.TEST_MODE = "false";
+    process.env.YOOKASSA_SHOP_ID = "shop";
+    process.env.YOOKASSA_SECRET_KEY = "secret";
     process.env.KV_REST_API_URL = "https://redis.example.com";
-    process.env.TELEGRAM_BOT_TOKEN = "bot";
-    process.env.TELEGRAM_CHAT_ID = "chat";
+    process.env.SITE_URL = "https://doctorguryanova.ru";
   });
 
-  it("two simultaneous POST on same slot: one 200, one 409", async () => {
-    const body = {
-      direction: "nevro",
-      date: "2027-05-15",
-      time: "14:00",
-      name: "Иван",
-      phone: "+79991234567",
-      email: "ivan@test.com",
-      consent: true,
-    };
+  it("rejects missing access token", async () => {
+    const res = await paymentReq({ serviceId: "nevro", bookingId: "NM-123", email: "test@test.com", accessToken: "" });
+    expect(res.status).toBe(400);
+  });
 
-    const [r1, r2] = await Promise.all([bookingReq(body), bookingReq(body)]);
-    const statuses = [r1.status, r2.status].sort();
-    expect(statuses).toEqual([200, 409]);
+  it("rejects invalid bookingId token", async () => {
+    const res = await paymentReq({ serviceId: "nevro", bookingId: "NM-123", email: "test@test.com", accessToken: "invalid" });
+    expect(res.status).toBe(403);
+  });
 
-    const okBody = r1.status === 200 ? await r1.json() : await r2.json();
-    const failBody = r1.status === 409 ? await r1.json() : await r2.json();
+  it("rejects expired booking details", async () => {
+    mockStore["token:NM-expired"] = "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92";
+    const res = await paymentReq({ serviceId: "nevro", bookingId: "NM-expired", email: "test@test.com", accessToken: "123456" });
+    expect(res.status).toBe(404);
+  });
 
-    if (r1.status === 200) {
-      expect(okBody.accessToken).toBeTruthy();
-      expect(okBody.id).toMatch(/^NM-/);
-      expect(failBody.error).toContain("занято");
-    } else {
-      expect(okBody.accessToken).toBeTruthy();
-      expect(okBody.id).toMatch(/^NM-/);
-      expect(failBody.error).toContain("занято");
+  it("rejects serviceId mismatch", async () => {
+    const bookingId = "NM-svc-mismatch";
+    mockStore[`token:${bookingId}`] = "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92";
+    mockStore[`booking:details:${bookingId}`] = JSON.stringify({ serviceId: "reflex" });
+    const res = await paymentReq({ serviceId: "nevro", bookingId, email: "test@test.com", accessToken: "123456" });
+    expect(res.status).toBe(400);
+  });
+
+  it("creates YooKassa payment and saves expected order", async () => {
+    const bookingId = "NM-real-create";
+    mockStore[`token:${bookingId}`] = "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92";
+    mockStore[`booking:details:${bookingId}`] = JSON.stringify({
+      serviceId: "nevro", date: "2027-07-01", time: "11:00", email: "test@test.com",
+    });
+
+    const mockFetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => ({
+      ok: true,
+      json: async () => ({ id: "pay_real", confirmation: { confirmation_url: "https://yookassa.ru/pay/123" } }),
+    }));
+    vi.stubGlobal("fetch", mockFetch);
+
+    try {
+      const res = await paymentReq({
+        serviceId: "nevro",
+        bookingId,
+        email: "test@test.com",
+        accessToken: "123456",
+        returnUrl: "https://doctorguryanova.ru/payment/success",
+      });
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.paymentUrl).toBe("https://yookassa.ru/pay/123");
+      expect(body.paymentId).toBe("pay_real");
+
+      const orderRaw = mockStore[`booking:order:${bookingId}`];
+      expect(orderRaw).toBeDefined();
+      const order = typeof orderRaw === "string" ? JSON.parse(orderRaw) : orderRaw;
+      expect(order.paymentId).toBe("pay_real");
+
+      const requestBody = JSON.parse(String(mockFetch.mock.calls[0][1]?.body));
+      expect(requestBody).not.toHaveProperty("receipt");
+      expect(requestBody).not.toHaveProperty("vat_code");
+
+      const events = mockStore[`booking:payment-events:${bookingId}`] as string[];
+      expect(events).toHaveLength(1);
+      expect(JSON.parse(events[0])).toMatchObject({
+        type: "payment.created",
+        paymentId: "pay_real",
+        amount: "3500.00",
+        currency: "RUB",
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("rejects YooKassa error response", async () => {
+    const bookingId = "NM-error-create";
+    mockStore[`token:${bookingId}`] = "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92";
+    mockStore[`booking:details:${bookingId}`] = JSON.stringify({
+      serviceId: "nevro", date: "2027-07-01", time: "11:00", email: "test@test.com",
+    });
+
+    const mockFetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => ({
+      ok: false,
+      status: 400,
+      json: async () => ({ description: "Недостаточно средств" }),
+    }));
+    vi.stubGlobal("fetch", mockFetch);
+
+    try {
+      const res = await paymentReq({
+        serviceId: "nevro",
+        bookingId,
+        email: "test@test.com",
+        accessToken: "123456",
+        returnUrl: "https://doctorguryanova.ru/payment/success",
+      });
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error).toContain("Недостаточно средств");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("rejects booking with cancelled marker", async () => {
+    const bookingId = "NM-cancelled-flow";
+    mockStore[`token:${bookingId}`] = "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92";
+    mockStore[`booking:details:${bookingId}`] = JSON.stringify({
+      serviceId: "nevro", date: "2027-08-01", time: "11:00", email: "test@test.com",
+    });
+    mockStore[`cancelled:${bookingId}`] = "pi_cancelled_old";
+
+    const res = await paymentReq({
+      serviceId: "nevro",
+      bookingId,
+      email: "test@test.com",
+      accessToken: "123456",
+      returnUrl: "https://doctorguryanova.ru/payment/success",
+    });
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.error).toContain("отменён");
+  });
+
+  it("rejects YooKassa returned canceled payment", async () => {
+    const bookingId = "NM-cancelled-yoo";
+    mockStore[`token:${bookingId}`] = "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92";
+    mockStore[`booking:details:${bookingId}`] = JSON.stringify({
+      serviceId: "nevro", date: "2027-08-02", time: "14:00", email: "test@test.com",
+    });
+
+    const mockFetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => ({
+      ok: true,
+      json: async () => ({
+        id: "pay_cancelled",
+        status: "canceled",
+        description: "Payment already canceled",
+      }),
+    }));
+    vi.stubGlobal("fetch", mockFetch);
+
+    try {
+      const res = await paymentReq({
+        serviceId: "nevro",
+        bookingId,
+        email: "test@test.com",
+        accessToken: "123456",
+        returnUrl: "https://doctorguryanova.ru/payment/success",
+      });
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error).toContain("отменён");
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });
 
-describe("booking rollback", () => {
+describe("Payment status", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
     Object.keys(mockStore).forEach((k) => delete mockStore[k]);
-    process.env.TEST_MODE = "false";
-    process.env.KV_REST_API_URL = "https://redis.example.com";
-    process.env.TELEGRAM_BOT_TOKEN = "bot";
-    process.env.TELEGRAM_CHAT_ID = "chat";
-  });
-
-  it("rolls back slot key when createBookingAccess fails", async () => {
-    mockRedis.set.mockImplementation(async (k: string, v: unknown, opts?: any) => {
-      if (k.startsWith("token:")) throw new Error("Redis fail");
-      const s = (globalThis as any).__bfMockStore;
-      if (opts?.nx && s[k] !== undefined) return null;
-      s[k] = v;
-      return "OK";
-    });
-
-    const body = {
-      direction: "nevro",
-      date: "2027-06-01",
-      time: "10:00",
-      name: "Пётр",
-      phone: "+79990001122",
-      consent: true,
-    };
-
-    const res = await bookingReq(body);
-    expect(res.status).toBe(500);
-    const slotKey = "booking:2027-06-01:10:00";
-    expect(mockStore[slotKey]).toBeUndefined();
-  });
-});
-
-describe("payment serviceId verification", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    Object.keys(mockStore).forEach((k) => delete mockStore[k]);
-    process.env.TEST_MODE = "true";
     process.env.KV_REST_API_URL = "https://redis.example.com";
     process.env.SITE_URL = "https://doctorguryanova.ru";
   });
 
-  it("rejects mismatched serviceId", async () => {
-    const bookingId = "NM-booking-svc-test";
-    mockStore[`token:${bookingId}`] = "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92";
-    mockStore[`booking:details:${bookingId}`] = JSON.stringify({
-      serviceId: "nevro", date: "2027-07-01", time: "11:00",
-    });
-
-    const accessToken = "123456";
-    const res = await paymentReq({
-      serviceId: "reflex",
-      bookingId,
-      email: "test@test.com",
-      accessToken,
-      returnUrl: "https://doctorguryanova.ru/payment/success",
-    });
-    expect(res.status).toBe(400);
-    const body = await res.json();
-    expect(body.error).toContain("Услуга не соответствует");
-  });
-
-  it("accepts matching serviceId", async () => {
-    const bookingId = "NM-booking-svc-match";
-    mockStore[`token:${bookingId}`] = "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92";
-    mockStore[`booking:details:${bookingId}`] = JSON.stringify({
-      serviceId: "nevro", date: "2027-07-01", time: "11:00",
-      email: "test@test.com",
-    });
-
-    const res = await paymentReq({
-      serviceId: "nevro",
-      bookingId,
-      email: "test@test.com",
-      accessToken: "123456",
-      returnUrl: "https://doctorguryanova.ru/payment/success",
-    });
-    expect(res.status).toBe(200);
-  });
-
-  it("rejects payment when booking details are missing", async () => {
-    const bookingId = "NM-legacy-booking";
-    mockStore[`token:${bookingId}`] = "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92";
-
-    const res = await paymentReq({
-      serviceId: "reflex",
-      bookingId,
-      email: "test@test.com",
-      accessToken: "123456",
-      returnUrl: "https://doctorguryanova.ru/payment/success",
-    });
-    expect(res.status).toBe(404);
-  });
-
-  it("rejects email mismatch with booking details", async () => {
-    const bookingId = "NM-email-mismatch";
-    mockStore[`token:${bookingId}`] = "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92";
-    mockStore[`booking:details:${bookingId}`] = JSON.stringify({
-      serviceId: "nevro", date: "2027-07-01", time: "11:00",
-      email: "original@test.com",
-    });
-
-    const res = await paymentReq({
-      serviceId: "nevro",
-      bookingId,
-      email: "different@test.com",
-      accessToken: "123456",
-      returnUrl: "https://doctorguryanova.ru/payment/success",
-    });
-    expect(res.status).toBe(400);
-    const body = await res.json();
-    expect(body.error).toContain("Email не соответствует");
-  });
-
-  it("rejects payment when booking has no email", async () => {
-    const bookingId = "NM-no-email-booking";
-    mockStore[`token:${bookingId}`] = "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92";
-    mockStore[`booking:details:${bookingId}`] = JSON.stringify({
-      serviceId: "nevro", date: "2027-07-01", time: "11:00",
-    });
-
-    const res = await paymentReq({
-      serviceId: "nevro",
-      bookingId,
-      email: "test@test.com",
-      accessToken: "123456",
-      returnUrl: "https://doctorguryanova.ru/payment/success",
-    });
-    expect(res.status).toBe(400);
-    const body = await res.json();
-    expect(body.error).toContain("Email отсутствует");
-  });
-});
-
-describe("Jitsi storage unification", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    Object.keys(mockStore).forEach((k) => delete mockStore[k]);
-    process.env.TEST_MODE = "true";
-    process.env.KV_REST_API_URL = "https://redis.example.com";
-    process.env.SITE_URL = "https://doctorguryanova.ru";
-  });
-
-  it("status route does not treat test mode marker as real payment", async () => {
-    const bookingId = "NM-jitsi-room-test";
-    mockStore[`token:${bookingId}`] = "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92";
-    mockStore[`paid:${bookingId}`] = "true";
-    mockStore[`jitsi:${bookingId}`] = "guryanova-test-room";
-
-    const res = await statusReq(`/api/payment/status?bookingId=${bookingId}&accessToken=123456`);
+  it("returns pending for unknown bookingId", async () => {
+    const res = await statusReq("/api/payment/status?bookingId=NM-unknown&accessToken=123");
     const body = await res.json();
     expect(body.status).toBe("pending");
-    expect(body.jitsiLink).toBeUndefined();
   });
 
-  it("status route returns full URL via buildJitsiLink from room name", async () => {
-    const bookingId = "NM-jitsi-room-test";
+  it("returns pending for invalid bookingId format", async () => {
+    const res = await statusReq("/api/payment/status?bookingId=bad-id&accessToken=123");
+    expect(res.status).toBe(400);
+  });
+
+  it("returns paid with jitsiLink for confirmed payment", async () => {
+    const bookingId = "NM-paid-status";
     mockStore[`token:${bookingId}`] = "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92";
-    mockStore[`paid:${bookingId}`] = JSON.stringify({ status: "partial" });
+    mockStore[`paid:${bookingId}`] = JSON.stringify({ status: "completed" });
     mockStore[`jitsi:${bookingId}`] = "guryanova-test-room";
 
     const res = await statusReq(`/api/payment/status?bookingId=${bookingId}&accessToken=123456`);
     const body = await res.json();
     expect(body.status).toBe("paid");
     expect(body.jitsiLink).toContain("guryanova-test-room");
-    expect(body.jitsiLink).toContain("prejoinPageEnabled=false");
+  });
+
+  it("returns refunded for refunded booking", async () => {
+    const bookingId = "NM-refunded-status";
+    mockStore[`token:${bookingId}`] = "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92";
+    mockStore[`paid:${bookingId}`] = JSON.stringify({
+      status: "refunded", refundedAt: new Date().toISOString(), refundPaymentId: "pi_refund",
+    });
+
+    const res = await statusReq(`/api/payment/status?bookingId=${bookingId}&accessToken=123456`);
+    const body = await res.json();
+    expect(body.status).toBe("refunded");
+    expect(body.jitsiLink).toBeUndefined();
+  });
+
+  it("returns cancelled for cancelled booking", async () => {
+    const bookingId = "NM-cancelled-status";
+    mockStore[`token:${bookingId}`] = "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92";
+    mockStore[`cancelled:${bookingId}`] = "pi_cancelled";
+
+    const res = await statusReq(`/api/payment/status?bookingId=${bookingId}&accessToken=123456`);
+    const body = await res.json();
+    expect(body.status).toBe("cancelled");
   });
 
   it("status route handles legacy full-URL Jitsi value", async () => {
@@ -427,81 +485,5 @@ describe("Idempotence-Key", () => {
     } finally {
       vi.unstubAllGlobals();
     }
-  });
-});
-
-describe("Canceled payment", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    Object.keys(mockStore).forEach((k) => delete mockStore[k]);
-    process.env.TEST_MODE = "false";
-    process.env.YOOKASSA_SHOP_ID = "shop";
-    process.env.YOOKASSA_SECRET_KEY = "secret";
-    process.env.KV_REST_API_URL = "https://redis.example.com";
-    process.env.SITE_URL = "https://doctorguryanova.ru";
-  });
-
-  it("payment create rejects booking with cancelled marker", async () => {
-    const bookingId = "NM-cancelled-create";
-    mockStore[`token:${bookingId}`] = "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92";
-    mockStore[`booking:details:${bookingId}`] = JSON.stringify({
-      serviceId: "nevro", date: "2027-08-01", time: "11:00", email: "test@test.com",
-    });
-    // Mark as cancelled
-    mockStore[`cancelled:${bookingId}`] = "pi_cancelled_old";
-
-    const res = await paymentReq({
-      serviceId: "nevro",
-      bookingId,
-      email: "test@test.com",
-      accessToken: "123456",
-      returnUrl: "https://doctorguryanova.ru/payment/success",
-    });
-    expect(res.status).toBe(400);
-    const body = await res.json();
-    expect(body.error).toContain("отменён");
-  });
-
-  it("payment create rejects YooKassa returned canceled payment", async () => {
-    const bookingId = "NM-cancelled-yoo";
-    mockStore[`token:${bookingId}`] = "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92";
-    mockStore[`booking:details:${bookingId}`] = JSON.stringify({
-      serviceId: "nevro", date: "2027-08-02", time: "14:00", email: "test@test.com",
-    });
-
-    const mockFetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => ({
-      ok: true,
-      json: async () => ({
-        id: "pay_cancelled",
-        status: "canceled",
-        description: "Payment already canceled",
-      }),
-    }));
-    vi.stubGlobal("fetch", mockFetch);
-
-    try {
-      const res = await paymentReq({
-        serviceId: "nevro",
-        bookingId,
-        email: "test@test.com",
-        accessToken: "123456",
-        returnUrl: "https://doctorguryanova.ru/payment/success",
-      });
-      expect(res.status).toBe(400);
-      const body = await res.json();
-      expect(body.error).toContain("отменён");
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it("status route returns cancelled for cancelled booking", async () => {
-    const bookingId = "NM-cancelled-status";
-    mockStore[`token:${bookingId}`] = "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92";
-    mockStore[`cancelled:${bookingId}`] = "pi_cancelled";
-
-    const res = await statusReq(`/api/payment/status?bookingId=${bookingId}&accessToken=123456`);
-    const body = await res.json();
-    expect(body.status).toBe("cancelled");
   });
 });

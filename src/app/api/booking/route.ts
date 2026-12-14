@@ -8,6 +8,7 @@ import { parseBody, bookingSchema, honeypotReject } from "@/lib/validation";
 import { generateBookingId, createBookingAccess, computeSlotTTL } from "@/lib/booking-security";
 import { checkRateLimit, clientIp, hashIP } from "@/lib/rate-limit";
 import { createBookingRequest } from "@/lib/request-store";
+import { getService } from "@/lib/services";
 
 export const dynamic = "force-dynamic";
 
@@ -64,6 +65,13 @@ export async function POST(request: NextRequest) {
     }
 
     const isTestMode = process.env.TEST_MODE === "true";
+
+    if (!isTestMode && !email) {
+      return Response.json({ error: "Укажите email для подтверждения записи и оплаты" }, { status: 400 });
+    }
+    if (!isTestMode && !getService(body.direction)) {
+      return Response.json({ error: "Неизвестная услуга. Выберите услугу из списка." }, { status: 400 });
+    }
 
     if (isTestMode) {
       const requestId = "RQ-" + generateBookingId().slice(3);
@@ -137,13 +145,25 @@ export async function POST(request: NextRequest) {
         createdAt: new Date().toISOString(),
       }), { ex: 86400 * 90 });
 
+      await createBookingRequest(redis, {
+        id: bookingId,
+        serviceId: body.direction,
+        date,
+        time,
+        name,
+        phone,
+        email,
+        symptoms,
+        attribution: body.attribution,
+      });
+
       const tgOk = await sendTelegramMessage(
-        `🩺 Новая запись\n\n👤 ${name}\n📞 ${phone}\n📧 ${email || "не указан"}\n📋 ${direction}\n📅 ${date} в ${time}\n🆔 ${bookingId}\n📝 ${symptoms || "нет жалоб"}`
+        `🩺 Новая запись (ожидает оплаты)\n\n👤 ${name}\n📞 ${phone}\n📧 ${email}\n📋 ${direction}\n📅 ${date} в ${time}\n🆔 ${bookingId}\n📝 ${symptoms || "нет жалоб"}`
       );
       const emailOk = await sendEmail({
-        subject: `Новая запись: ${name} — ${direction}`,
+        subject: `Запись ожидает оплаты: ${name} — ${direction}`,
         html: `
-          <h2>Новая запись на консультацию</h2>
+          <h2>Новая запись на консультацию (ожидает оплаты)</h2>
           <p><b>Пациент:</b> ${name}</p>
           <p><b>Телефон:</b> ${phone}</p>
           <p><b>Email:</b> ${email || "не указан"}</p>
@@ -151,6 +171,7 @@ export async function POST(request: NextRequest) {
           <p><b>Дата и время:</b> ${date} в ${time}</p>
           <p><b>Симптомы:</b> ${symptoms || "не указаны"}</p>
           <p><b>ID брони:</b> ${bookingId}</p>
+          <p><i>Запись будет подтверждена только после успешной оплаты.</i></p>
         `,
       });
 
@@ -160,6 +181,7 @@ export async function POST(request: NextRequest) {
           if (owner === bookingId) await redis.del(slotKey);
           await redis.del(`token:${bookingId}`);
           await redis.del(`booking:details:${bookingId}`);
+          await redis.del(`request:details:${bookingId}`);
         } catch (rollbackError) {
           console.error("Booking rollback failed:", rollbackError);
         }
@@ -178,6 +200,7 @@ export async function POST(request: NextRequest) {
           if (owner === bookingId) await redis.del(slotKey);
           await redis.del(`token:${bookingId}`);
           await redis.del(`booking:details:${bookingId}`);
+          await redis.del(`request:details:${bookingId}`);
         } catch (rollbackError) {
           console.error("Booking rollback failed:", rollbackError);
         }

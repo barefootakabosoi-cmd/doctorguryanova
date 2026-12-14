@@ -5,9 +5,18 @@ import Link from "next/link";
 import { getAllPosts } from "@/lib/blog-data";
 
 export const metadata: Metadata = {
-  title: "Блог невролога — статьи о здоровье | Гурьянова В.А.",
+  title: "Блог невролога — статьи о здоровье",
   description: "Полезные статьи о неврологии, рефлексотерапии, гирудотерапии и остеопатии от врача с 49-летним стажем.",
   alternates: { canonical: "/blog" },
+  openGraph: {
+    title: "Блог невролога — статьи о здоровье",
+    description: "Авторские статьи и научные обзоры Валентины Андреевны Гурьяновой.",
+    url: "/blog",
+    type: "website",
+    siteName: "Доктор Гурьянова",
+    locale: "ru_RU",
+    images: [{ url: "/opengraph-image", width: 1200, height: 630 }],
+  },
 };
 
 export const dynamic = "force-dynamic";

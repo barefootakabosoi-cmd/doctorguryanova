@@ -31,6 +31,7 @@ export const publishPostSchema = z.object({
   type: postTypeEnum.optional(),
   publishedAt: z.string().max(20).optional(),
   readTime: z.number().int().positive().optional(),
+  image: z.string().max(500).optional(),
 });
 
 export const publishBodySchema = z.object({
@@ -55,6 +56,7 @@ export interface RawPost {
   type?: string;
   publishedAt?: string;
   readTime?: number;
+  image?: string;
 }
 
 export interface SanitizedPost {
@@ -67,6 +69,28 @@ export interface SanitizedPost {
   publishedAt: string;
   updatedAt: string;
   readTime: number;
+  image?: string;
+}
+
+export function normalizeArticleContent(value: string): string {
+  const content = value.trim();
+  if (!content || /<\/?[a-z][^>]*>/i.test(content)) return value;
+  return content.split(/\n\s*\n/).map((paragraph) => {
+    const escaped = sanitizeHtml(paragraph.trim(), { allowedTags: [] }).replace(/\r?\n/g, "<br>");
+    return `<p>${escaped}</p>`;
+  }).join("");
+}
+
+export function sanitizeImageUrl(value?: string): string | undefined {
+  const image = value?.trim();
+  if (!image) return undefined;
+  if (/^\/(?!\/)[^\s]*$/.test(image)) return image;
+  try {
+    const url = new URL(image);
+    return url.protocol === "https:" && !url.username && !url.password ? url.toString() : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function sanitizePost(raw: RawPost): SanitizedPost {
@@ -75,8 +99,8 @@ export function sanitizePost(raw: RawPost): SanitizedPost {
   const slug = slugify(rawSlug);
   const title = sanitizeHtml((raw.title || "").trim(), { allowedTags: [] });
   const excerpt = sanitizeHtml((raw.excerpt || "").trim(), { allowedTags: [] });
-  const content = sanitizeHtml(raw.content || "", {
-    allowedTags: [...sanitizeHtml.defaults.allowedTags, "img", "h1", "h2"],
+  const content = sanitizeHtml(normalizeArticleContent(raw.content || ""), {
+    allowedTags: [...sanitizeHtml.defaults.allowedTags.filter((tag) => tag !== "h1"), "img", "h2"],
     allowedAttributes: {
       ...sanitizeHtml.defaults.allowedAttributes,
       a: ["href", "name", "target", "rel"],
@@ -99,6 +123,7 @@ export function sanitizePost(raw: RawPost): SanitizedPost {
     publishedAt: raw.publishedAt || now,
     updatedAt: now,
     readTime: raw.readTime || calculateReadTime(raw.content || ""),
+    image: sanitizeImageUrl(raw.image),
   };
 }
 

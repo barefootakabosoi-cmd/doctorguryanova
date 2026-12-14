@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, useEffect, useCallback } from "react";
 import { cn } from "@/lib/utils";
 import {
@@ -316,7 +317,11 @@ export default function AdminSchedulePage() {
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-serif text-2xl text-pine">Расписание</h1>
+        <div className="flex items-center gap-4">
+          <h1 className="font-serif text-2xl text-pine">Расписание</h1>
+          <Link href="/admin" className="text-sm text-pine underline">Все разделы</Link>
+          <Link href="/admin/requests" className="text-sm text-pine underline">Обращения</Link>
+        </div>
         <button
           onClick={handleSave}
           disabled={saving}

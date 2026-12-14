@@ -105,4 +105,79 @@ describe("PubMed Source Integrity", () => {
     const articles = parseArticlesXml("<xml>no articles here</xml>");
     expect(articles.length).toBe(0);
   });
+
+  it("does not create stub records for PMIDs missing from XML", () => {
+    // XML содержит только одну статью, но запрашиваем два PMID
+    const singleXml = `<?xml version="1.0"?>
+<PubmedArticleSet>
+  <PubmedArticle>
+    <MedlineCitation>
+      <PMID Version="1">33821446</PMID>
+      <Article>
+        <ArticleTitle>Non-pharmacological Approaches for Management of Insomnia.</ArticleTitle>
+        <Abstract>
+          <AbstractText>Insomnia is a prevalent sleep problem.</AbstractText>
+        </Abstract>
+        <Journal>
+          <Title>Neurotherapeutics</Title>
+        </Journal>
+      </Article>
+    </MedlineCitation>
+    <PubmedData>
+      <ArticleIdList>
+        <ArticleId IdType="pubmed">33821446</ArticleId>
+      </ArticleIdList>
+    </PubmedData>
+  </PubmedArticle>
+</PubmedArticleSet>`;
+    const articles = parseArticlesXml(singleXml);
+    // Must return ONLY the real article (1), no stub for 99999999
+    expect(articles.length).toBe(1);
+    expect(articles[0].pmid).toBe("33821446");
+    expect(articles[0].title).not.toContain("PubMed Article");
+  });
+
+  it("does not fabricate bibliographic data for malformed/corrupt entries", () => {
+    const corruptXml = `<?xml version="1.0"?>
+<PubmedArticleSet>
+  <PubmedArticle>
+    <MedlineCitation>
+      <PMID Version="1">12345678</PMID>
+      <Article>
+        <ArticleTitle>Real study</ArticleTitle>
+        <Abstract>
+          <AbstractText>Real content.</AbstractText>
+        </Abstract>
+      </Article>
+    </MedlineCitation>
+    <PubmedData>
+      <ArticleIdList>
+        <ArticleId IdType="pubmed">12345678</ArticleId>
+      </ArticleIdList>
+    </PubmedData>
+  </PubmedArticle>
+  <PubmedArticle>
+    <MedlineCitation>
+      <PMID Version="1">87654321</PMID>
+      <Article>
+        <ArticleTitle/>
+        <Abstract/>
+      </Article>
+    </MedlineCitation>
+    <PubmedData>
+      <ArticleIdList>
+        <ArticleId IdType="pubmed">87654321</ArticleId>
+      </ArticleIdList>
+    </PubmedData>
+  </PubmedArticle>
+</PubmedArticleSet>`;
+    const articles = parseArticlesXml(corruptXml);
+    // Should get 2 real articles (one with empty fields), no stubs
+    expect(articles.length).toBe(2);
+    expect(articles[0].pmid).toBe("12345678");
+    expect(articles[0].title).toBe("Real study");
+    expect(articles[1].pmid).toBe("87654321");
+    // Empty ArticleTitle -> parseSingleArticle returns "Без названия"
+    expect(articles[1].title).toBe("Без названия");
+  });
 });

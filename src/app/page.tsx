@@ -18,6 +18,7 @@ import Footer from "@/components/Footer"
 
 export const metadata: Metadata = {
   alternates: { canonical: "/" },
+  openGraph: { type: "website", url: "/" },
 };
 
 const physicianJsonLd = {
@@ -49,7 +50,7 @@ export default async function Home() {
       <Reviews />
       <SEOSections />
       
-    
+
       {posts.length > 0 && (
         <section className="bg-white px-6 py-20">
           <div className="mx-auto max-w-5xl">
@@ -69,7 +70,7 @@ export default async function Home() {
         </section>
       )}
     
-    
+
       <FinalCTA />
       <Footer /></main>
   )

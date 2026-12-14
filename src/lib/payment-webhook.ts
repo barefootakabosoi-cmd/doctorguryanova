@@ -1,12 +1,15 @@
 import crypto from "crypto";
 
 export interface PaymentState {
-  status: "completed" | "partial";
-  telegram: boolean;
-  emailPatient: boolean;
-  emailDoctor: boolean;
+  status: "partial" | "completed" | "refunded";
+  telegram: boolean | null;
+  emailPatient: boolean | null;
+  emailDoctor: boolean | null;
   jitsiRoom?: string;
   paidAt?: string;
+  /** Present only when status === "refunded" */
+  refundedAt?: string;
+  refundPaymentId?: string;
 }
 
 export interface ExpectedOrder {
@@ -45,7 +48,7 @@ export async function getOrCreateJitsiRoom(
   if (saved && typeof saved === "string") {
     return parseJitsiValue(saved);
   }
-  const room = `guryanova-${crypto.randomUUID().slice(0, 8)}`;
+  const room = `guryanova-${crypto.randomUUID()}`;
   await redis.set(key, room, { ex: 86400 * 90 });
   return room;
 }
@@ -66,7 +69,7 @@ export function parsePaymentState(raw: unknown): PaymentState | null {
 export function isPaidPaymentValue(raw: unknown): boolean {
   if (raw === "1") return true;
   const state = parsePaymentState(raw);
-  return state?.status === "partial" || state?.status === "completed";
+  return state?.status === "partial" || state?.status === "completed" || state?.status === "refunded";
 }
 
 export async function acquireProcessingLock(
@@ -107,9 +110,6 @@ export interface BookingDetails {
   email?: string;
   attribution?: unknown;
 }
-
-
-
 
 /**
  * Store a cancelled payment marker so we can reject reuse and show status.
@@ -196,4 +196,121 @@ export async function verifyYooKassaPayment(
     throw new Error(`YooKassa GET ${paymentId} returned ${res.status}`);
   }
   return res.json();
+}
+
+/**
+ * Payment event types for audit history.
+ */
+export type PaymentEventType =
+  | "payment.created"
+  | "payment.succeeded"
+  | "payment.canceled"
+  | "refund.succeeded";
+
+export interface PaymentEvent {
+  type: PaymentEventType;
+  paymentId: string;
+  amount: string;
+  currency: string;
+  timestamp: string;
+}
+
+/**
+ * Append a payment event to the booking's event history.
+ * Only stores non-PII metadata: event type, payment ID, amount, timestamp.
+ * TTL matches the booking data retention (90 days).
+ */
+export async function addPaymentEvent(
+  redis: { lpush(key: string, value: string): Promise<any>; expire(key: string, ttl: number): Promise<any> },
+  bookingId: string,
+  event: PaymentEvent
+): Promise<void> {
+  const key = `booking:payment-events:${bookingId}`;
+  await redis.lpush(key, JSON.stringify(event));
+  await redis.expire(key, 86400 * 90);
+}
+
+/**
+ * Retrieve all payment events for a booking (most recent first).
+ * Safely skips malformed entries.
+ */
+export async function getPaymentEvents(
+  redis: { lrange(key: string, start: number, stop: number): Promise<string[]> },
+  bookingId: string
+): Promise<PaymentEvent[]> {
+  const key = `booking:payment-events:${bookingId}`;
+  const raw = await redis.lrange(key, 0, -1);
+  const events: PaymentEvent[] = [];
+  for (const s of raw) {
+    try {
+      const parsed = JSON.parse(s);
+      if (parsed && typeof parsed.type === "string") {
+        events.push(parsed);
+      }
+    } catch {
+      // skip malformed entry
+    }
+  }
+  return events;
+}
+
+/**
+ * Mark a booking as refunded.
+ * Stores state under paid: prefix (overwriting "partial"/"completed") and
+ * adds a refund event to the event history. Does NOT delete the confirmed
+ * payment record or release the slot retroactively.
+ */
+export async function saveRefundState(
+  redis: { set(key: string, value: any, opts?: any): Promise<any>; lpush(key: string, value: string): Promise<any>; expire(key: string, ttl: number): Promise<any> },
+  bookingId: string,
+  paymentId: string,
+  amount: string,
+  currency: string
+): Promise<void> {
+  const refundState: PaymentState = {
+    status: "refunded",
+    refundedAt: new Date().toISOString(),
+    refundPaymentId: paymentId,
+    telegram: null,
+    emailPatient: null,
+    emailDoctor: null,
+  };
+  await redis.set(`paid:${bookingId}`, JSON.stringify(refundState), { ex: 86400 * 90 });
+
+  await addPaymentEvent(redis, bookingId, {
+    type: "refund.succeeded",
+    paymentId,
+    amount,
+    currency,
+    timestamp: new Date().toISOString(),
+  });
+}
+
+/**
+ * Clean public reader — returns the paid state for a booking.
+ * Returns null if no state exists.
+ * Safe to call from request-store.ts without circular imports.
+ */
+export async function readPaidState(
+  redis: { get(key: string): Promise<any> },
+  bookingId: string
+): Promise<{ status: "partial" | "completed" | "refunded"; paidAt?: string; refundedAt?: string } | null> {
+  const raw = await redis.get(`paid:${bookingId}`);
+  if (!raw) return null;
+  const state = parsePaymentState(raw);
+  if (!state) return raw === "1" ? { status: "completed", paidAt: undefined } : null;
+  const { status, paidAt, refundedAt } = state;
+  if (status === "refunded") return { status: "refunded", paidAt, refundedAt };
+  return { status, paidAt };
+}
+
+/**
+ * Clean public reader — returns cancelled payment ID or null.
+ */
+export async function readCancelledState(
+  redis: { get(key: string): Promise<any> },
+  bookingId: string
+): Promise<string | null> {
+  const val = await redis.get(`cancelled:${bookingId}`);
+  return val && typeof val === "string" ? val : null;
 }

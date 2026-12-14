@@ -1,7 +1,16 @@
 export const metadata = {
-  title: "Политика конфиденциальности — Гурьянова В.А.",
+  title: "Политика конфиденциальности",
   description: "Политика обработки персональных данных в соответствии с 152-ФЗ РФ",
   alternates: { canonical: "/privacy" },
+  openGraph: {
+    title: "Политика конфиденциальности",
+    description: "Политика обработки персональных данных посетителей и пациентов сайта.",
+    url: "/privacy",
+    type: "website",
+    siteName: "Доктор Гурьянова",
+    locale: "ru_RU",
+    images: [{ url: "/opengraph-image", width: 1200, height: 630 }],
+  },
 }
 
 export default function PrivacyPage() {

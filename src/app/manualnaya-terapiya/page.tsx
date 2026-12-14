@@ -1,4 +1,4 @@
-import { Metadata } from "next";
+import type { Metadata } from "next";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import ServiceFaq from "@/components/ServiceFaq";
@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   title: "Мануальная терапия",
   description: "Онлайн-консультация мануального терапевта. Разбор болей в спине и шее, мягкие техники самостоятельной работы. Запись на видеоприём.",
   alternates: { canonical: "/manualnaya-terapiya" },
-  openGraph: { title: "Мануальная терапия", description: "Онлайн-консультация мануального терапевта. Запись на видеоприём." },
+  openGraph: { title: "Мануальная терапия", description: "Онлайн-консультация мануального терапевта. Разбор болей в спине и шее, мягкие техники самостоятельной работы. Запись на видеоприём.", type: "website", url: "/manualnaya-terapiya", siteName: "Доктор Гурьянова", locale: "ru_RU", images: [{ url: "/opengraph-image", width: 1200, height: 630 }] },
 };
 
 export const dynamic = "force-dynamic";
@@ -27,9 +27,9 @@ export default function Page() {
           <div className="mt-14 grid gap-10 md:grid-cols-[1fr_240px]">
             <div>
               <article className="prose prose-lg prose-slate max-w-none prose-headings:font-serif prose-headings:text-pine prose-p:leading-8">
-                <div dangerouslySetInnerHTML={{ __html: '<p>Мануальная терапия — метод работы с суставами и мягкими тканями. Выбор техник зависит от причины боли, состояния пациента и противопоказаний.</p><h2>Когда нужна оценка специалиста</h2><ul><li>Острая или повторяющаяся боль в пояснице.</li><li>Боли в шее, отдающие в руку.</li><li>Мышечные спазмы и ограничение движений.</li></ul><h2>Что можно сделать онлайн</h2><p>На удалённом приёме врач изучит жалобы и результаты обследований, оценит движения и при отсутствии противопоказаний покажет мягкие техники постизометрической релаксации. Это упражнения, которые пациент выполняет самостоятельно под руководством врача.</p>' }} />
+                <div dangerouslySetInnerHTML={{ __html: '<p>Мануальная терапия — метод работы с суставами и мягкими тканями. Выбор техник зависит от причины боли, состояния пациента и противопоказаний.</p><h2>Когда нужна оценка специалиста</h2><ul><li>Острая или повторяющаяся боль в пояснице.</li><li>Боль в шее, плечах, между лопатками.</li><li>Ограничение подвижности суставов.</li><li>Мышечное напряжение и дискомфорт после нагрузок.</li></ul><h2>Что можно сделать онлайн</h2><p>На удалённом приёме врач изучит жалобы и результаты обследований, оценит движения и при отсутствии противопоказаний покажет мягкие техники постизометрической релаксации. Это упражнения, которые пациент выполняет самостоятельно под руководством врача.</p>' }} />
               </article>
-              <ServiceCta title="Обсудить безопасный план работы с болью" />
+              <ServiceCta title="Обсудить безопасный план работы с болью" serviceId="manual" />
               <ServiceFaq serviceName="Мануальной терапии" />
             </div>
             <aside className="h-fit border-y border-gold/60 py-5 text-sm leading-7 text-ink/65"><strong className="mb-2 block text-pine">Важно</strong>Резкая боль, слабость в конечностях или нарушение чувствительности требуют своевременной очной оценки врача.</aside>

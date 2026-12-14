@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import type { BookingRequestRecord, RequestStatus } from "@/lib/request-store";
+import type { BookingRequestRecord, PaymentStatus, RequestStatus } from "@/lib/request-store";
 
 const statusLabels: Record<RequestStatus, string> = {
   new: "Новая",
@@ -18,6 +18,21 @@ const serviceLabels: Record<string, string> = {
   manual: "Мануальная терапия",
   osteopat: "Остеопатия",
   complex: "Комплексная консультация",
+};
+
+const paymentLabels: Record<PaymentStatus, string> = {
+  not_required: "Без онлайн-оплаты",
+  pending: "Ожидает оплаты",
+  paid: "Оплачено",
+  cancelled: "Оплата отменена",
+  refunded: "Возврат выполнен",
+};
+
+const paymentEventLabels = {
+  "payment.created": "Платёж создан",
+  "payment.succeeded": "Оплата подтверждена",
+  "payment.canceled": "Платёж отменён",
+  "refund.succeeded": "Возврат подтверждён",
 };
 
 export default function RequestsPage() {
@@ -68,9 +83,10 @@ export default function RequestsPage() {
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-sage pb-6">
           <div>
             <h1 className="font-serif text-3xl text-pine">Обращения с сайта</h1>
-            <p className="mt-2 text-sm text-ink/60">Заявки без оплаты и автоматического подтверждения записи.</p>
+            <p className="mt-2 text-sm text-ink/60">Заявки и онлайн-записи с фактическим статусом оплаты.</p>
           </div>
           <nav className="flex flex-wrap gap-4 text-sm" aria-label="Административные разделы">
+            <Link className="text-pine underline" href="/admin">Все разделы</Link>
             <Link className="text-pine underline" href="/admin/schedule">Расписание</Link>
             <Link className="text-pine underline" href="/admin/content">Материалы</Link>
             <Link className="text-pine underline" href="/admin/marketing">Маркетинг</Link>
@@ -83,7 +99,7 @@ export default function RequestsPage() {
         ) : requests.length === 0 ? (
           <div className="py-16 text-center">
             <h2 className="font-serif text-2xl text-pine">Обращений пока нет</h2>
-            <p className="mt-3 text-sm text-ink/60">Новые request-only заявки появятся здесь автоматически.</p>
+            <p className="mt-3 text-sm text-ink/60">Новые заявки и записи появятся здесь автоматически.</p>
           </div>
         ) : (
           <div className="mt-8 space-y-4">
@@ -95,7 +111,20 @@ export default function RequestsPage() {
                       <h2 className="text-lg font-semibold text-pine">{item.name}</h2>
                       <span className="text-sm text-ink/55">{serviceLabels[item.serviceId] || item.serviceId}</span>
                     </div>
-                    <p className="mt-2 text-sm">Желаемое время: <strong>{item.date}, {item.time} (Москва)</strong></p>
+                    <p className="mt-2 text-sm">{item.kind === "booking" ? "Время записи" : "Желаемое время"}: <strong>{item.date}, {item.time} (Москва)</strong></p>
+                    <p className="mt-2 text-sm">Оплата: <strong>{paymentLabels[item.paymentStatus || "not_required"]}</strong>{item.paymentUpdatedAt ? ` · ${new Date(item.paymentUpdatedAt).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" })}` : ""}</p>
+                    {item.kind === "booking" && item.paymentEvents && item.paymentEvents.length > 0 && (
+                      <details className="mt-3 text-sm">
+                        <summary className="cursor-pointer text-pine">История платежа</summary>
+                        <ul className="mt-2 space-y-1 text-ink/60">
+                          {item.paymentEvents.map((event, index) => (
+                            <li key={`${event.type}-${event.paymentId}-${event.timestamp}-${index}`}>
+                              {paymentEventLabels[event.type]} · {event.amount} {event.currency} · {new Date(event.timestamp).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" })}
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
                     <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm">
                       <a className="text-pine underline" href={`tel:${item.phone}`}>{item.phone}</a>
                       <a className="text-pine underline" href={`mailto:${item.email}`}>{item.email}</a>
@@ -104,7 +133,7 @@ export default function RequestsPage() {
                     <p className="mt-4 text-xs text-ink/45">Создана: {new Date(item.createdAt).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" })} · {item.id}</p>
                   </div>
                   <label className="text-sm font-medium text-pine">
-                    Статус
+                    Статус обработки
                     <select
                       className="mt-2 block w-full min-w-44 border border-sage bg-cream px-3 py-2"
                       value={item.status}
@@ -115,6 +144,7 @@ export default function RequestsPage() {
                     </select>
                   </label>
                 </div>
+                {item.kind === "booking" && <p className="mt-4 text-xs text-ink/45">Изменение статуса обработки не создаёт возврат. Возврат выполняется через YooKassa и отображается здесь после webhook.</p>}
               </article>
             ))}
           </div>

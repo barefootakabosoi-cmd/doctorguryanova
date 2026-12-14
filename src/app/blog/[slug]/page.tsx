@@ -33,6 +33,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       title: post.title,
       description: post.excerpt,
       type: "article",
+      url: `/blog/${post.slug}`,
+      siteName: "Доктор Гурьянова",
+      locale: "ru_RU",
+      images: post.image ? [{ url: post.image }] : [{ url: "/opengraph-image", width: 1200, height: 630 }],
       publishedTime: post.publishedAt,
       modifiedTime: post.updatedAt,
     },
@@ -87,6 +91,11 @@ export default async function PostPage({ params }: PageProps) {
 
         <h1 className="font-serif text-4xl leading-tight text-pine sm:text-5xl">{post.title}</h1>
         <p className="mt-5 text-lg leading-8 text-ink/65">{post.excerpt}</p>
+
+        {post.image && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={post.image} alt="" className="mt-8 h-auto w-full rounded-lg object-cover" />
+        )}
 
         <div className="my-9 flex items-center gap-4 border-y border-pine/15 py-5">
           <Image src="/images/doctor-author.jpg" alt="Гурьянова Валентина Андреевна" width={64} height={64} className="h-16 w-16 rounded-full object-cover" />

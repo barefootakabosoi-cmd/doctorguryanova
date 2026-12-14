@@ -95,7 +95,7 @@ curl -X POST https://doctorguryanova.ru/api/marketing/wordstat \
 | `TELEGRAM_ALLOWED_USER_IDS` | Comma-separated allowlist для publish/reject/kwgen |
 | `TELEGRAM_ALLOWED_CHAT_IDS` | Comma-separated allowlist для групп/каналов |
 | `GIGACHAT_CA_CERT` | PEM доверенного CA для GigaChat (строгая TLS-проверка) |
-| `TEST_MODE` | Эмуляция оплаты; запрещён в VERCEL_ENV=production (503) |
+| `TEST_MODE` | Локальный request-only сценарий без онлайн-оплаты; в Production не задаётся и запрещён для payment endpoints |
 
 ## CI
 

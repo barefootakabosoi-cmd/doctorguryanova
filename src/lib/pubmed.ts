@@ -49,7 +49,7 @@ export async function fetchArticles(pmids: string[]): Promise<PubMedArticle[]> {
 }
 
 // Парсер XML: разбивает на отдельные <PubmedArticle> блоки, затем извлекает данные
-export function parseArticlesXml(xml: string, pmids?: string[]): PubMedArticle[] {
+export function parseArticlesXml(xml: string): PubMedArticle[] {
   const articles: PubMedArticle[] = [];
 
   // Разбиваем XML на отдельные блоки <PubmedArticle>...</PubmedArticle>
@@ -60,23 +60,6 @@ export function parseArticlesXml(xml: string, pmids?: string[]): PubMedArticle[]
     const article = parseSingleArticle(block);
     if (article) {
       articles.push(article);
-    }
-  }
-
-  // Если переданы PMID и какие-то не нашли — создаём заглушки
-  if (pmids) {
-    for (const pmid of pmids) {
-      if (!articles.find(a => a.pmid === pmid)) {
-        articles.push({
-          pmid,
-          title: `PubMed Article ${pmid}`,
-          abstract: "",
-          authors: [],
-          journal: "",
-          pubDate: "",
-          url: `https://pubmed.ncbi.nlm.nih.gov/${pmid}/`,
-        });
-      }
     }
   }
 

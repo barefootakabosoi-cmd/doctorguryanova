@@ -4,9 +4,10 @@ import { useState, useEffect } from "react"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
-import { sendMetrikaGoal } from "@/components/YandexMetrika"
+import { sendMetrikaGoal } from "@/lib/metrika-goals"
 import { buildAttributionPayload, clearAttribution } from "@/lib/attribution"
 import { getMoscowDateString } from "@/lib/schedule"
+import { SERVICES } from "@/lib/services"
 
 
 const bookingSchema = z.object({
@@ -26,24 +27,11 @@ const bookingSchema = z.object({
 })
 
 type BookingFormData = z.infer<typeof bookingSchema>
+type PendingPayment = { bookingId: string; accessToken: string; serviceId: string; email: string }
 
-const prices: Record<string, number> = {
-  nevro: 3500,
-  reflex: 4000,
-  girudo: 3800,
-  manual: 3200,
-  osteopat: 4200,
-  complex: 5000,
-}
+const prices: Record<string, number> = Object.fromEntries(SERVICES.map((service) => [service.id, service.price]))
 
-const directionNames: Record<string, string> = {
-  nevro: "Неврология",
-  reflex: "Рефлексотерапия",
-  girudo: "Гирудотерапия",
-  manual: "Мануальная терапия",
-  osteopat: "Остеопатия",
-  complex: "Комплексная консультация",
-}
+const directionNames: Record<string, string> = Object.fromEntries(SERVICES.map((service) => [service.id, service.name]))
 
 export default function BookingForm() {
   const [step, setStep] = useState(1)
@@ -53,6 +41,7 @@ export default function BookingForm() {
   const [availableSlots, setAvailableSlots] = useState<string[]>([])
   const [slotsError, setSlotsError] = useState(false)
   const [requestSent, setRequestSent] = useState(false)
+  const [pendingPayment, setPendingPayment] = useState<PendingPayment | null>(null)
   const [today, setToday] = useState("")
 
 
@@ -120,10 +109,39 @@ export default function BookingForm() {
 
   const canProceed = direction && date && time
 
+  const startPayment = async (payment: PendingPayment) => {
+    const response = await fetch("/api/payment/create/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        serviceId: payment.serviceId,
+        returnUrl: `${window.location.origin}/payment/success?bookingId=${payment.bookingId}&accessToken=${payment.accessToken}`,
+        bookingId: payment.bookingId,
+        email: payment.email,
+        accessToken: payment.accessToken,
+      }),
+    })
+    const paymentData = await response.json()
+    if (!response.ok || !paymentData.paymentUrl) {
+      throw new Error(paymentData.error || "Ошибка при создании платежа. Повторите попытку для этой же записи.")
+    }
+    window.location.href = paymentData.paymentUrl
+  }
+
   const onSubmit = async (data: BookingFormData) => {
     setLoading(true)
     setServerError("")
     setRequestSent(false)
+
+    if (pendingPayment) {
+      try {
+        await startPayment(pendingPayment)
+      } catch (cause) {
+        setServerError(cause instanceof Error ? cause.message : "Ошибка при создании платежа. Повторите попытку.")
+        setLoading(false)
+      }
+      return
+    }
     
     // Событие: попытка бронирования после прохождения клиентской валидации
     sendMetrikaGoal("booking_attempt");
@@ -159,35 +177,21 @@ export default function BookingForm() {
         return
       }
 
-      const bookingId = bookingData.id || Date.now().toString()
-      const accessToken = bookingData.accessToken || ""
+      if (!bookingData.id || !bookingData.accessToken) {
+        throw new Error("Сервер не вернул данные записи. Попробуйте позже.")
+      }
+      const bookingId = bookingData.id
+      const accessToken = bookingData.accessToken
+      const payment = { bookingId, accessToken, serviceId: data.direction, email: data.email }
+      setPendingPayment(payment)
 
       // Событие: запись успешно создана (только после успешного ответа сервера)
       sendMetrikaGoal("booking_created");
       clearAttribution();
 
-      const paymentRes = await fetch("/api/payment/create/", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          serviceId: data.direction,
-          returnUrl: `${window.location.origin}/payment/success?bookingId=${bookingId}&accessToken=${accessToken}`,
-          bookingId,
-          email: data.email,
-          accessToken,
-        }),
-      })
-
-      const paymentData = await paymentRes.json()
-      if (!paymentRes.ok || !paymentData.paymentUrl) {
-        setServerError(paymentData.error || "Ошибка при создании платежа")
-        setLoading(false)
-        return
-      }
-
-      window.location.href = paymentData.paymentUrl
-    } catch {
-      setServerError("Произошла ошибка. Попробуйте позже.")
+      await startPayment(payment)
+    } catch (cause) {
+      setServerError(cause instanceof Error ? cause.message : "Произошла ошибка. Попробуйте позже.")
       setLoading(false)
     }
   }
@@ -198,6 +202,7 @@ export default function BookingForm() {
     setPrice("")
     setServerError("")
     setRequestSent(false)
+    setPendingPayment(null)
   }
 
   return (
@@ -382,8 +387,8 @@ export default function BookingForm() {
 
               <div className="bg-amber-50 rounded-xl p-4 border border-amber-100">
                 <p className="text-sm text-amber-800">
-                  После отправки заявки вы получите дальнейшие инструкции. Если потребуется онлайн-оплата,
-                  вы будете перенаправлены на защищённую страницу ЮKassa.
+                  После создания записи вы будете перенаправлены на защищённую страницу ЮKassa.
+                  Запись подтверждается только после успешной оплаты.
                 </p>
               </div>
 
@@ -406,7 +411,7 @@ export default function BookingForm() {
                   disabled={loading || !name || !phone}
                   className="bg-charcoal text-cream px-8 py-3 rounded-xl font-semibold text-sm hover:bg-charcoal/80 transition-all duration-300 shadow-lg shadow-slate-900/10 active:scale-[0.98] disabled:opacity-50"
                 >
-                  {loading ? "Отправляем заявку..." : "Отправить заявку"}
+                  {loading ? (pendingPayment ? "Переходим к оплате..." : "Создаём запись...") : (pendingPayment ? "Повторить оплату" : "Перейти к оплате")}
                 </button>
               </div>
             </form>
