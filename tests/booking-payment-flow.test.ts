@@ -390,14 +390,18 @@ describe("Payment status", () => {
     process.env.SITE_URL = "https://doctorguryanova.ru";
   });
 
-  it("returns pending for unknown bookingId", async () => {
+  it("rejects an unknown bookingId or invalid access token", async () => {
     const res = await statusReq("/api/payment/status?bookingId=NM-unknown&accessToken=123");
-    const body = await res.json();
-    expect(body.status).toBe("pending");
+    expect(res.status).toBe(403);
   });
 
-  it("returns pending for invalid bookingId format", async () => {
+  it("rejects invalid bookingId format", async () => {
     const res = await statusReq("/api/payment/status?bookingId=bad-id&accessToken=123");
+    expect(res.status).toBe(400);
+  });
+
+  it("requires an access token", async () => {
+    const res = await statusReq("/api/payment/status?bookingId=NM-unknown");
     expect(res.status).toBe(400);
   });
 

@@ -21,16 +21,16 @@ export async function GET(req: NextRequest) {
   }
 
   if (!accessToken) {
-    return NextResponse.json({ status: "pending" });
+    return NextResponse.json({ error: "Access token required" }, { status: 400 });
   }
 
   if (!process.env.KV_REST_API_URL) {
-    return NextResponse.json({ status: "pending", error: "KV not configured" });
+    return NextResponse.json({ error: "KV not configured" }, { status: 503 });
   }
 
   const valid = await verifyAccessToken(redis, bookingId, accessToken);
   if (!valid) {
-    return NextResponse.json({ status: "pending" });
+    return NextResponse.json({ error: "Invalid access token" }, { status: 403 });
   }
 
   if (await isPaymentCancelled(redis, bookingId)) {
