@@ -70,7 +70,7 @@ describe("GET /api/booking/slots", () => {
       exec: vi.fn().mockResolvedValue([]),
     } as any);
 
-    // Default settings: все дни enabled но intervals пустые → 0 слотов
+    // 2099-06-15 — понедельник, постоянный приём в этот день закрыт.
     const req = mockRequest("/api/booking/slots?date=2099-06-15");
     const res = await slotsGET(req);
     expect(res.status).toBe(200);

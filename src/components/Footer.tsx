@@ -22,7 +22,7 @@ export default function Footer() {
         <div>
           <h4 className="font-serif text-lg text-gold mb-3">Контакты</h4>
           <ul className="space-y-2 text-sm">
-            <li>Телефон: <a href="tel:+79161004053" className="hover:text-gold transition-colors">+7 (916) 100-40-53</a></li>
+            <li>Телефон: <a href="tel:+79959204053" className="hover:text-gold transition-colors">+7 (995) 920-40-53</a></li>
             <li>Email: <a href="mailto:info@doctorguryanova.ru" className="hover:text-gold transition-colors">info@doctorguryanova.ru</a></li>
             <li><Link href="/privacy" className="hover:text-gold transition-colors">Политика конфиденциальности</Link></li>
             <li><Link href="/requisites" className="hover:text-gold transition-colors">Реквизиты</Link></li>

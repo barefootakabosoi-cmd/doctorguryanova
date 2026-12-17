@@ -41,27 +41,34 @@ describe("календарные даты Europe/Moscow", () => {
 // ─── 1. Настройки по умолчанию ──────────────────────────────────────
 
 describe("defaultScheduleSettings", () => {
-  it("пн/ср/пт закрыты, остальные дни enabled", () => {
+  it("постоянный приём открыт только по вторникам и четвергам", () => {
     const s = defaultScheduleSettings();
-    expect(s.days[0].enabled).toBe(true);  // вс
+    expect(s.days[0].enabled).toBe(false); // вс
     expect(s.days[1].enabled).toBe(false); // пн
     expect(s.days[2].enabled).toBe(true);  // вт
     expect(s.days[3].enabled).toBe(false); // ср
     expect(s.days[4].enabled).toBe(true);  // чт
     expect(s.days[5].enabled).toBe(false); // пт
-    expect(s.days[6].enabled).toBe(true);  // сб
+    expect(s.days[6].enabled).toBe(false); // сб
   });
 
-  it("durationMinutes = 60", () => {
+  it("durationMinutes = 40", () => {
     const s = defaultScheduleSettings();
-    expect(s.durationMinutes).toBe(60);
+    expect(s.durationMinutes).toBe(40);
   });
 
-  it("intervals пустые во всех днях → 0 слотов для любого дня", () => {
+  it("создаёт шесть приёмов с 20-минутным отдыхом во вторник и четверг", () => {
     const s = defaultScheduleSettings();
-    // вс — enabled, но intervals пуст
-    const result = generateSlotsForDate(s, "2026-12-13"); // вс
-    expect(result.slots).toEqual([]);
+    const now = new Date("2026-12-01T09:00:00Z");
+    const expected = ["12:00", "13:00", "14:00", "15:00", "16:00", "17:00"];
+    expect(generateSlotsForDate(s, "2026-12-15", now).slots.map((slot) => slot.time)).toEqual(expected);
+    expect(generateSlotsForDate(s, "2026-12-17", now).slots.map((slot) => slot.time)).toEqual(expected);
+  });
+
+  it("не создаёт постоянные слоты в остальные дни", () => {
+    const s = defaultScheduleSettings();
+    expect(generateSlotsForDate(s, "2026-12-13").slots).toEqual([]);
+    expect(generateSlotsForDate(s, "2026-12-19").slots).toEqual([]);
   });
 
   it("overrides пуст", () => {

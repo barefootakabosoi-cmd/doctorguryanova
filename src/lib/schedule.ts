@@ -294,18 +294,26 @@ function generateFromIntervals(
 
 // ─── Настройки по умолчанию ─────────────────────────────────────────
 
-/** Настройки по умолчанию: пн/ср/пт закрыты, остальные дни enabled без интервалов */
+/** Постоянный приём: вторник и четверг, 40 минут приём + 20 минут перерыв. */
 export function defaultScheduleSettings(): ScheduleSettings {
   const days: Record<number, DayConfig> = {};
   for (let i = 0; i <= 6; i++) {
+    const isRegularDay = i === 2 || i === 4;
     days[i] = {
-      enabled: i !== 1 && i !== 3 && i !== 5, // пн=1, ср=3, пт=5 — закрыты
-      intervals: [],
+      enabled: isRegularDay,
+      intervals: isRegularDay ? [
+        { start: "12:00", end: "12:40" },
+        { start: "13:00", end: "13:40" },
+        { start: "14:00", end: "14:40" },
+        { start: "15:00", end: "15:40" },
+        { start: "16:00", end: "16:40" },
+        { start: "17:00", end: "17:40" },
+      ] : [],
       breaks: [],
     };
   }
   return {
-    durationMinutes: 60,
+    durationMinutes: 40,
     days,
     overrides: [],
   };

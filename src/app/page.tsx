@@ -27,7 +27,7 @@ const physicianJsonLd = {
   name: "Гурьянова Валентина Андреевна",
   description: "Невролог, рефлексотерапевт. 49 лет практики. Онлайн-консультации.",
   url: SITE_URL,
-  telephone: "+7 (916) 100-40-53",
+  telephone: "+7 (995) 920-40-53",
   medicalSpecialty: ["Неврология", "Рефлексотерапия", "Иглорефлексотерапия", "Гирудотерапия", "Остеопатия"],
   address: { "@type": "PostalAddress", addressCountry: "RU", addressLocality: "Москва" },
   priceRange: "3200-5000 RUB",
