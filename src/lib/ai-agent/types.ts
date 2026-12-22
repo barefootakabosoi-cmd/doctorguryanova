@@ -27,6 +27,14 @@ export interface AgentTaskToolCall {
   input: { period: "7d" | "30d" | "90d" };
 }
 
+export interface AgentTaskProposal {
+  category: "technical_seo" | "performance" | "accessibility" | "analytics";
+  targetPath: string;
+  changeSummary: string;
+  expectedImpact: string;
+  evidence: string[];
+}
+
 export interface AgentTask {
   id: string;
   title: string;
@@ -38,6 +46,7 @@ export interface AgentTask {
   updatedAt: string;
   createdBy: "ai" | "admin" | "system";
   tool?: AgentTaskToolCall;
+  proposal?: AgentTaskProposal;
   verificationSourceId?: string;
   attempts?: number;
   approval?: {
