@@ -1,7 +1,8 @@
 /**
  * AI Marketing Director task lifecycle.
- * Only allowlisted read-only analytics may run automatically.
- * External and production-changing operations remain disabled.
+ * Read-only analytics may run automatically. Technical proposals require
+ * explicit admin approval and can create draft PRs only; production changes,
+ * external actions, financial actions and medical-content tasks remain disabled.
  */
 
 export const MAX_AGENT_TASK_ATTEMPTS = 3;
