@@ -121,7 +121,16 @@ async function processSourceIssue(
 }> {
   const safeId = createHash("sha256").update(source.id).digest("hex");
   const key = `ai:agent:alert:source:${safeId}`;
-  const existingId = await redis.get<string>(key);
+  const legacyKey = `ai:agent:alert:source:${source.id.replace(/[^a-z0-9_-]/gi, "_")}`;
+  let existingId = await redis.get<string>(key);
+  if (!existingId && legacyKey !== key) {
+    const legacyId = await redis.get<string>(legacyKey);
+    if (legacyId) {
+      existingId = legacyId;
+      await redis.set(key, legacyId, { ex: SOURCE_ALERT_TTL_SECONDS });
+      await redis.del(legacyKey);
+    }
+  }
 
   if (existingId && typeof existingId === "string" && /^agent-task-[a-f0-9-]{36}$/i.test(existingId)) {
     const existing = await getAgentTask(existingId);
