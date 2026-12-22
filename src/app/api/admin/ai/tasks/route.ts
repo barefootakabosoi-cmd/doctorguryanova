@@ -3,6 +3,7 @@
  * This endpoint manages workflow state only; it does not execute actions.
  */
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { isAdminAuthorized } from "@/lib/admin-auth";
 import {
   createAgentTask,
@@ -11,13 +12,23 @@ import {
   listAgentTaskAudit,
   transitionAgentTask,
 } from "@/lib/ai-agent/storage";
-import type { AgentTaskRisk } from "@/lib/ai-agent/types";
 import { checkMedicalContent } from "@/lib/ai-providers/medical-filter";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-const RISKS: AgentTaskRisk[] = ["read_only", "internal", "external", "financial", "medical_content"];
+const createTaskSchema = z.object({
+  title: z.string().trim().min(1).max(160),
+  description: z.string().trim().min(1).max(2000),
+  rationale: z.string().trim().min(1).max(1000),
+  risk: z.enum(["read_only", "internal", "external", "financial"]),
+}).strict();
+
+const updateTaskSchema = z.object({
+  taskId: z.string().regex(/^agent-task-[a-f0-9-]{36}$/i),
+  action: z.enum(["approve", "cancel"]),
+  note: z.string().trim().max(500).optional(),
+}).strict();
 
 function authorized(req: NextRequest): boolean {
   return isAdminAuthorized(req);
@@ -26,55 +37,51 @@ function authorized(req: NextRequest): boolean {
 export async function GET(req: NextRequest) {
   if (!authorized(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const taskId = new URL(req.url).searchParams.get("taskId");
-  if (taskId) {
-    const task = await getAgentTask(taskId);
-    if (!task) return NextResponse.json({ error: "Task not found" }, { status: 404 });
-    const audit = await listAgentTaskAudit(taskId);
-    return NextResponse.json({ task, audit });
-  }
+  try {
+    const taskId = new URL(req.url).searchParams.get("taskId");
+    if (taskId) {
+      const task = await getAgentTask(taskId);
+      if (!task) return NextResponse.json({ error: "Task not found" }, { status: 404 });
+      const audit = await listAgentTaskAudit(taskId);
+      return NextResponse.json({ task, audit, executionEnabled: false });
+    }
 
-  const tasks = await listAgentTasks();
-  return NextResponse.json({ tasks, executionEnabled: false });
+    const tasks = await listAgentTasks();
+    return NextResponse.json({ tasks, executionEnabled: false });
+  } catch {
+    return NextResponse.json({ error: "Task storage is temporarily unavailable." }, { status: 503 });
+  }
 }
 
 export async function POST(req: NextRequest) {
   if (!authorized(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  let body: Record<string, unknown>;
+  let body: unknown;
   try {
     body = await req.json();
   } catch {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
-  if (typeof body.risk !== "string" || !RISKS.includes(body.risk as AgentTaskRisk)) {
-    return NextResponse.json({ error: "Invalid risk category" }, { status: 400 });
-  }
-  if (body.risk === "medical_content") {
-    return NextResponse.json({
-      error: "AI tasks for writing, editing, structuring or publishing medical content are prohibited.",
-    }, { status: 403 });
+  const parsed = createTaskSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid task payload. Check required fields, lengths and risk." }, { status: 400 });
   }
 
   // Task records must never become a side channel for patient information.
-  for (const field of ["title", "description", "rationale"] as const) {
-    if (typeof body[field] === "string" && checkMedicalContent(body[field] as string).blocked) {
-      return NextResponse.json({
-        error: "Task text appears to contain personal medical information and cannot be stored.",
-        blocked: true,
-      }, { status: 403 });
-    }
+  const text = [parsed.data.title, parsed.data.description, parsed.data.rationale].join("\n");
+  if (checkMedicalContent(text).blocked) {
+    return NextResponse.json({
+      error: "Task text appears to contain personal medical information and cannot be stored.",
+      blocked: true,
+    }, { status: 403 });
   }
 
   try {
-    const risk = body.risk as AgentTaskRisk;
+    const risk = parsed.data.risk;
     const requiresApproval = risk === "external" || risk === "financial";
     const task = await createAgentTask({
-      title: body.title as string,
-      description: body.description as string,
-      rationale: body.rationale as string,
-      risk,
+      ...parsed.data,
       createdBy: "admin",
       status: requiresApproval ? "awaiting_approval" : "proposed",
     });
@@ -89,27 +96,25 @@ export async function POST(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   if (!authorized(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  let body: Record<string, unknown>;
+  let body: unknown;
   try {
     body = await req.json();
   } catch {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
-  if (typeof body.taskId !== "string" || !body.taskId) {
-    return NextResponse.json({ error: "taskId required" }, { status: 400 });
-  }
-  if (body.action !== "approve" && body.action !== "cancel") {
-    return NextResponse.json({ error: "Only approve and cancel actions are supported" }, { status: 400 });
+  const parsed = updateTaskSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid task update. Only approve or cancel is supported." }, { status: 400 });
   }
 
   try {
     const task = await transitionAgentTask({
-      taskId: body.taskId,
-      to: body.action === "approve" ? "approved" : "cancelled",
+      taskId: parsed.data.taskId,
+      to: parsed.data.action === "approve" ? "approved" : "cancelled",
       actor: "admin",
       actorLabel: "authenticated-admin",
-      summary: typeof body.note === "string" ? body.note : undefined,
+      summary: parsed.data.note,
     });
     return NextResponse.json({ task, executionEnabled: false });
   } catch (error) {
