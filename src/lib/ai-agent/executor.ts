@@ -71,7 +71,7 @@ export async function executeReadOnlyAgentTool(name: string, rawInput: unknown):
  * "ok" or "empty" on the second request; this verifies request availability, not upstream freshness or business-data completeness.
  */
 
-export async function executeReadOnlyAgentTask(taskId: string, precomputedResult?: unknown): Promise<{
+export async function executeReadOnlyAgentTask(taskId: string, precomputed?: { toolName: AgentToolName; input: unknown; result: unknown }): Promise<{
   taskId: string;
   status: "verified" | "unresolved";
   sourceStatus: string;
@@ -103,9 +103,13 @@ export async function executeReadOnlyAgentTask(taskId: string, precomputedResult
 
   try {
     // Share one fresh diagnostic result across source IDs returned by the same tool.
-    const result = precomputedResult === undefined
-      ? await executeAgentTool(task.tool.name, task.tool.input)
-      : precomputedResult;
+    const validatedInput = validateAgentToolInput(task.tool.name, task.tool.input);
+    const precomputedMatchesTask = precomputed
+      && precomputed.toolName === task.tool.name
+      && JSON.stringify(validateAgentToolInput(task.tool.name, precomputed.input)) === JSON.stringify(validatedInput);
+    const result = precomputedMatchesTask
+      ? precomputed.result
+      : await executeAgentTool(task.tool.name, validatedInput);
     const sources = result && typeof result === "object" && Array.isArray((result as { sources?: unknown }).sources)
       ? (result as { sources: unknown[] }).sources
       : [];
