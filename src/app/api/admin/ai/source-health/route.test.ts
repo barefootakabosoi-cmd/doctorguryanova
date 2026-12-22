@@ -56,7 +56,16 @@ describe("AI source health endpoint", () => {
     const response = await GET(request());
     const body = await response.json();
     expect(response.status).toBe(200);
-    expect(body.sources).toEqual([{ id: "metrika", ...buildMarketingContext.mock.results[0].value?.sourceQuality?.metrika }]);
+    expect(body.sources).toEqual([{
+      id: "metrika",
+      configured: true,
+      requestSucceeded: true,
+      dataReceived: false,
+      fresh: null,
+      complete: null,
+      status: "empty",
+      details: ["Пустой ответ не доказывает отсутствие спроса."],
+    }]);
     expect(body.overview).toBeUndefined();
     expect(response.headers.get("cache-control")).toContain("no-store");
   });
