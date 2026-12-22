@@ -4,7 +4,7 @@ import type { MetricValue, TrafficSourceRow, SearchQueryRow, SourceState } from 
 import { memo, invalidateCache } from "./cache";
 import { getPeriodInfo } from "./period";
 import { fetchSearchQueries } from "@/lib/metrika";
-import { fetchMetrika, getConfig } from "@/lib/metrika-client";
+import { fetchMetrika, getConfig, hasConfig } from "@/lib/metrika-client";
 import type { MarketingPeriod } from "./types";
 
 const METRIKA_CACHE_TTL = 120_000; // 2 min
@@ -29,8 +29,7 @@ export function normaliseSource(name: string): { id: string; label: string } {
 }
 
 function sourceStateFromResult(error?: string): SourceState {
-  const cfg = getConfig();
-  if (!cfg) {
+  if (!hasConfig()) {
     return { id: "metrika", label: "Яндекс.Метрика", status: "not-configured", message: "YANDEX_METRIKA_TOKEN или YANDEX_METRIKA_COUNTER_ID не заданы" };
   }
   if (error) {
@@ -57,7 +56,7 @@ export async function getMetrics(
   sourceState: SourceState;
 }> {
   const pi = getPeriodInfo(period);
-  const cfg = getConfig();
+  const cfg = await getConfig();
   if (!cfg) return { ...emptyMetrics(), sourceState: sourceStateFromResult() };
 
   const cacheKey = `metrika:metrics:${period}`;
