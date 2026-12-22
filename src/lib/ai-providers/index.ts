@@ -1,5 +1,6 @@
 // Provider router — selects the right implementation based on settings
 // Medical data filter is applied before sending any user message to an external AI provider.
+// Falls back to Vercel env vars for GigaChat if admin panel not configured.
 
 import type { ChatMessage, AIRecommendation } from "./types";
 import { loadSettings } from "./storage";
@@ -11,19 +12,41 @@ import { checkMedicalContent } from "./medical-filter";
 
 export async function chat(messages: ChatMessage[]): Promise<{ content: string; error?: string }> {
   const settings = await loadSettings();
-  if (!settings || !settings.enabled) {
-    return { content: "", error: "ИИ не настроен или отключён. Настройте подключение в разделе «Настройки ИИ»." };
+
+  // Try admin settings first, fall back to Vercel env vars for GigaChat
+  const providerId = settings?.providerId || "gigachat";
+  const enabled = settings?.enabled ?? true;
+  const model = settings?.model || "GigaChat:latest";
+
+  // Credentials: admin settings → Vercel env vars
+  const clientId = settings?.clientId || process.env.GIGACHAT_CLIENT_ID || "";
+  const apiKey = settings?.apiKey || process.env.GIGACHAT_CLIENT_SECRET || "";
+  const baseUrl = settings?.baseUrl || "";
+
+  if (!enabled) {
+    return { content: "", error: "ИИ отключён. Включите в разделе «Настройки ИИ»." };
+  }
+
+  const hasGigachatCreds = clientId && apiKey;
+  const hasOpenaiCreds = apiKey && baseUrl;
+
+  if (providerId === "gigachat" && !hasGigachatCreds) {
+    return { content: "", error: "GigaChat не настроен. Добавьте учетные данные в «Настройки ИИ» или задайте GIGACHAT_CLIENT_ID и GIGACHAT_CLIENT_SECRET в Vercel." };
+  }
+
+  if (providerId === "openai-compatible" && !hasOpenaiCreds) {
+    return { content: "", error: "API-ключ не настроен. Добавьте в «Настройки ИИ»." };
   }
 
   try {
     let result: { content: string };
 
-    if (settings.providerId === "gigachat") {
-      result = await gigachat.chatCompletion(messages, settings.model, settings.clientId, settings.apiKey);
-    } else if (settings.providerId === "openai-compatible") {
-      result = await openai.chatCompletion(messages, settings.model, settings.apiKey, settings.baseUrl);
+    if (providerId === "gigachat") {
+      result = await gigachat.chatCompletion(messages, model, clientId, apiKey);
+    } else if (providerId === "openai-compatible") {
+      result = await openai.chatCompletion(messages, model, apiKey, baseUrl);
     } else {
-      return { content: "", error: `Провайдер ${settings.providerId} не поддерживается` };
+      return { content: "", error: `Провайдер ${providerId} не поддерживается` };
     }
 
     return result;
