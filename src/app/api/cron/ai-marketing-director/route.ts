@@ -79,7 +79,7 @@ async function processSourceIssue(
     if (!existing || existing.status === "completed") {
       // A completed incident that reappears is a new incident, not a duplicate.
       await redis.del(key);
-      return processSourceIssue(redis, source, runId, toolName);
+      return processSourceIssue(redis, source, runId, toolName, verificationResult);
     }
     let current = existing;
     if (current.status === "running" && Date.now() - new Date(current.updatedAt).getTime() > 2 * 60 * 60 * 1000) {
@@ -174,6 +174,7 @@ async function runDailyCycle(trigger: "manual" | "cron") {
     return NextResponse.json({ error: "Could not claim the daily run safely." }, { status: 503 });
   }
 
+  const startedAt = new Date().toISOString();
   const results: Array<{ tool: string; status: "completed" | "failed"; taskId?: string }> = [];
   let alertsCreated = 0;
   const sourceTasks: Array<{ sourceId: string; taskId?: string; outcome: string; attempt?: number; sourceStatus?: string }> = [];
@@ -225,6 +226,7 @@ async function runDailyCycle(trigger: "manual" | "cron") {
   const runRecord = {
     id: runId,
     date: day,
+    startedAt,
     finishedAt: new Date().toISOString(),
     trigger,
     status: results.every(result => result.status === "completed") && unresolvedSourceTasks.length === 0
