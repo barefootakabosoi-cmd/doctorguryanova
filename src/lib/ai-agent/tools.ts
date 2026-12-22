@@ -85,11 +85,14 @@ export function getAgentToolManifest() {
   }));
 }
 
-export async function executeAgentTool(name: string, rawInput: unknown): Promise<unknown> {
+export function validateAgentToolInput(name: string, rawInput: unknown): Record<string, unknown> {
   const definition = AI_AGENT_TOOLS.find((tool) => tool.name === name);
   if (!definition) throw new Error("Инструмент не зарегистрирован.");
+  return definition.inputSchema.parse(rawInput) as Record<string, unknown>;
+}
 
-  const input = definition.inputSchema.parse(rawInput) as Record<string, unknown>;
+export async function executeAgentTool(name: string, rawInput: unknown): Promise<unknown> {
+  const input = validateAgentToolInput(name, rawInput);
   const period = (input.period || "30d") as MarketingPeriod;
 
   switch (name) {
