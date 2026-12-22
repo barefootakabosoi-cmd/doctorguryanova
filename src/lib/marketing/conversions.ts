@@ -311,12 +311,12 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
       }
 
       // ---- aggregate bookings by source (period-filtered) ----
-      for (const [, info] of srcMap) {
+      for (const [bookingId, info] of srcMap) {
         if (!inMoscowPeriod(info.createdAt, pi.currentStart, pi.currentEnd)) continue;
         const key = `${info.source}|||${info.landingPage}`;
         const row = aggMap.get(key) ?? { source: info.source, landingPage: info.landingPage, requests: 0, bookings: 0, paid: 0, revenueRub: 0, revenueComplete: true };
-        if (bookingIds.has([...srcMap.entries()].find(([, candidate]) => candidate === info)?.[0] || "")) row.bookings++;
-        else if (requestOnlyIds.has([...srcMap.entries()].find(([, candidate]) => candidate === info)?.[0] || "")) row.requests++;
+        if (bookingIds.has(bookingId)) row.bookings++;
+        else if (requestOnlyIds.has(bookingId)) row.requests++;
         aggMap.set(key, row);
       }
 
