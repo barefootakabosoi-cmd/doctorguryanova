@@ -25,7 +25,7 @@ export interface MetrikaResult {
  * Нужна, чтобы на проде сразу видеть точную причину пустого дайджеста.
  */
 export async function fetchSearchQueries(days = 14, limit = 50): Promise<MetrikaResult> {
-  const cfg = getConfig();
+  const cfg = await getConfig();
   if (!cfg) {
     return { queries: [], problem: "not-configured: задай YANDEX_METRIKA_TOKEN и YANDEX_METRIKA_COUNTER_ID в Vercel" };
   }
