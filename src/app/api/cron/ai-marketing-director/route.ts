@@ -95,7 +95,7 @@ async function processSourceIssue(
       return { taskId: current.id, outcome: "manual_review", attempt: current.attempts || 0 };
     }
     if ((current.status === "failed" || current.status === "proposed") && (current.attempts || 0) < MAX_AGENT_TASK_ATTEMPTS) {
-      const verification = await executeReadOnlyAgentTask(current.id, verificationResult);
+      const verification = await executeReadOnlyAgentTask(current.id, { toolName, input: { period: "30d" }, result: verificationResult });
       return {
         taskId: current.id,
         outcome: verification.status === "verified" ? "retried_verified" : "retried_unresolved",
@@ -124,7 +124,7 @@ async function processSourceIssue(
     });
 
     await redis.set(key, task.id, { ex: SOURCE_ALERT_TTL_SECONDS });
-    const verification = await executeReadOnlyAgentTask(task.id, verificationResult);
+    const verification = await executeReadOnlyAgentTask(task.id, { toolName, input: { period: "30d" }, result: verificationResult });
     return {
       taskId: task.id,
       outcome: verification.status === "verified" ? "created_and_verified" : "created_unresolved",
