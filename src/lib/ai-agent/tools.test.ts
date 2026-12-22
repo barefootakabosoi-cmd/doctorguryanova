@@ -57,7 +57,6 @@ describe("AI Marketing Director tool registry", () => {
       type: "tool_call",
       toolName: "unknown_tool",
       arguments: {},
-      code: "arbitrary",
     }))).toBeNull();
     expect(parseAgentToolDecision("not json")).toBeNull();
   });
