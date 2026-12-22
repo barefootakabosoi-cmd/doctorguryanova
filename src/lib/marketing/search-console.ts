@@ -1,5 +1,6 @@
 import type { MarketingPeriod, SearchQueryRow, SourceState } from "./types";
 import { getPeriodInfo } from "./period";
+import { getIntegrationCredentials } from "./integration-vault";
 
 export interface SearchProviderResult {
   rows: SearchQueryRow[];
@@ -15,9 +16,10 @@ function dateDaysAgo(days: number): string {
 }
 
 async function getAccessToken(): Promise<string> {
-  const clientId = process.env.GOOGLE_SEARCH_CONSOLE_CLIENT_ID;
-  const clientSecret = process.env.GOOGLE_SEARCH_CONSOLE_CLIENT_SECRET;
-  const refreshToken = process.env.GOOGLE_SEARCH_CONSOLE_REFRESH_TOKEN;
+  const stored = await getIntegrationCredentials("google-search-console").catch(() => null);
+  const clientId = stored?.clientId || process.env.GOOGLE_SEARCH_CONSOLE_CLIENT_ID;
+  const clientSecret = stored?.clientSecret || process.env.GOOGLE_SEARCH_CONSOLE_CLIENT_SECRET;
+  const refreshToken = stored?.refreshToken || process.env.GOOGLE_SEARCH_CONSOLE_REFRESH_TOKEN;
   if (!clientId || !clientSecret || !refreshToken) {
     throw new Error("Не заданы GOOGLE_SEARCH_CONSOLE_CLIENT_ID, CLIENT_SECRET и REFRESH_TOKEN.");
   }
@@ -53,11 +55,12 @@ async function getAccessToken(): Promise<string> {
 }
 
 export async function getGoogleSearchConsoleData(period: MarketingPeriod): Promise<SearchProviderResult> {
-  const siteUrl = process.env.GOOGLE_SEARCH_CONSOLE_SITE_URL || "https://doctorguryanova.ru/";
+  const siteUrl = (await getIntegrationCredentials("google-search-console").catch(() => null))?.siteUrl || process.env.GOOGLE_SEARCH_CONSOLE_SITE_URL || "https://doctorguryanova.ru/";
+  const stored = await getIntegrationCredentials("google-search-console").catch(() => null);
   const configured = Boolean(
-    process.env.GOOGLE_SEARCH_CONSOLE_CLIENT_ID &&
-    process.env.GOOGLE_SEARCH_CONSOLE_CLIENT_SECRET &&
-    process.env.GOOGLE_SEARCH_CONSOLE_REFRESH_TOKEN
+    (stored?.clientId || process.env.GOOGLE_SEARCH_CONSOLE_CLIENT_ID) &&
+    (stored?.clientSecret || process.env.GOOGLE_SEARCH_CONSOLE_CLIENT_SECRET) &&
+    (stored?.refreshToken || process.env.GOOGLE_SEARCH_CONSOLE_REFRESH_TOKEN)
   );
 
   if (!configured) {
