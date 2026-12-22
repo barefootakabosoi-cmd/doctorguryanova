@@ -119,7 +119,7 @@ async function processSourceIssue(
   attempt?: number;
   sourceStatus?: string;
 }> {
-  const safeId = source.id.replace(/[^a-z0-9_-]/gi, "_");
+  const safeId = createHash("sha256").update(source.id).digest("hex");
   const key = `ai:agent:alert:source:${safeId}`;
   const existingId = await redis.get<string>(key);
 
@@ -193,7 +193,11 @@ async function processSourceIssue(
   } catch {
     return { outcome: "failed" };
   } finally {
-    await redis.del(lockKey).catch(() => {});
+    await redis.eval(
+      'if redis.call("GET", KEYS[1]) == ARGV[1] then return redis.call("DEL", KEYS[1]) else return 0 end',
+      [lockKey],
+      [runId],
+    ).catch(() => {});
   }
 }
 /**
