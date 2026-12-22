@@ -7,7 +7,9 @@ import type { BookingRequestRecord, PaymentStatus, RequestStatus } from "@/lib/r
 const statusLabels: Record<RequestStatus, string> = {
   new: "Новая",
   contacted: "Связались",
-  confirmed: "Подтверждена",
+  confirmed: "Подтверждена / назначена",
+  completed: "Консультация проведена",
+  no_show: "Неявка",
   cancelled: "Отменена",
 };
 
