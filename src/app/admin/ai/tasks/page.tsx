@@ -56,6 +56,7 @@ interface MonitoringRun {
   status: "completed" | "attention_required"
   checks: Array<{ tool: string; status: "completed" | "failed" }>
   alertsCreated: number
+  seoIssueTasksCreated?: number
   verifiedSourceCount: number
   unresolvedSourceTaskCount: number
   executionScope: "read_only"
@@ -183,7 +184,8 @@ export default function AITasksPage() {
         const outcomes = Array.isArray(data.sourceTasks) ? data.sourceTasks : []
         const verified = outcomes.filter((item: { outcome?: string }) => ["created_and_verified", "retried_verified"].includes(item.outcome || "")).length
         const unresolved = Number(data.unresolvedSourceTaskCount || 0)
-        setNotice(`Цикл завершён: ${checks}/3 аналитических проверок; повторных проверок подтверждено: ${verified}; нерешённых проблем: ${unresolved}.`)
+        const seoTasks = Number(data.seoIssueTasksCreated || 0)
+        setNotice(`Цикл завершён: ${checks}/3 аналитических проверок; создано SEO-задач: ${seoTasks}; повторных проверок подтверждено: ${verified}; нерешённых проблем: ${unresolved}.`)
       }
       await Promise.all([loadTasks(), loadRuns(), loadSourceHealth()])
       if (selected) await loadAudit(selected)
@@ -298,7 +300,7 @@ export default function AITasksPage() {
                     <span className="ml-2 text-xs font-normal text-ink/50">{run.trigger === "manual" ? "Ручной запуск" : "Автоматический запуск"}</span>
                   </p>
                   <p className="mt-1 text-xs text-ink/55">
-                    Проверки: {run.checks.filter(item => item.status === "completed").length}/3 · подтверждено источников: {run.verifiedSourceCount} · нерешённых: {run.unresolvedSourceTaskCount}
+                    Проверки: {run.checks.filter(item => item.status === "completed").length}/3 · SEO-задач создано: {run.seoIssueTasksCreated || 0} · подтверждено источников: {run.verifiedSourceCount} · нерешённых: {run.unresolvedSourceTaskCount}
                   </p>
                 </div>
                 <span className={run.status === "completed" ? "text-xs text-pine" : "text-xs text-amber-800"}>
