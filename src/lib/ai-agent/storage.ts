@@ -7,7 +7,7 @@
 
 import { Redis } from "@upstash/redis";
 import { randomUUID } from "crypto";
-import type { AgentTask, AgentTaskAuditEntry, AgentTaskRisk, AgentTaskStatus, AgentTaskToolCall } from "./types";
+import type { AgentTask, AgentTaskAuditEntry, AgentTaskProposal, AgentTaskRisk, AgentTaskStatus, AgentTaskToolCall } from "./types";
 import { isAgentTaskTransitionAllowed, MAX_AGENT_TASK_ATTEMPTS } from "./types";
 import { checkMedicalContent } from "@/lib/ai-providers/medical-filter";
 
@@ -56,6 +56,7 @@ export async function createAgentTask(input: {
   createdBy: "ai" | "admin" | "system";
   status?: "proposed" | "awaiting_approval";
   tool?: AgentTaskToolCall;
+  proposal?: AgentTaskProposal;
   verificationSourceId?: string;
 }): Promise<AgentTask> {
   const title = boundedText(input.title, "title", 160);
@@ -67,6 +68,22 @@ export async function createAgentTask(input: {
   }
   if (input.risk === "medical_content") {
     throw new Error("ИИ не может создавать задачи на написание, редактирование или публикацию медицинского контента.");
+  }
+
+  if (input.proposal) {
+    if (!["technical_seo", "performance", "accessibility", "analytics"].includes(input.proposal.category)) {
+      throw new Error("Недопустимая категория технического предложения.");
+    }
+    if (!/^src\/(app|components|lib)\/[a-zA-Z0-9_./-]{1,180}$/.test(input.proposal.targetPath) || input.proposal.targetPath.includes("..")) {
+      throw new Error("Предложение может ссылаться только на безопасный путь внутри src/app, src/components или src/lib.");
+    }
+    if (!Array.isArray(input.proposal.evidence) || input.proposal.evidence.length > 5) {
+      throw new Error("В предложении допускается не более пяти ссылок на основания.");
+    }
+    const proposalText = [input.proposal.changeSummary, input.proposal.expectedImpact, ...input.proposal.evidence].join("\n");
+    if (checkMedicalContent(proposalText).blocked) {
+      throw new Error("Предложение содержит потенциальные персональные медицинские данные.");
+    }
   }
 
   if (input.verificationSourceId && !/^[a-z0-9:_-]{1,80}$/i.test(input.verificationSourceId)) {
@@ -103,6 +120,7 @@ export async function createAgentTask(input: {
     updatedAt: now,
     createdBy: input.createdBy,
     ...(input.tool ? { tool: input.tool, attempts: 0 } : {}),
+    ...(input.proposal ? { proposal: input.proposal } : {}),
     ...(input.verificationSourceId ? { verificationSourceId: input.verificationSourceId } : {}),
     ...(status === "awaiting_approval" ? { approval: { requestedAt: now } } : {}),
   };
