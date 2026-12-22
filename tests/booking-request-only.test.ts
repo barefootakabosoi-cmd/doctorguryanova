@@ -131,6 +131,16 @@ describe("Request-only (TEST_MODE=true)", () => {
     const tokenKeys = Object.keys(mockStore).filter((k) => k.startsWith("token:"));
     expect(tokenKeys).toHaveLength(0);
     expect(mockStore[`request:details:${body.id}`]).toBeDefined();
+
+    const telegramText = vi.mocked(sendTelegramMessage).mock.calls[0]?.[0] || "";
+    const emailHtml = vi.mocked(sendEmail).mock.calls[0]?.[0]?.html || "";
+    expect(telegramText).toContain("\\n");
+    expect(telegramText).toContain(body.id);
+    expect(telegramText).not.toContain("Ivan");
+    expect(telegramText).not.toContain("+7");
+    expect(emailHtml).toContain(body.id);
+    expect(emailHtml).not.toContain("Ivan");
+    expect(emailHtml).not.toContain("+7");
   });
 
   it("does not return accessToken in request-only mode", async () => {
