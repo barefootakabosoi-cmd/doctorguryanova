@@ -89,14 +89,15 @@ export async function chatCompletion(
   messages: ChatMessage[],
   model: string,
   clientId: string,
-  clientSecret: string
+  clientSecret: string,
+  maxTokens: number = 2048
 ): Promise<{ content: string }> {
   const token = await getAccessToken(clientId, clientSecret);
   const result = await chatRequest(token, {
     model,
     messages: messages.map(m => ({ role: m.role, content: m.content })),
     temperature: 0.3,
-    max_tokens: 2048,
+    max_tokens: Math.max(256, Math.min(8192, Math.floor(maxTokens))),
   });
   const content = result.choices?.[0]?.message?.content || "";
   return { content };
