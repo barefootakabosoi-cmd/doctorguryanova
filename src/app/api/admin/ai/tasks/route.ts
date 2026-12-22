@@ -3,6 +3,7 @@
  * This endpoint manages workflow state only; it does not execute actions.
  */
 import { NextRequest, NextResponse } from "next/server";
+import { Redis } from "@upstash/redis";
 import { z } from "zod";
 import { isAdminAuthorized } from "@/lib/admin-auth";
 import {
@@ -38,7 +39,27 @@ export async function GET(req: NextRequest) {
   if (!authorized(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
-    const taskId = new URL(req.url).searchParams.get("taskId");
+    const search = new URL(req.url).searchParams;
+    if (search.get("runs") === "1") {
+      const url = process.env.KV_REST_API_URL;
+      const token = process.env.KV_REST_API_TOKEN;
+      if (!url || !token) {
+        return NextResponse.json({ runs: [], error: "Run history storage is not configured." }, { status: 503 });
+      }
+      const redis = new Redis({ url, token });
+      const rawRuns = await redis.lrange("ai:agent:runs", 0, 49);
+      const runs = (rawRuns || []).flatMap((raw) => {
+        try {
+          const value = typeof raw === "string" ? JSON.parse(raw) : raw;
+          return value && typeof value.id === "string" ? [value] : [];
+        } catch {
+          return [];
+        }
+      });
+      return NextResponse.json({ runs, retentionDays: 90 });
+    }
+
+    const taskId = search.get("taskId");
     if (taskId) {
       const task = await getAgentTask(taskId);
       if (!task) return NextResponse.json({ error: "Task not found" }, { status: 404 });
