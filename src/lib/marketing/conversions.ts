@@ -312,8 +312,13 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
       if (!requestTruncated && !requestError) {
         const createdById = new Map<string, string>();
         for (const record of requestRecords) createdById.set(record.id, record.createdAt);
-        for (const record of bookingCreatedRecords) {
-          if (!createdById.has(record.id)) createdById.set(record.id, record.createdAt);
+        // Use booking records as a compatibility fallback only when that scan
+        // is complete. A truncated booking scan must not leak a partial count
+        // into the request-created total.
+        if (!bookingTruncated && !bookingError) {
+          for (const record of bookingCreatedRecords) {
+            if (!createdById.has(record.id)) createdById.set(record.id, record.createdAt);
+          }
         }
         const periodCreated = [...createdById.values()].filter(createdAt =>
           inMoscowPeriod(createdAt, pi.currentStart, pi.currentEnd)
