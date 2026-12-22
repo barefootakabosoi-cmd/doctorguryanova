@@ -1,6 +1,7 @@
 import type { SearchQueryRow } from "./types";
 import type { SearchProviderResult } from "./search-console";
 import { SITE_URL } from "@/lib/site";
+import { getIntegrationCredentials } from "./integration-vault";
 
 interface YandexHost {
   host_id?: string;
@@ -29,7 +30,8 @@ async function yandexGet<T>(url: string, token: string): Promise<T> {
 }
 
 export async function getYandexWebmasterData(): Promise<SearchProviderResult> {
-  const token = process.env.YANDEX_WEBMASTER_TOKEN;
+  const stored = await getIntegrationCredentials("yandex-webmaster").catch(() => null);
+  const token = stored?.token || process.env.YANDEX_WEBMASTER_TOKEN;
   const siteUrl = process.env.YANDEX_WEBMASTER_SITE_URL || SITE_URL;
   if (!token) {
     return {
