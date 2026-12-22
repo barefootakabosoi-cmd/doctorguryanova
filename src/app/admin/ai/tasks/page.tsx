@@ -65,6 +65,7 @@ export default function AITasksPage() {
   const [filter, setFilter] = useState<"all" | TaskStatus>("all")
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [monitorBusy, setMonitorBusy] = useState(false)
   const [error, setError] = useState("")
   const [notice, setNotice] = useState("")
 
@@ -101,6 +102,34 @@ export default function AITasksPage() {
   const active = tasks.find(task => task.id === selected) || null
   const pendingCount = tasks.filter(task => task.status === "awaiting_approval").length
 
+  async function runMonitoringCycle() {
+    setMonitorBusy(true); setError(""); setNotice("")
+    try {
+      const res = await fetch("/api/cron/ai-marketing-director", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || `Ошибка запуска: ${res.status}`)
+      if (data.skipped) {
+        setNotice("Ежедневный цикл уже запускался сегодня. Повторный запуск предотвращён.")
+      } else {
+        const checks = Array.isArray(data.results) ? data.results.filter((item: { status?: string }) => item.status === "completed").length : 0
+        const outcomes = Array.isArray(data.sourceTasks) ? data.sourceTasks : []
+        const verified = outcomes.filter((item: { outcome?: string }) => ["created_and_verified", "retried_verified"].includes(item.outcome || "")).length
+        const unresolved = Number(data.unresolvedSourceTaskCount || 0)
+        setNotice(`Цикл завершён: ${checks}/3 аналитических проверок; повторных проверок подтверждено: ${verified}; нерешённых проблем: ${unresolved}.`)
+      }
+      await loadTasks()
+      if (selected) await loadAudit(selected)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Не удалось запустить мониторинг")
+    } finally {
+      setMonitorBusy(false)
+    }
+  }
+
   async function changeTask(task: AgentTask, action: "approve" | "cancel") {
     const prompt = action === "approve"
       ? "Согласовать эту задачу? Это только зафиксирует разрешение. Никаких действий на сайте, в рекламе или во внешних сервисах запущено не будет."
@@ -133,14 +162,20 @@ export default function AITasksPage() {
           <h1 className="mt-2 font-serif text-3xl text-pine">Задачи и согласования</h1>
           <p className="mt-1 text-sm text-ink/60">Внутренний список задач директора и журнал решений.</p>
         </div>
-        <button onClick={() => { void loadTasks(); if (selected) void loadAudit(selected) }} disabled={loading || busy}
-          className="border border-pine/20 px-4 py-2 text-sm text-pine hover:bg-sage/30 disabled:opacity-50">
-          Обновить
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => void runMonitoringCycle()} disabled={monitorBusy || busy}
+            className="bg-pine px-4 py-2 text-sm font-medium text-white hover:bg-spruce disabled:opacity-50">
+            {monitorBusy ? "Проверяем…" : "Запустить мониторинг"}
+          </button>
+          <button onClick={() => { void loadTasks(); if (selected) void loadAudit(selected) }} disabled={loading || busy || monitorBusy}
+            className="border border-pine/20 px-4 py-2 text-sm text-pine hover:bg-sage/30 disabled:opacity-50">
+            Обновить
+          </button>
+        </div>
       </div>
 
       <div className="mb-6 rounded-sm border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-        <strong>Важно:</strong> согласование здесь не запускает исполнение. Изменение сайта, публикация, реклама, внешние действия и расходы отключены.
+        <strong>Границы автоматизации:</strong> ручной запуск выполняет только read-only проверки и повторные запросы к проблемным источникам. Он не меняет сайт, рекламу, публикации или внешние сервисы и не расходует бюджет. Согласование других задач само по себе ничего не запускает.
       </div>
 
       {error && <div role="alert" className="mb-4 rounded-sm border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
