@@ -275,6 +275,33 @@ export async function buildMarketingContext(period: string = "30d"): Promise<Mar
     };
   }
 
+  // Configuration is known independently from request outcome. Preserve that
+  // fact when an upstream request fails, rather than downgrading it to unknown.
+  const metrikaConfigured = Boolean(process.env.YANDEX_METRIKA_TOKEN && process.env.YANDEX_METRIKA_COUNTER_ID);
+  const redisConfigured = Boolean(process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN);
+  const gscConfigured = Boolean(
+    process.env.GOOGLE_SEARCH_CONSOLE_CLIENT_ID &&
+    process.env.GOOGLE_SEARCH_CONSOLE_CLIENT_SECRET &&
+    process.env.GOOGLE_SEARCH_CONSOLE_REFRESH_TOKEN
+  );
+  const webmasterConfigured = Boolean(process.env.YANDEX_WEBMASTER_TOKEN);
+
+  for (const id of ["metrika", "metrika-top-pages"]) {
+    if (ctx.sourceQuality[id]) ctx.sourceQuality[id].configured = metrikaConfigured;
+  }
+  for (const id of ["redis-booking", "redis-request", "redis-paid", "content-editorial"]) {
+    if (ctx.sourceQuality[id]) ctx.sourceQuality[id].configured = redisConfigured;
+  }
+  if (ctx.sourceQuality["google-search-console"]) {
+    ctx.sourceQuality["google-search-console"].configured = gscConfigured;
+  }
+  if (ctx.sourceQuality["yandex-webmaster"]) {
+    ctx.sourceQuality["yandex-webmaster"].configured = webmasterConfigured;
+  }
+  for (const id of ["seo-crawl", "content", "recommendations"]) {
+    if (ctx.sourceQuality[id]) ctx.sourceQuality[id].configured = true;
+  }
+
   return ctx;
 }
 
