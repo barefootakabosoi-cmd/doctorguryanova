@@ -69,10 +69,7 @@ async function processSourceIssue(
   const key = `ai:agent:alert:source:${safeId}`;
   const existingId = await redis.get<string>(key);
 
-  if (existingId) {
-    if (typeof existingId !== "string" || !/^agent-task-[a-f0-9-]{36}$/i.test(existingId)) {
-      return { outcome: "skipped" };
-    }
+  if (existingId && typeof existingId === "string" && /^agent-task-[a-f0-9-]{36}$/i.test(existingId)) {
     const existing = await getAgentTask(existingId);
     if (!existing) {
       await redis.del(key);
@@ -90,7 +87,10 @@ async function processSourceIssue(
     return { taskId: existing.id, outcome: "skipped", attempt: existing.attempts || 0 };
   }
 
-  const claimed = await redis.set(key, `creating:${runId}`, { nx: true, ex: SOURCE_ALERT_TTL_SECONDS });
+  // Remove legacy/stale placeholder values from the previous monitor version.
+  if (existingId) await redis.del(key);
+  const lockKey = `${key}:lock`;
+  const claimed = await redis.set(lockKey, runId, { nx: true, ex: 60 * 5 });
   if (!claimed) return { outcome: "skipped" };
 
   try {
@@ -113,8 +113,9 @@ async function processSourceIssue(
       sourceStatus: verification.sourceStatus,
     };
   } catch {
-    await redis.del(key).catch(() => {});
     return { outcome: "failed" };
+  } finally {
+    await redis.del(lockKey).catch(() => {});
   }
 }
 /**
