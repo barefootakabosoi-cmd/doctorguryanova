@@ -137,12 +137,14 @@ export async function buildMarketingContext(period: string = "30d"): Promise<Mar
     const content = await getContentData(p);
     const hasContent = content.articles.length > 0;
     ctx.contentAvailable = hasContent;
-    addSourceQuality(ctx.sourceQuality, content.sources, () => hasContent);
+    addSourceQuality(ctx.sourceQuality, content.sources, source => {
+      if (source.id === "content") return hasContent;
+      if (source.id === "metrika") return source.status === "ok" ? true : source.status === "empty" ? false : null;
+      return null;
+    });
     if (ctx.sourceQuality.content) {
-      // The article catalog is available, but page-stat coverage and editorial
-      // Redis reads do not expose enough metadata to assert full completeness.
       ctx.sourceQuality.content.complete = null;
-      ctx.sourceQuality.content.details.push("Каталог статей получен; полнота статистики посещаемости отдельно не подтверждена.");
+      ctx.sourceQuality.content.details.push("Каталог опубликованных статей получен; статистика посещаемости страниц проверяется отдельным источником.");
     }
     ctx.sourceQuality["content-editorial"] = {
       configured: Boolean(process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN),
