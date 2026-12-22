@@ -72,3 +72,7 @@ export const AGENT_TASK_TRANSITIONS: Record<AgentTaskStatus, AgentTaskStatus[]> 
 export function isAgentTaskTransitionAllowed(from: AgentTaskStatus, to: AgentTaskStatus): boolean {
   return AGENT_TASK_TRANSITIONS[from].includes(to);
 }
+
+export function isSourceVerificationSuccessful(status: unknown): boolean {
+  return status === "ok" || status === "empty";
+}
