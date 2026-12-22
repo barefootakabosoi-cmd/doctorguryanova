@@ -11,7 +11,7 @@ export function isAllowedTechnicalTargetPath(category: AgentTaskProposal["catego
     targetPath.includes("\\") ||
     targetPath.endsWith("/") ||
     !/^src\/[a-zA-Z0-9_./-]+\.(?:ts|tsx|js|jsx)$/.test(targetPath) ||
-    /(?:admin|api|booking|payment|auth|medical|patient|doctor|service|price)/i.test(targetPath)
+    /(?:admin|api|booking|payment|auth|medical|patient|doctor|service|price|integration|content|recommendation|request|appointment|contact|form)/i.test(targetPath)
   ) return false;
   if (category === "technical_seo" || category === "analytics") {
     return targetPath.startsWith("src/lib/marketing/") || targetPath === "src/app/robots.ts" || targetPath === "src/app/sitemap.ts";
