@@ -212,7 +212,7 @@ export interface StoredConversionData {
   attribution: {
     configured: boolean;
     message: string;
-    rows: Array<{ source: string; landingPage: string; bookings: number; paid: number; revenueRub: number | null }>;
+    rows: Array<{ source: string; landingPage: string; requests: number; bookings: number; paid: number; revenueRub: number | null }>;
   };
   notes: string[];
 }
