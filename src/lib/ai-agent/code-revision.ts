@@ -13,8 +13,20 @@ export function isAllowedTechnicalTargetPath(category: AgentTaskProposal["catego
     !/^src\/[a-zA-Z0-9_./-]+\.(?:ts|tsx|js|jsx)$/.test(targetPath) ||
     /(?:admin|api|booking|payment|auth|medical|patient|doctor|service|price|integration|content|recommendation|request|appointment|contact|form)/i.test(targetPath)
   ) return false;
-  if (category === "technical_seo" || category === "analytics") {
-    return targetPath.startsWith("src/lib/marketing/") || targetPath === "src/app/robots.ts" || targetPath === "src/app/sitemap.ts";
+  if (category === "technical_seo") {
+    return targetPath === "src/lib/marketing/seo.ts"
+      || targetPath === "src/app/robots.ts"
+      || targetPath === "src/app/sitemap.ts";
+  }
+  if (category === "analytics") {
+    return [
+      "src/lib/marketing/overview.ts",
+      "src/lib/marketing/conversions.ts",
+      "src/lib/marketing/metrika.ts",
+      "src/lib/marketing/search-console.ts",
+      "src/lib/marketing/yandex-webmaster.ts",
+      "src/lib/marketing/types.ts",
+    ].includes(targetPath);
   }
   if (category === "performance" || category === "accessibility") return targetPath.startsWith("src/components/");
   return false;
