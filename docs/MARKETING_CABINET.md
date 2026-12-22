@@ -28,6 +28,26 @@ Server-side client использует `YANDEX_METRIKA_TOKEN` и `YANDEX_METRIK
 
 Read-only Reports API использует `YANDEX_DIRECT_TOKEN` и необязательный `YANDEX_DIRECT_LOGIN`. Поддерживаются синхронный и асинхронный отчёты, ограниченное ожидание и разбор TSV. Токен не передаётся в браузер. Кабинет не создаёт и не изменяет кампании.
 
+### Google Search Console
+
+Read-only Search Analytics подключается через OAuth refresh token:
+- `GOOGLE_SEARCH_CONSOLE_CLIENT_ID`
+- `GOOGLE_SEARCH_CONSOLE_CLIENT_SECRET`
+- `GOOGLE_SEARCH_CONSOLE_REFRESH_TOKEN`
+- необязательно: `GOOGLE_SEARCH_CONSOLE_SITE_URL` (по умолчанию `https://doctorguryanova.ru/`).
+
+OAuth grant должен включать scope `https://www.googleapis.com/auth/webmasters.readonly`, а аккаунт — иметь доступ к указанному свойству Search Console. Запрос использует только финализированные данные за окно, заканчивающееся примерно за 3 дня до текущей даты. API может возвращать только наиболее значимые строки; полнота выборки не гарантируется. Эти данные не смешиваются с визитами Метрики.
+
+### Яндекс.Вебмастер
+
+Read-only популярные поисковые запросы подключаются через:
+- `YANDEX_WEBMASTER_TOKEN` — OAuth token;
+- необязательно: `YANDEX_WEBMASTER_USER_ID`;
+- необязательно: `YANDEX_WEBMASTER_HOST_ID`;
+- необязательно: `YANDEX_WEBMASTER_SITE_URL` (по умолчанию адрес сайта из конфигурации).
+
+Если user ID и host ID не заданы, сервер пытается определить пользователя и подтверждённый сайт по API. Используется метод популярных запросов: до 500 строк за последнюю неделю. Это не полная история за выбранные 30/90 дней; в данных и статусе источника указывается это ограничение.
+
 ### Redis
 
 `KV_REST_API_URL` и `KV_REST_API_TOKEN` используются только на сервере для:
