@@ -185,6 +185,8 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
     let paidError = false;
     // bookingId → { source, landingPage, createdAt } (all records, not just period)
     const srcMap = new Map<string, AttrInfo>();
+    const requestOnlyIds = new Set<string>();
+    const bookingIds = new Set<string>();
     // aggregated rows keyed by "source|||landingPage"
     const aggMap = new Map<string, { source: string; landingPage: string; bookings: number; paid: number; revenueRub: number; revenueComplete: boolean }>();
     const requestRecords: Array<{ id: string; createdAt: string; status: string }> = [];
@@ -236,6 +238,7 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
               if (info) {
                 srcMap.set(id, info);
                 bookingCreatedRecords.push({ id, createdAt: info.createdAt });
+                bookingIds.add(id);
               }
             }
           }
@@ -278,6 +281,11 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
         });
       }
 
+      // Request-only IDs are separated from actual bookings for truthful channel attribution.
+      for (const record of requestRecords) {
+        if (!bookingIds.has(record.id)) requestOnlyIds.add(record.id);
+      }
+
       // ---- period CRM funnel from request records (no patient fields are retained) ----
       if (!requestTruncated && !requestError) {
         const createdById = new Map<string, string>();
@@ -306,8 +314,9 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
       for (const [, info] of srcMap) {
         if (!inMoscowPeriod(info.createdAt, pi.currentStart, pi.currentEnd)) continue;
         const key = `${info.source}|||${info.landingPage}`;
-        const row = aggMap.get(key) ?? { source: info.source, landingPage: info.landingPage, bookings: 0, paid: 0, revenueRub: 0, revenueComplete: true };
-        row.bookings++;
+        const row = aggMap.get(key) ?? { source: info.source, landingPage: info.landingPage, requests: 0, bookings: 0, paid: 0, revenueRub: 0, revenueComplete: true };
+        if (bookingIds.has([...srcMap.entries()].find(([, candidate]) => candidate === info)?.[0] || "")) row.bookings++;
+        else if (requestOnlyIds.has([...srcMap.entries()].find(([, candidate]) => candidate === info)?.[0] || "")) row.requests++;
         aggMap.set(key, row);
       }
 
@@ -349,7 +358,7 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
                 const source = srcInfo?.source ?? "Источник не указан";
                 const landingPage = srcInfo?.landingPage ?? "";
                 const key = `${source}|||${landingPage}`;
-                const row = aggMap.get(key) ?? { source, landingPage, bookings: 0, paid: 0, revenueRub: 0, revenueComplete: true };
+                const row = aggMap.get(key) ?? { source, landingPage, requests: 0, bookings: 0, paid: 0, revenueRub: 0, revenueComplete: true };
                 // Keep the existing "paid" count limited to non-refunded payments.
                 if (completed) row.paid++;
                 aggMap.set(key, row);
@@ -389,7 +398,7 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
             const landingPage = srcInfo?.landingPage ?? "";
             const key = `${source}|||${landingPage}`;
             const row = aggMap.get(key) ?? {
-              source, landingPage, bookings: 0, paid: 0, revenueRub: 0, revenueComplete: true,
+              source, landingPage, requests: 0, bookings: 0, paid: 0, revenueRub: 0, revenueComplete: true,
             };
             if (amount === null) {
               revenueComplete = false;
