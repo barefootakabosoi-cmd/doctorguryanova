@@ -1,0 +1,99 @@
+// GigaChat provider implementation
+// Uses existing gigachat.ts lib but with configurable credentials
+
+import https from "https";
+import type { ChatMessage } from "./types";
+
+function buildRequestOptions(base: https.RequestOptions): https.RequestOptions {
+  const caCert = process.env.GIGACHAT_CA_CERT;
+  if (caCert) return { ...base, ca: caCert };
+  return base;
+}
+
+function httpsRequest(options: https.RequestOptions, body?: string): Promise<{ status: number; data: any }> {
+  return new Promise((resolve, reject) => {
+    const req = https.request(options, (res) => {
+      let data = "";
+      res.on("data", (chunk) => (data += chunk));
+      res.on("end", () => {
+        try {
+          resolve({ status: res.statusCode || 0, data: data ? JSON.parse(data) : null });
+        } catch {
+          resolve({ status: res.statusCode || 0, data });
+        }
+      });
+    });
+    req.on("error", reject);
+    if (body) req.write(body);
+    req.end();
+  });
+}
+
+async function getAccessToken(clientId: string, clientSecret: string): Promise<string> {
+  const credentials = Buffer.from(`${clientSecret}:${clientId}`).toString("base64");
+  const { status, data } = await httpsRequest(
+    buildRequestOptions({
+      hostname: "ngw.devices.sberbank.ru",
+      port: 9443,
+      path: "/api/v2/oauth",
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Accept: "application/json",
+        Authorization: `Basic ${credentials}`,
+        RqUID: crypto.randomUUID(),
+      },
+    }),
+    new URLSearchParams({ scope: "GIGACHAT_API_PERS" }).toString()
+  );
+  if (status !== 200) throw new Error(`GigaChat auth error: ${status}`);
+  return data.access_token;
+}
+
+async function chatRequest(token: string, body: object): Promise<any> {
+  const payload = JSON.stringify(body);
+  const { status, data } = await httpsRequest(
+    buildRequestOptions({
+      hostname: "gigachat.devices.sberbank.ru",
+      port: 443,
+      path: "/api/v1/chat/completions",
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+        "Content-Length": Buffer.byteLength(payload),
+      },
+    }),
+    payload
+  );
+  if (status !== 200) throw new Error(`GigaChat API error: ${status} ${JSON.stringify(data)}`);
+  return data;
+}
+
+export async function chatCompletion(
+  messages: ChatMessage[],
+  model: string,
+  clientId: string,
+  clientSecret: string
+): Promise<{ content: string }> {
+  const token = await getAccessToken(clientId, clientSecret);
+  const result = await chatRequest(token, {
+    model,
+    messages: messages.map(m => ({ role: m.role, content: m.content })),
+    temperature: 0.3,
+    max_tokens: 2048,
+  });
+  const content = result.choices?.[0]?.message?.content || "";
+  return { content };
+}
+
+export async function testConnection(clientId: string, clientSecret: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const token = await getAccessToken(clientId, clientSecret);
+    if (!token) return { ok: false, error: "Не удалось получить токен доступа" };
+    return { ok: true };
+  } catch (err: any) {
+    return { ok: false, error: err.message || "Ошибка подключения к GigaChat" };
+  }
+}

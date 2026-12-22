@@ -1,0 +1,49 @@
+// OpenAI-compatible provider (works with DeepSeek, Kimi, Qwen, etc.)
+
+import type { ChatMessage } from "./types";
+
+export async function chatCompletion(
+  messages: ChatMessage[],
+  model: string,
+  apiKey: string,
+  baseUrl: string
+): Promise<{ content: string }> {
+  const url = `${baseUrl.replace(/\/$/, "")}/chat/completions`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model,
+      messages: messages.map(m => ({ role: m.role, content: m.content })),
+      temperature: 0.3,
+      max_tokens: 2048,
+    }),
+  });
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`API error ${res.status}: ${text.slice(0, 200)}`);
+  }
+
+  const data = await res.json();
+  const content = data.choices?.[0]?.message?.content || "";
+  return { content };
+}
+
+export async function testConnection(apiKey: string, baseUrl: string, model: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const result = await chatCompletion(
+      [{ role: "user", content: "Ответь OK", timestamp: new Date().toISOString() }],
+      model,
+      apiKey,
+      baseUrl
+    );
+    if (result.content) return { ok: true };
+    return { ok: false, error: "Пустой ответ от API" };
+  } catch (err: any) {
+    return { ok: false, error: err.message || "Ошибка подключения" };
+  }
+}

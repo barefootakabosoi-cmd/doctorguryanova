@@ -1,0 +1,125 @@
+// Provider router — selects the right implementation based on settings
+
+import type { ChatMessage, AIRecommendation } from "./types";
+import { loadSettings } from "./storage";
+import * as gigachat from "./gigachat";
+import * as openai from "./openai-compatible";
+import { buildMarketingContext, buildSystemPrompt } from "./context";
+import { saveRecommendation, listRecommendations, updateRecommendationStatus } from "./storage";
+
+export async function chat(messages: ChatMessage[]): Promise<{ content: string; error?: string }> {
+  const settings = await loadSettings();
+  if (!settings || !settings.enabled) {
+    return { content: "", error: "ИИ не настроен или отключён. Настройте подключение в разделе «Настройки ИИ»." };
+  }
+
+  try {
+    let result: { content: string };
+
+    if (settings.providerId === "gigachat") {
+      result = await gigachat.chatCompletion(messages, settings.model, settings.clientId, settings.apiKey);
+    } else if (settings.providerId === "openai-compatible") {
+      result = await openai.chatCompletion(messages, settings.model, settings.apiKey, settings.baseUrl);
+    } else {
+      return { content: "", error: `Провайдер ${settings.providerId} не поддерживается` };
+    }
+
+    return result;
+  } catch (err: any) {
+    return { content: "", error: err.message || "Ошибка при обращении к ИИ" };
+  }
+}
+
+export async function analyzeWithContext(userMessage: string, sessionHistory: ChatMessage[]): Promise<{
+  content: string;
+  error?: string;
+  recommendations?: AIRecommendation[];
+}> {
+  const ctx = await buildMarketingContext("30d");
+  const systemPrompt = buildSystemPrompt(ctx);
+
+  const messages: ChatMessage[] = [
+    { role: "system", content: systemPrompt, timestamp: new Date().toISOString() },
+    ...sessionHistory.slice(-20), // Keep last 20 messages for context
+    { role: "user", content: userMessage, timestamp: new Date().toISOString() },
+  ];
+
+  const result = await chat(messages);
+  return result;
+}
+
+export async function testProviderConnection(
+  providerId: string,
+  clientId: string,
+  apiKey: string,
+  baseUrl: string,
+  model: string
+): Promise<{ ok: boolean; error?: string }> {
+  if (providerId === "gigachat") {
+    return gigachat.testConnection(clientId, apiKey);
+  } else if (providerId === "openai-compatible") {
+    return openai.testConnection(apiKey, baseUrl, model);
+  }
+  return { ok: false, error: "Неизвестный провайдер" };
+}
+
+export async function generateRecommendations(): Promise<AIRecommendation[]> {
+  const ctx = await buildMarketingContext("30d");
+  const systemPrompt = buildSystemPrompt(ctx);
+  const existing = await listRecommendations();
+  const dismissedIds = new Set(existing.filter(r => r.status === "dismissed").map(r => r.id));
+
+  const messages: ChatMessage[] = [
+    {
+      role: "system",
+      content: systemPrompt + `\n\nНа основе данных составь список из 3-5 конкретных рекомендаций.
+Каждая рекомендация должна быть в формате JSON с полями: title, description, basis, priority (critical/high/medium/low), expectedEffect, effort (minimal/small/medium/significant), actions (массив строк), verificationMethod.
+Ответ должен быть ТОЛЬКО валидным JSON-массивом.`,
+      timestamp: new Date().toISOString(),
+    },
+    {
+      role: "user",
+      content: `Составь маркетинговые рекомендации на основе данных. ${existing.length > 0 ? "Уже есть рекомендации со статусами: " + existing.map(r => r.title + " (" + r.status + ")").join(", ") : ""}`,
+      timestamp: new Date().toISOString(),
+    },
+  ];
+
+  const result = await chat(messages);
+  if (result.error || !result.content) return [];
+
+  try {
+    const parsed = JSON.parse(result.content);
+    if (!Array.isArray(parsed)) return [];
+
+    const recs: AIRecommendation[] = [];
+    for (const item of parsed) {
+      if (!item.title || !item.description) continue;
+      const rec: AIRecommendation = {
+        id: `ai-rec-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        title: item.title,
+        description: item.description,
+        basis: item.basis || "На основе анализа данных сайта",
+        priority: item.priority || "medium",
+        expectedEffect: item.expectedEffect || "",
+        effort: item.effort || "medium",
+        actions: item.actions || [],
+        verificationMethod: item.verificationMethod || "",
+        status: "new",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      recs.push(rec);
+    }
+
+    // Save new recommendations
+    for (const rec of recs) {
+      await saveRecommendation(rec);
+    }
+
+    return recs;
+  } catch {
+    return [];
+  }
+}
+
+export { testConnection } from "./gigachat";
