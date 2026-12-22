@@ -9,6 +9,7 @@ import { Redis } from "@upstash/redis";
 import { randomUUID } from "crypto";
 import type { AgentTask, AgentTaskAuditEntry, AgentTaskRisk, AgentTaskStatus } from "./types";
 import { isAgentTaskTransitionAllowed } from "./types";
+import { checkMedicalContent } from "@/lib/ai-providers/medical-filter";
 
 const TASK_PREFIX = "ai:agent:task:";
 const TASK_INDEX = "ai:agent:tasks";
@@ -29,6 +30,9 @@ function boundedText(value: unknown, field: string, maxLength: number): string {
   const normalized = value.trim();
   if (!normalized || normalized.length > maxLength) {
     throw new Error(`${field}: длина должна быть от 1 до ${maxLength} символов.`);
+  }
+  if (checkMedicalContent(normalized).blocked) {
+    throw new Error(`${field}: текст содержит потенциальные персональные медицинские данные и не может быть сохранён.`);
   }
   return normalized;
 }
