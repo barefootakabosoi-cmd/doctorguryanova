@@ -30,6 +30,18 @@ interface AuditEntry {
   timestamp: string
   summary: string
 }
+interface MonitoringRun {
+  id: string
+  date: string
+  finishedAt: string
+  trigger: "manual" | "cron"
+  status: "completed" | "attention_required"
+  checks: Array<{ tool: string; status: "completed" | "failed" }>
+  alertsCreated: number
+  verifiedSourceCount: number
+  unresolvedSourceTaskCount: number
+  executionScope: "read_only"
+}
 
 const STATUS: Record<TaskStatus, string> = {
   proposed: "Предложена",
@@ -62,6 +74,8 @@ export default function AITasksPage() {
   const [tasks, setTasks] = useState<AgentTask[]>([])
   const [selected, setSelected] = useState<string | null>(null)
   const [audit, setAudit] = useState<AuditEntry[]>([])
+  const [runs, setRuns] = useState<MonitoringRun[]>([])
+  const [runsLoading, setRunsLoading] = useState(true)
   const [filter, setFilter] = useState<"all" | TaskStatus>("all")
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -83,6 +97,19 @@ export default function AITasksPage() {
     }
   }, [])
 
+  const loadRuns = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/ai/tasks?runs=1", { cache: "no-store" })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Не удалось загрузить историю мониторинга")
+      setRuns(Array.isArray(data.runs) ? data.runs : [])
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Не удалось загрузить историю мониторинга")
+    } finally {
+      setRunsLoading(false)
+    }
+  }, [])
+
   const loadAudit = useCallback(async (taskId: string) => {
     try {
       const res = await fetch(`/api/admin/ai/tasks?taskId=${encodeURIComponent(taskId)}`, { cache: "no-store" })
@@ -95,7 +122,7 @@ export default function AITasksPage() {
     }
   }, [])
 
-  useEffect(() => { void loadTasks() }, [loadTasks])
+  useEffect(() => { void loadTasks(); void loadRuns() }, [loadTasks, loadRuns])
   useEffect(() => { if (selected) void loadAudit(selected); else setAudit([]) }, [selected, loadAudit])
 
   const filtered = useMemo(() => filter === "all" ? tasks : tasks.filter(task => task.status === filter), [tasks, filter])
@@ -121,7 +148,7 @@ export default function AITasksPage() {
         const unresolved = Number(data.unresolvedSourceTaskCount || 0)
         setNotice(`Цикл завершён: ${checks}/3 аналитических проверок; повторных проверок подтверждено: ${verified}; нерешённых проблем: ${unresolved}.`)
       }
-      await loadTasks()
+      await Promise.all([loadTasks(), loadRuns()])
       if (selected) await loadAudit(selected)
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось запустить мониторинг")
@@ -180,6 +207,34 @@ export default function AITasksPage() {
 
       {error && <div role="alert" className="mb-4 rounded-sm border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
       {notice && <div role="status" className="mb-4 rounded-sm border border-sage bg-sage/20 p-3 text-sm text-pine">{notice}</div>}
+
+      <section className="mb-7 rounded-sm border border-pine/10 bg-white p-4" aria-label="История запусков мониторинга">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-serif text-xl text-pine">История мониторинга</h2>
+          <span className="text-xs text-ink/45">Хранение до 90 дней · последние 50 запусков</span>
+        </div>
+        {runsLoading ? <p className="mt-3 text-sm text-ink/50">Загрузка истории…</p> :
+          runs.length === 0 ? <p className="mt-3 text-sm text-ink/50">Запусков пока нет. История появится после первого завершённого цикла.</p> :
+          <ol className="mt-3 divide-y divide-pine/10">
+            {runs.map(run => (
+              <li key={run.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
+                <div>
+                  <p className="text-sm font-medium text-pine">
+                    {new Date(run.finishedAt).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" })}
+                    <span className="ml-2 text-xs font-normal text-ink/50">{run.trigger === "manual" ? "Ручной запуск" : "Автоматический запуск"}</span>
+                  </p>
+                  <p className="mt-1 text-xs text-ink/55">
+                    Проверки: {run.checks.filter(item => item.status === "completed").length}/3 · подтверждено источников: {run.verifiedSourceCount} · нерешённых: {run.unresolvedSourceTaskCount}
+                  </p>
+                </div>
+                <span className={run.status === "completed" ? "text-xs text-pine" : "text-xs text-amber-800"}>
+                  {run.status === "completed" ? "Завершён" : "Требует внимания"}
+                </span>
+              </li>
+            ))}
+          </ol>
+        }
+      </section>
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <label className="text-sm text-ink/70" htmlFor="task-filter">Показать:</label>
