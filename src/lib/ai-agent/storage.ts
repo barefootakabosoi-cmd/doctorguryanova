@@ -8,7 +8,7 @@
 import { Redis } from "@upstash/redis";
 import { randomUUID } from "crypto";
 import type { AgentTask, AgentTaskAuditEntry, AgentTaskRisk, AgentTaskStatus, AgentTaskToolCall } from "./types";
-import { isAgentTaskTransitionAllowed } from "./types";
+import { isAgentTaskTransitionAllowed, MAX_AGENT_TASK_ATTEMPTS } from "./types";
 import { checkMedicalContent } from "@/lib/ai-providers/medical-filter";
 
 const TASK_PREFIX = "ai:agent:task:";
@@ -200,7 +200,7 @@ export async function transitionAgentTask(input: {
   if (input.to === "running" && (task.risk !== "read_only" || !task.tool)) {
     throw new Error("Автоматически запускать можно только задачи с разрешённым read-only инструментом.");
   }
-  if (input.to === "running" && task.status === "failed" && (task.attempts || 0) >= 3) {
+  if (input.to === "running" && task.status === "failed" && (task.attempts || 0) >= MAX_AGENT_TASK_ATTEMPTS) {
     throw new Error("Исчерпан лимит автоматических повторных проверок этой задачи.");
   }
   if (input.to === "approved" && task.risk === "medical_content") {
@@ -225,6 +225,8 @@ export async function transitionAgentTask(input: {
       break;
     case "running":
       task.attempts = (task.attempts || 0) + 1;
+      task.resultSummary = undefined;
+      task.errorCode = undefined;
       event = "started";
       break;
     case "completed":
