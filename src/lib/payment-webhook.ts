@@ -265,10 +265,12 @@ export async function saveRefundState(
   bookingId: string,
   paymentId: string,
   amount: string,
-  currency: string
+  currency: string,
+  paidAt?: string,
 ): Promise<void> {
   const refundState: PaymentState = {
     status: "refunded",
+    ...(paidAt ? { paidAt } : {}),
     refundedAt: new Date().toISOString(),
     refundPaymentId: paymentId,
     telegram: null,
