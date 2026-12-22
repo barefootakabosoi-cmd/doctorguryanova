@@ -1,8 +1,9 @@
 /**
  * Redis persistence for AI Marketing Director tasks and their audit trail.
  *
- * This module persists task workflow state. Execution is handled separately
- * and is restricted to allowlisted read-only analytics tools.
+ * This module persists task workflow state. Read-only analytics may execute
+ * automatically; technical proposals require explicit admin approval and
+ * are limited to one-file draft PRs in isolated branches.
  */
 
 import { Redis } from "@upstash/redis";
