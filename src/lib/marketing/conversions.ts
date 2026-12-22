@@ -182,7 +182,7 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
           });
         } else {
           bookingsCount = bookingKeys.length;
-          sources.push({ id: "redis-booking", label: "Бронирования (Redis)", status: "ok" });
+          sources.push({ id: "redis-booking", label: "Бронирования (Redis)", status: bookingKeys.length > 0 ? "ok" : "empty" });
 
           if (bookingKeys.length > 0) {
             const values = await redis.mget(...bookingKeys);
@@ -212,6 +212,12 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
             if (info) srcMap.set(id, info);
           }
         }
+        sources.push({
+          id: "redis-request",
+          label: "Заявки (Redis)",
+          status: requestTruncated ? "partial" : requestKeys.length > 0 ? "ok" : "empty",
+          ...(requestTruncated ? { message: `превышен лимит SCAN (${SCAN_CAP}) — атрибуция обращений неполная` } : {}),
+        });
       } catch {
         requestError = true;
         requestTruncated = true;
@@ -270,7 +276,7 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
             }
           }
           paidSuccessful = successCount;
-          sources.push({ id: "redis-paid", label: "Оплаты (Redis)", status: "ok" });
+          sources.push({ id: "redis-paid", label: "Оплаты (Redis)", status: paidKeys.length > 0 ? "ok" : "empty" });
         }
       } catch {
         paidError = true;
@@ -308,12 +314,18 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
         );
       }
     } else {
-      sources.push({
-        id: "redis-booking",
-        label: "Бронирования (Redis)",
-        status: "not-configured",
-        message: "KV_REST_API_URL/KV_REST_API_TOKEN не заданы",
-      });
+      for (const [id, label] of [
+        ["redis-booking", "Бронирования (Redis)"],
+        ["redis-request", "Заявки (Redis)"],
+        ["redis-paid", "Оплаты (Redis)"],
+      ]) {
+        sources.push({
+          id,
+          label,
+          status: "not-configured",
+          message: "KV_REST_API_URL/KV_REST_API_TOKEN не заданы",
+        });
+      }
       notes.push("Redis не настроен — данные о бронированиях, оплатах и атрибуции недоступны");
     }
 
