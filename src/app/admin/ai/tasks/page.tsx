@@ -92,6 +92,7 @@ const date = (value: string) => new Date(value).toLocaleString("ru-RU", { dateSt
 
 export default function AITasksPage() {
   const [tasks, setTasks] = useState<AgentTask[]>([])
+  const [githubConfigured, setGithubConfigured] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
   const [audit, setAudit] = useState<AuditEntry[]>([])
   const [runs, setRuns] = useState<MonitoringRun[]>([])
@@ -113,6 +114,7 @@ export default function AITasksPage() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || `Ошибка загрузки: ${res.status}`)
       setTasks(Array.isArray(data.tasks) ? data.tasks : [])
+      setGithubConfigured(data.technicalPrConfigured === true)
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось загрузить задачи")
     } finally {
@@ -265,7 +267,7 @@ export default function AITasksPage() {
       </div>
 
       <div className="mb-6 rounded-sm border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-        <strong>Границы автоматизации:</strong> мониторинг выполняет только read-only проверки. Для согласованного технического предложения отдельная кнопка может подготовить изменение одного разрешённого файла в новой GitHub-ветке и открыть Draft PR. ИИ не сливает PR, не запускает деплой и не меняет production. Медицинский контент, платежи, бронирования, авторизация и админ-разделы исключены.
+        <strong>Границы автоматизации:</strong> мониторинг выполняет только read-only проверки. {githubConfigured ? "GitHub подключён: после отдельного согласования директор может подготовить изменение одного разрешённого файла в новой ветке и открыть Draft PR." : "GitHub-интеграция для создания Draft PR пока не настроена; добавьте серверные переменные AI_AGENT_GITHUB_TOKEN, AI_AGENT_GITHUB_REPOSITORY и AI_AGENT_GITHUB_BASE_BRANCH."} ИИ не сливает PR, не запускает деплой и не меняет production. Медицинский контент, платежи, бронирования, авторизация и админ-разделы исключены.
       </div>
 
       <section className="mb-7 rounded-sm border border-pine/10 bg-white p-4" aria-label="Качество источников данных">
