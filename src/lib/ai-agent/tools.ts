@@ -64,7 +64,7 @@ export function getAgentToolManifest() {
     description,
     risk,
     inputSchema: inputSchema instanceof z.ZodObject
-      ? inputSchema.toJSONSchema()
+      ? z.toJSONSchema(inputSchema)
       : {},
   }));
 }
