@@ -8,9 +8,9 @@ export function isAllowedTechnicalTargetPath(category: AgentTaskProposal["catego
     targetPath.length > 220 ||
     targetPath.includes("..") ||
     targetPath.startsWith("/") ||
-    targetPath.includes("\\\\") ||
+    targetPath.includes("\\") ||
     targetPath.endsWith("/") ||
-    !/^src\\/[a-zA-Z0-9_./-]+\\.(?:ts|tsx|js|jsx)$/.test(targetPath) ||
+    !/^src\/[a-zA-Z0-9_./-]+\.(?:ts|tsx|js|jsx)$/.test(targetPath) ||
     /(?:admin|api|booking|payment|auth|medical|patient|doctor|service|price)/i.test(targetPath)
   ) return false;
   if (category === "technical_seo" || category === "analytics") {
