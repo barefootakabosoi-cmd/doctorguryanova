@@ -205,6 +205,8 @@ export default function AITasksPage() {
                     {active.verificationSourceId && <div><dt className="text-xs text-ink/45">Контрольный источник</dt><dd className="mt-1 text-ink/80">{active.verificationSourceId}</dd></div>}
                     {active.attempts !== undefined && active.tool && <div><dt className="text-xs text-ink/45">Попытки выполнения</dt><dd className="mt-1 text-ink/80">{active.attempts} из 3</dd></div>}
                     {active.resultSummary && <div><dt className="text-xs text-ink/45">Результат</dt><dd className="mt-1 text-ink/80">{active.resultSummary}</dd></div>}
+                    {active.status === "failed" && active.verificationSourceId && (active.attempts || 0) < 3 && <div className="rounded-sm bg-amber-50 p-3 text-xs text-amber-900">Проблема пока не устранена. Повторная read-only проверка будет предпринята в следующем ежедневном цикле, не более трёх попыток.</div>}
+                    {active.status === "failed" && active.verificationSourceId && (active.attempts || 0) >= 3 && <div className="rounded-sm bg-red-50 p-3 text-xs text-red-800">Автоматические попытки исчерпаны. Требуется проверка администратором.</div>}
                   </dl>
 
                   {(active.status === "awaiting_approval" || active.status === "proposed") && (
