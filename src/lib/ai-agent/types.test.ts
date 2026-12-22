@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isAgentTaskTransitionAllowed } from "./types";
+import { isAgentTaskTransitionAllowed, isSourceVerificationSuccessful, MAX_AGENT_TASK_ATTEMPTS } from "./types";
 
 describe("AI agent task lifecycle", () => {
   it("allows only the declared forward transitions", () => {
@@ -18,5 +18,20 @@ describe("AI agent task lifecycle", () => {
     expect(isAgentTaskTransitionAllowed("completed", "running")).toBe(false);
     expect(isAgentTaskTransitionAllowed("failed", "approved")).toBe(false);
     expect(isAgentTaskTransitionAllowed("cancelled", "proposed")).toBe(false);
+  });
+});
+
+describe("read-only source verification", () => {
+  it("accepts only explicit healthy or valid-empty source states", () => {
+    expect(isSourceVerificationSuccessful("ok")).toBe(true);
+    expect(isSourceVerificationSuccessful("empty")).toBe(true);
+    expect(isSourceVerificationSuccessful("partial")).toBe(false);
+    expect(isSourceVerificationSuccessful("error")).toBe(false);
+    expect(isSourceVerificationSuccessful("not-configured")).toBe(false);
+    expect(isSourceVerificationSuccessful(undefined)).toBe(false);
+  });
+
+  it("uses a bounded retry count", () => {
+    expect(MAX_AGENT_TASK_ATTEMPTS).toBe(3);
   });
 });
