@@ -350,7 +350,8 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
                 const landingPage = srcInfo?.landingPage ?? "";
                 const key = `${source}|||${landingPage}`;
                 const row = aggMap.get(key) ?? { source, landingPage, bookings: 0, paid: 0, revenueRub: 0, revenueComplete: true };
-                row.paid++;
+                // Keep the existing "paid" count limited to non-refunded payments.
+                if (completed) row.paid++;
                 aggMap.set(key, row);
               }
               if (refundInPeriod) {
