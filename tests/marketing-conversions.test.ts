@@ -458,6 +458,44 @@ describe("getConversionsData — UTM attribution", () => {
     expect(googleRow!.bookings).toBe(0);\n    expect(googleRow!.requests).toBe(1); // rq1
   });
 
+  it("counts CRM status transitions by transition timestamp", async () => {
+    const now = new Date().toISOString();
+    const createdAt = new Date(Date.now() - 45 * 86400_000).toISOString();
+    const requestKeys = ["request:details:rq-old"];
+    const requestValues = [JSON.stringify({
+      id: "rq-old",
+      createdAt,
+      updatedAt: now,
+      status: "completed",
+      statusHistory: [
+        { status: "new", timestamp: createdAt },
+        { status: "contacted", timestamp: now },
+        { status: "completed", timestamp: now },
+      ],
+      attribution: { utm_source: "yandex", landingPage: "/" },
+    })];
+
+    redisMock.scan
+      .mockResolvedValueOnce(["0", []]) // booking:details
+      .mockResolvedValueOnce(["0", requestKeys])
+      .mockResolvedValueOnce(["0", []]); // paid
+    redisMock.mget
+      .mockResolvedValueOnce(requestValues)
+      .mockResolvedValueOnce([]);
+
+    await mockGoalConversions({
+      phoneClicks: { current: null, previous: null, changePct: null },
+      formSubmits: { current: null, previous: null, changePct: null },
+    });
+
+    const { getConversionsData } = await import("../src/lib/marketing/conversions");
+    const result = await getConversionsData("30d");
+
+    expect(result.funnel.requestsCreated).toBe(0);
+    expect(result.funnel.contacted).toBe(1);
+    expect(result.funnel.consultationsCompleted).toBe(1);
+  });
+
   it("paidAt outside period is not counted in attribution", async () => {
     const now = new Date().toISOString();
     const nowDate = new Date();
