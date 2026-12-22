@@ -18,7 +18,7 @@ export function getSourceQuality(
   source: SourceState,
   dataReceived: boolean | null = null,
 ): SourceQuality {
-  const configured = source.status === "not-configured" ? false : true;
+  const configured = source.status === "not-configured" ? false : source.status === "error" ? null : true;
   const requestSucceeded = source.status === "ok" || source.status === "empty" || source.status === "partial";
   const complete = source.status === "partial" || source.status === "error" || source.status === "not-configured"
     ? false
