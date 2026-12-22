@@ -17,7 +17,7 @@ export async function executeReadOnlyAgentTool(name: string, rawInput: unknown):
   taskId: string;
   result: unknown;
 }> {
-  if (!(name in TOOL_LABELS)) {
+  if (!Object.hasOwn(TOOL_LABELS, name)) {
     throw new Error("Исполнитель принимает только разрешённые read-only инструменты.");
   }
 
