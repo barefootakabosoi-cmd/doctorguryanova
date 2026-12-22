@@ -468,7 +468,7 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
       if (!bookingTruncated && !requestTruncated && !paidTruncated && !bookingError && !requestError && !paidError) {
         notes.push(
           "Атрибуция каналов: данные агрегированы по utm_source из booking:details:* и request:details:* за выбранный период (Europe/Moscow)",
-          "bookings включает обращения без оплаты (request-only записи) — учитываются новые записи с createdAt",
+          "attribution.rows.requests — request-only обращения без bookingId; attribution.rows.bookings — только реальные booking:details записи",
           "paid привязаны к bookingId — источник оплаты определяется по utm_source из booking:details",
         );
       }
