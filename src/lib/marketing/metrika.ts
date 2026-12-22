@@ -162,7 +162,11 @@ export async function getTopPagesWithSourceState(
     if (firstError) {
       return {
         pages: [],
-        sourceState: sourceStateFromResult(firstError.error || "Metrika top-pages response was empty"),
+        sourceState: {
+          ...sourceStateFromResult(firstError.error || "Metrika top-pages response was empty"),
+          id: "metrika-top-pages",
+          label: "Яндекс.Метрика — статистика страниц",
+        },
       };
     }
 
@@ -178,9 +182,14 @@ export async function getTopPagesWithSourceState(
 
     return {
       pages,
-      sourceState: pages.length > 0
-        ? sourceStateFromResult()
-        : { ...sourceStateFromResult(), status: "empty" as const, message: "Запрос к Метрике успешен, но страницы не возвращены." },
+      sourceState: {
+        ...sourceStateFromResult(),
+        id: "metrika-top-pages",
+        label: "Яндекс.Метрика — статистика страниц",
+        ...(pages.length === 0
+          ? { status: "empty" as const, message: "Запрос к Метрике успешен, но страницы не возвращены." }
+          : {}),
+      },
     };
   });
 }
