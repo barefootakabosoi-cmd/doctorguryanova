@@ -11,8 +11,8 @@ export async function getAdsData(period: MarketingPeriod): Promise<AdsData> {
   const cacheKey = `ads:data:${period}`;
   return memo(cacheKey, ADS_CACHE_TTL, async () => {
     const pi = getPeriodInfo(period);
-    let sources: SourceState[] = [directSourceState()];
-    const cfg = getDirectConfig();
+    const cfg = await getDirectConfig();
+    let sources: SourceState[] = [await directSourceState()];
 
     if (!cfg) {
       return {
