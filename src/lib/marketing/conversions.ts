@@ -188,11 +188,25 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
     // aggregated rows keyed by "source|||landingPage"
     const aggMap = new Map<string, { source: string; landingPage: string; bookings: number; paid: number; revenueRub: number; revenueComplete: boolean }>();
     const requestRecords: Array<{ id: string; createdAt: string; status: string }> = [];
+    const bookingCreatedRecords: Array<{ id: string; createdAt: string }> = [];
+    const moneyEvents = new Map<string, { paid: boolean; refunded: boolean }>();
+    const funnel = {
+      requestsCreated: null as number | null,
+      bookingsCreated: null as number | null,
+      contacted: null as number | null,
+      confirmed: null as number | null,
+      consultationsCompleted: null as number | null,
+      noShows: null as number | null,
+      cancelled: null as number | null,
+      paymentsSucceeded: null as number | null,
+      refunds: null as number | null,
+      revenueRub: null as number | null,
+    };
     let periodPaidCount = 0;
     let periodRefundCount = 0;
     let periodRevenueRub = 0;
     let revenueComplete = true;
-    const moneyRecordIds = new Set<string>();
+
 
     const redis = getRedis();
 
@@ -219,7 +233,10 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
             for (let i = 0; i < bookingKeys.length; i++) {
               const id = bookingKeys[i].slice("booking:details:".length);
               const info = extractAttr(values[i]);
-              if (info) srcMap.set(id, info);
+              if (info) {
+                srcMap.set(id, info);
+                bookingCreatedRecords.push({ id, createdAt: info.createdAt });
+              }
             }
           }
         }
@@ -301,7 +318,9 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
               const refundInPeriod = Boolean(refundedAt && inMoscowPeriod(refundedAt, pi.currentStart, pi.currentEnd));
               if (paidInPeriod) {
                 periodPaidCount++;
-                moneyRecordIds.add(bookingId);
+                const eventState = moneyEvents.get(bookingId) || { paid: false, refunded: false };
+                eventState.paid = true;
+                moneyEvents.set(bookingId, eventState);
                 const srcInfo = srcMap.get(bookingId);
                 const source = srcInfo?.source ?? "Источник не указан";
                 const landingPage = srcInfo?.landingPage ?? "";
@@ -312,7 +331,9 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
               }
               if (refundInPeriod) {
                 periodRefundCount++;
-                moneyRecordIds.add(bookingId);
+                const eventState = moneyEvents.get(bookingId) || { paid: false, refunded: false };
+                eventState.refunded = true;
+                moneyEvents.set(bookingId, eventState);
               }
             }
           }
