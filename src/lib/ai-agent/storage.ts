@@ -7,7 +7,7 @@
 
 import { Redis } from "@upstash/redis";
 import { randomUUID } from "crypto";
-import type { AgentTask, AgentTaskAuditEntry, AgentTaskRisk, AgentTaskStatus } from "./types";
+import type { AgentTask, AgentTaskAuditEntry, AgentTaskRisk, AgentTaskStatus, AgentTaskToolCall } from "./types";
 import { isAgentTaskTransitionAllowed } from "./types";
 import { checkMedicalContent } from "@/lib/ai-providers/medical-filter";
 
@@ -75,6 +75,7 @@ export async function createAgentTask(input: {
   risk: AgentTaskRisk;
   createdBy: "ai" | "admin";
   status?: "proposed" | "awaiting_approval";
+  tool?: AgentTaskToolCall;
 }): Promise<AgentTask> {
   const title = boundedText(input.title, "title", 160);
   const description = boundedText(input.description, "description", 2000);
@@ -85,6 +86,16 @@ export async function createAgentTask(input: {
   }
   if (input.risk === "medical_content") {
     throw new Error("ИИ не может создавать задачи на написание, редактирование или публикацию медицинского контента.");
+  }
+
+  if (input.tool) {
+    if (input.risk !== "read_only") throw new Error("Инструменты можно прикреплять только к read-only задачам.");
+    if (!["get_marketing_overview", "run_seo_audit", "get_conversion_summary"].includes(input.tool.name)) {
+      throw new Error("Инструмент не входит в разрешённый список.");
+    }
+    if (!input.tool.input || !["7d", "30d", "90d"].includes(input.tool.input.period)) {
+      throw new Error("Недопустимые параметры read-only инструмента.");
+    }
   }
 
   const status = input.status || "proposed";
@@ -103,6 +114,7 @@ export async function createAgentTask(input: {
     createdAt: now,
     updatedAt: now,
     createdBy: input.createdBy,
+    ...(input.tool ? { tool: input.tool } : {}),
     ...(status === "awaiting_approval" ? { approval: { requestedAt: now } } : {}),
   };
 
@@ -165,9 +177,8 @@ export async function transitionAgentTask(input: {
     throw new Error(`Недопустимый переход задачи: ${task.status} → ${input.to}.`);
   }
 
-  if (input.to === "approved" && task.risk === "read_only") {
-    // Read-only tasks do not require approval; keeping this transition explicit
-    // avoids silently treating an approval as execution permission.
+  if (input.to === "running" && (task.risk !== "read_only" || !task.tool)) {
+    throw new Error("Автоматически запускать можно только задачи с разрешённым read-only инструментом.");
   }
   if (input.to === "approved" && task.risk === "medical_content") {
     throw new Error("Задачи медицинского контента запрещены.");
