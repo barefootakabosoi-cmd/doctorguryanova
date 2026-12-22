@@ -495,10 +495,14 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
         paid: paidSuccessful,
         paymentStates: paidTotalKeys,
       },
+      funnel,
       attribution: {
         configured: attributionConfigured,
         message: attributionMessage,
-        rows: Array.from(aggMap.values()),
+        rows: Array.from(aggMap.values()).map(({ revenueComplete: _revenueComplete, ...row }) => ({
+          ...row,
+          revenueRub: _revenueComplete ? Math.round(row.revenueRub * 100) / 100 : null,
+        })),
       },
       notes,
     };
