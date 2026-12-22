@@ -24,14 +24,7 @@ const internalTaskInput = z.object({
   rationale: z.string().trim().min(1).max(1000),
 }).strict();
 
-type ToolDefinition = {
-  name: string;
-  description: string;
-  risk: "read_only" | "internal";
-  inputSchema: z.ZodTypeAny;
-};
-
-export const AI_AGENT_TOOLS: ToolDefinition[] = [
+export const AI_AGENT_TOOLS = [
   {
     name: "get_marketing_overview",
     description: "Получить агрегированный обзор маркетинга и посещаемости за 7, 30 или 90 дней.",
@@ -56,16 +49,14 @@ export const AI_AGENT_TOOLS: ToolDefinition[] = [
     risk: "internal",
     inputSchema: internalTaskInput,
   },
-];
+] as const;
 
 export function getAgentToolManifest() {
   return AI_AGENT_TOOLS.map(({ name, description, risk, inputSchema }) => ({
     name,
     description,
     risk,
-    inputSchema: inputSchema instanceof z.ZodObject
-      ? z.toJSONSchema(inputSchema)
-      : {},
+    inputSchema: z.toJSONSchema(inputSchema),
   }));
 }
 
