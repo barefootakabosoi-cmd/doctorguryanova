@@ -10,6 +10,7 @@ import { randomUUID } from "crypto";
 import type { AgentTask, AgentTaskAuditEntry, AgentTaskProposal, AgentTaskRisk, AgentTaskStatus, AgentTaskToolCall } from "./types";
 import { isAgentTaskTransitionAllowed, MAX_AGENT_TASK_ATTEMPTS } from "./types";
 import { checkMedicalContent } from "@/lib/ai-providers/medical-filter";
+import { isAllowedTechnicalTargetPath } from "./code-revision";
 
 const TASK_PREFIX = "ai:agent:task:";
 const TASK_INDEX = "ai:agent:tasks";
@@ -75,8 +76,8 @@ export async function createAgentTask(input: {
     if (!["technical_seo", "performance", "accessibility", "analytics"].includes(input.proposal.category)) {
       throw new Error("Недопустимая категория технического предложения.");
     }
-    if (!/^src\/(app|components|lib)\/[a-zA-Z0-9_./-]{1,180}$/.test(input.proposal.targetPath) || input.proposal.targetPath.includes("..")) {
-      throw new Error("Предложение может ссылаться только на безопасный путь внутри src/app, src/components или src/lib.");
+    if (!isAllowedTechnicalTargetPath(input.proposal.category, input.proposal.targetPath)) {
+      throw new Error("Целевой файл не входит в разрешённую область технических изменений для выбранной категории.");
     }
     if (!Array.isArray(input.proposal.evidence) || input.proposal.evidence.length > 5) {
       throw new Error("В предложении допускается не более пяти ссылок на основания.");
