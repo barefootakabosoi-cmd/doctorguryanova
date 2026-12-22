@@ -182,7 +182,7 @@ export async function executeAgentTool(name: string, rawInput: unknown): Promise
         rationale: input.rationale as string,
         risk: "internal",
         createdBy: "ai",
-        status: "proposed",
+        status: "awaiting_approval",
         proposal: {
           category: input.category as "technical_seo" | "performance" | "accessibility" | "analytics",
           targetPath: input.targetPath as string,
