@@ -188,7 +188,7 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
     const requestOnlyIds = new Set<string>();
     const bookingIds = new Set<string>();
     // aggregated rows keyed by "source|||landingPage"
-    const aggMap = new Map<string, { source: string; landingPage: string; bookings: number; paid: number; revenueRub: number; revenueComplete: boolean }>();
+    const aggMap = new Map<string, { source: string; landingPage: string; requests: number; bookings: number; paid: number; revenueRub: number; revenueComplete: boolean }>();
     const requestRecords: Array<{ id: string; createdAt: string; status: string }> = [];
     const bookingCreatedRecords: Array<{ id: string; createdAt: string }> = [];
     const moneyEvents = new Map<string, { paid: boolean; refunded: boolean }>();
