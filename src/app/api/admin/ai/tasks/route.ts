@@ -12,6 +12,7 @@ import {
   transitionAgentTask,
 } from "@/lib/ai-agent/storage";
 import type { AgentTaskRisk } from "@/lib/ai-agent/types";
+import { checkMedicalContent } from "@/lib/ai-providers/medical-filter";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -54,6 +55,16 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       error: "AI tasks for writing, editing, structuring or publishing medical content are prohibited.",
     }, { status: 403 });
+  }
+
+  // Task records must never become a side channel for patient information.
+  for (const field of ["title", "description", "rationale"] as const) {
+    if (typeof body[field] === "string" && checkMedicalContent(body[field] as string).blocked) {
+      return NextResponse.json({
+        error: "Task text appears to contain personal medical information and cannot be stored.",
+        blocked: true,
+      }, { status: 403 });
+    }
   }
 
   try {
