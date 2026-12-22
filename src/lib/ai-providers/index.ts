@@ -144,7 +144,7 @@ ${JSON.stringify(toolManifest)}
   let toolResult: unknown;
   let toolError: string | null = null;
   try {
-    if (decision.toolName === "create_internal_task") {
+    if (decision.toolName === "create_internal_task" || decision.toolName === "create_technical_proposal") {
       toolResult = await executeAgentTool(decision.toolName, decision.arguments);
     } else {
       toolResult = await executeReadOnlyAgentTool(decision.toolName, decision.arguments);
