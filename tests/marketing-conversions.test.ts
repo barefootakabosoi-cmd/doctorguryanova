@@ -451,11 +451,13 @@ describe("getConversionsData — UTM attribution", () => {
 
     const yandexRow = result.attribution.rows.find((r) => r.source === "yandex");
     expect(yandexRow).toBeDefined();
-    expect(yandexRow!.bookings).toBe(1); // b1\n    expect(yandexRow!.requests).toBe(1); // rq2
+    expect(yandexRow!.bookings).toBe(1); // b1
+    expect(yandexRow!.requests).toBe(1); // rq2
 
     const googleRow = result.attribution.rows.find((r) => r.source === "google");
     expect(googleRow).toBeDefined();
-    expect(googleRow!.bookings).toBe(0);\n    expect(googleRow!.requests).toBe(1); // rq1
+    expect(googleRow!.bookings).toBe(0);
+    expect(googleRow!.requests).toBe(1); // rq1
   });
 
   it("counts CRM status transitions by transition timestamp", async () => {
