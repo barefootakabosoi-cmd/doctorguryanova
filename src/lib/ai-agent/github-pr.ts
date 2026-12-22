@@ -14,13 +14,17 @@ export interface TechnicalPullRequestResult {
 }
 
 export function isGitHubCodeIntegrationConfigured(): boolean {
-  return Boolean(process.env.AI_AGENT_GITHUB_TOKEN && process.env.AI_AGENT_GITHUB_REPOSITORY && process.env.AI_AGENT_GITHUB_BASE_BRANCH);
+  return Boolean(
+    process.env.AI_AGENT_GITHUB_TOKEN?.trim() &&
+    process.env.AI_AGENT_GITHUB_REPOSITORY?.trim() &&
+    process.env.AI_AGENT_GITHUB_BASE_BRANCH?.trim()
+  );
 }
 
 function getConfig() {
-  const token = process.env.AI_AGENT_GITHUB_TOKEN;
-  const repository = process.env.AI_AGENT_GITHUB_REPOSITORY;
-  const baseBranch = process.env.AI_AGENT_GITHUB_BASE_BRANCH;
+  const token = process.env.AI_AGENT_GITHUB_TOKEN?.trim();
+  const repository = process.env.AI_AGENT_GITHUB_REPOSITORY?.trim();
+  const baseBranch = process.env.AI_AGENT_GITHUB_BASE_BRANCH?.trim();
   if (!token || !repository || !baseBranch) throw new Error("Интеграция GitHub для технических PR не настроена.");
   if (!/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(repository)) throw new Error("Некорректная настройка репозитория GitHub.");
   if (!/^[a-zA-Z0-9._/-]{1,100}$/.test(baseBranch) || baseBranch.includes("..")) throw new Error("Некорректная базовая ветка GitHub.");
