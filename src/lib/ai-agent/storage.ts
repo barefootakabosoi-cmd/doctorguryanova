@@ -184,6 +184,7 @@ export async function transitionAgentTask(input: {
     throw new Error("Задачи медицинского контента запрещены.");
   }
 
+  const previousStatus = task.status;
   const now = new Date().toISOString();
   task.status = input.to;
   task.updatedAt = now;
@@ -213,7 +214,37 @@ export async function transitionAgentTask(input: {
     default: throw new Error("Недопустимый статус задачи.");
   }
 
-  await redis.set(key, JSON.stringify(task), { ex: TASK_TTL_SECONDS });
-  await appendAudit(redis, task.id, event, input.actor, input.summary || `Статус изменён на ${input.to}.`);
+  const auditEntry: AgentTaskAuditEntry = {
+    id: randomUUID(),
+    taskId: task.id,
+    event,
+    actor: input.actor,
+    timestamp: now,
+    summary: boundedText(input.summary || `Статус изменён на ${input.to}.`, "summary", 500),
+  };
+
+  // Compare-and-set the task and append its audit entry in one Redis operation.
+  // Concurrent approve/cancel/start requests cannot overwrite one another.
+  const transitionScript = `
+    local raw = redis.call("GET", KEYS[1])
+    if not raw then return -1 end
+    local current = cjson.decode(raw)
+    if current.status ~= ARGV[1] then return -2 end
+    redis.call("SET", KEYS[1], ARGV[2], "EX", tonumber(ARGV[3]))
+    redis.call("LPUSH", KEYS[2], ARGV[4])
+    redis.call("LTRIM", KEYS[2], 0, tonumber(ARGV[5]) - 1)
+    redis.call("EXPIRE", KEYS[2], tonumber(ARGV[3]))
+    return 1
+  `;
+  const result = Number(await redis.eval(
+    transitionScript,
+    [key, `${AUDIT_PREFIX}${task.id}`],
+    [previousStatus, JSON.stringify(task), String(TASK_TTL_SECONDS), JSON.stringify(auditEntry), String(MAX_AUDIT_ENTRIES)]
+  ));
+
+  if (result === -1) throw new Error("Задача не найдена.");
+  if (result === -2) throw new Error("Задача уже была изменена другим запросом. Обновите список и повторите действие.");
+  if (result !== 1) throw new Error("Не удалось атомарно сохранить переход задачи.");
+
   return task;
 }
