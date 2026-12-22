@@ -39,6 +39,7 @@ interface AuditEntry {
 }
 interface SourceHealth {
   id: string
+  label: string
   configured: boolean | null
   requestSucceeded: boolean | null
   dataReceived: boolean | null
@@ -260,7 +261,7 @@ export default function AITasksPage() {
               return (
                 <article key={source.id} className="rounded-sm border border-pine/10 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-sm font-medium text-pine">{source.id}</h3>
+                    <h3 className="text-sm font-medium text-pine">{source.label}</h3>
                     <span className="text-xs text-ink/55">{status}</span>
                   </div>
                   <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-ink/60">
