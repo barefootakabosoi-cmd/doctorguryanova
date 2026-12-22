@@ -32,7 +32,14 @@ function httpsRequest(options: https.RequestOptions, body?: string): Promise<{ s
 }
 
 async function getAccessToken(clientId: string, clientSecret: string): Promise<string> {
-  const credentials = Buffer.from(`${clientSecret}:${clientId}`).toString("base64");
+  // GIGACHAT_CLIENT_SECRET may be base64-encoded (as stored in Vercel env vars)
+  let decodedSecret = clientSecret;
+  try {
+    decodedSecret = Buffer.from(clientSecret, "base64").toString("utf8");
+  } catch {
+    // If not valid base64, use as-is
+  }
+  const credentials = Buffer.from(`${decodedSecret}:${clientId}`).toString("base64");
   const { status, data } = await httpsRequest(
     buildRequestOptions({
       hostname: "ngw.devices.sberbank.ru",
