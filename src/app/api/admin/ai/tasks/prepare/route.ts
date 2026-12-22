@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { isAdminAuthorized } from "@/lib/admin-auth";
 import { getAgentTask, transitionAgentTask } from "@/lib/ai-agent/storage";
+import type { AgentTask } from "@/lib/ai-agent/types";
 import { isAllowedTechnicalTargetPath, parseGeneratedFileContent } from "@/lib/ai-agent/code-revision";
 import { createTechnicalDraftPullRequest, isGitHubCodeIntegrationConfigured, readTechnicalTargetFile, type TechnicalPullRequestResult } from "@/lib/ai-agent/github-pr";
 import { generateTechnicalFileRevision } from "@/lib/ai-providers";
@@ -36,8 +37,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Целевой файл не входит в разрешённую область технических изменений." }, { status: 403 });
   }
 
+  let runningTask: AgentTask;
   try {
-    await transitionAgentTask({
+    runningTask = await transitionAgentTask({
       taskId: task.id,
       to: "running",
       actor: "system",
@@ -60,7 +62,7 @@ export async function POST(req: NextRequest) {
     const fileContent = parseGeneratedFileContent(generated.content);
     if (fileContent === source.content) throw new Error("ИИ не предложил изменений: исходный файл возвращён без изменений.");
     if (checkMedicalContent(fileContent).blocked) throw new Error("Подготовленный файл заблокирован фильтром медицинских персональных данных.");
-    pullRequest = await createTechnicalDraftPullRequest({ task, fileSha: source.sha, fileContent });
+    pullRequest = await createTechnicalDraftPullRequest({ task: runningTask, fileSha: source.sha, fileContent });
   } catch (error) {
     await transitionAgentTask({
       taskId: task.id,
