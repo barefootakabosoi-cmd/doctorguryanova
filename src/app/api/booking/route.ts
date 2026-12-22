@@ -100,7 +100,7 @@ export async function POST(request: NextRequest) {
       });
 
       const tgOk = await sendTelegramMessage(
-        `📝 Новая заявка (не подтверждена)\\n🆔 ${requestId}\\n\\nОткройте защищённую админку, чтобы просмотреть заявку: https://doctorguryanova.ru/admin/requests`,
+        `📝 Новая заявка (не подтверждена)\n🆔 ${requestId}\n\nОткройте защищённую админку, чтобы просмотреть заявку: https://doctorguryanova.ru/admin/requests`,
         { disablePreview: true }
       );
       const emailOk = await sendEmail({
@@ -167,7 +167,7 @@ export async function POST(request: NextRequest) {
       });
 
       const tgOk = await sendTelegramMessage(
-        `🩺 Новая запись ожидает оплаты\\n🆔 ${bookingId}\\n\\nОткройте защищённую админку, чтобы просмотреть запись: https://doctorguryanova.ru/admin/requests`,
+        `🩺 Новая запись ожидает оплаты\n🆔 ${bookingId}\n\nОткройте защищённую админку, чтобы просмотреть запись: https://doctorguryanova.ru/admin/requests`,
         { disablePreview: true }
       );
       const emailOk = await sendEmail({
