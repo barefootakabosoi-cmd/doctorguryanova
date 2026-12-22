@@ -48,15 +48,24 @@ export async function GET(req: NextRequest) {
       }
       const redis = new Redis({ url, token });
       const rawRuns = await redis.lrange("ai:agent:runs", 0, 49);
+      const cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
       const runs = (rawRuns || []).flatMap((raw) => {
         try {
           const value = typeof raw === "string" ? JSON.parse(raw) : raw;
-          return value && typeof value.id === "string" ? [value] : [];
+          if (
+            !value ||
+            typeof value.id !== "string" ||
+            typeof value.finishedAt !== "string" ||
+            !Array.isArray(value.checks) ||
+            !Number.isFinite(Date.parse(value.finishedAt)) ||
+            Date.parse(value.finishedAt) < cutoff
+          ) return [];
+          return [value];
         } catch {
           return [];
         }
       });
-      return NextResponse.json({ runs, retentionDays: 90 });
+      return NextResponse.json({ runs, retentionDays: 90, limit: 50 });
     }
 
     const taskId = search.get("taskId");
