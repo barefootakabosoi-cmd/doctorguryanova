@@ -7,16 +7,7 @@ import { getIntegrationsData } from "@/lib/marketing/integrations";
 import { getConversionsData } from "@/lib/marketing/conversions";
 import { getPublicSettings } from "./storage";
 import type { SourceState } from "@/lib/marketing/types";
-
-export interface SourceQuality {
-  configured: boolean | null;
-  requestSucceeded: boolean | null;
-  dataReceived: boolean | null;
-  fresh: boolean | null;
-  complete: boolean | null;
-  status: string;
-  details: string[];
-}
+import { getSourceQuality, type SourceQuality } from "./source-quality";
 
 export interface MarketingContext {
   period: string;
@@ -38,38 +29,13 @@ export interface MarketingContext {
   generatedAt: string;
 }
 
-function sourceQuality(
-  source: SourceState,
-  dataReceived: boolean | null,
-): SourceQuality {
-  const configured = source.status !== "not-configured";
-  const requestSucceeded = source.status === "ok" || source.status === "empty" || source.status === "partial";
-  // A successful HTTP/API request does not prove that the returned dataset is complete.
-  // Completeness is only asserted by a source-specific check with known coverage.
-  const complete = source.status === "partial" || source.status === "error" || source.status === "not-configured"
-    ? false
-    : null;
-
-  return {
-    configured,
-    requestSucceeded,
-    dataReceived,
-    // Source timestamps currently describe collection/build time in some modules,
-    // not the upstream data's actual last-modified time. Do not claim freshness.
-    fresh: null,
-    complete,
-    status: source.status,
-    details: source.message ? [source.message] : [],
-  };
-}
-
 function addSourceQuality(
   target: Record<string, SourceQuality>,
   sources: SourceState[],
   hasData: (source: SourceState) => boolean | null = () => null,
 ): void {
   for (const source of sources) {
-    target[source.id] = sourceQuality(source, hasData(source));
+    target[source.id] = getSourceQuality(source, hasData(source));
   }
 }
 
@@ -289,7 +255,7 @@ export async function buildMarketingContext(period: string = "30d"): Promise<Mar
     const integrations = await getIntegrationsData();
     ctx.integrationsAvailable = integrations.integrations.some(i => i.status === "ok");
     for (const integration of integrations.integrations) {
-      const quality = sourceQuality(integration, false);
+      const quality = getSourceQuality(integration, false);
       // Integration status "partial" means credentials exist but no live
       // request has verified connectivity; unlike data-source partial scans.
       if (integration.status === "partial") quality.requestSucceeded = false;
