@@ -6,6 +6,8 @@ import { memo, invalidateCache } from "./cache";
 import { getPeriodInfo } from "./period";
 import { SITE_URL } from "@/lib/site";
 import { getPageStats, getSearchQueries } from "./metrika";
+import { getGoogleSearchConsoleData } from "./search-console";
+import { getYandexWebmasterData } from "./yandex-webmaster";
 import { Readable } from "node:stream";
 import type { RequestOptions } from "node:http";
 import type dns from "dns";
@@ -680,15 +682,17 @@ export async function getSeoData(
 
     const sources: SourceState[] = [
       { id: "seo-crawl", label: "SEO-аудит", status: "ok", updatedAt: new Date().toISOString() },
-      { id: "google-search-console", label: "Google Search Console", status: "not-configured", message: "GSC не подключён — данные недоступны" },
-      { id: "yandex-webmaster", label: "Яндекс.Вебмастер", status: "not-configured", message: "Яндекс.Вебмастер не подключён — данные недоступны" },
     ];
 
-    const [crawlResult, queries, pageStats] = await Promise.all([
+    const [crawlResult, metrikaQueries, pageStats, googleData, yandexData] = await Promise.all([
       crawlSitemap(signal),
       getSearchQueries(period, 30, signal),
       getPageStats(period, 50, signal),
+      getGoogleSearchConsoleData(period),
+      getYandexWebmasterData(),
     ]);
+    const queries = [...metrikaQueries, ...googleData.rows, ...yandexData.rows];
+    sources.push(googleData.source, yandexData.source);
 
     if (crawlResult.error) {
       sources[0] = { ...sources[0], status: "error", message: crawlResult.error };
