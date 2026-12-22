@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+import { AI_AGENT_TOOLS } from "./tools";
+
+describe("AI Marketing Director tool registry", () => {
+  it("exposes only the explicitly allowlisted tools", () => {
+    expect(AI_AGENT_TOOLS.map((tool) => tool.name)).toEqual([
+      "get_marketing_overview",
+      "run_seo_audit",
+      "get_conversion_summary",
+      "create_internal_task",
+    ]);
+  });
+
+  it("classifies analytics as read-only and task creation as internal", () => {
+    expect(AI_AGENT_TOOLS.slice(0, 3).every((tool) => tool.risk === "read_only")).toBe(true);
+    expect(AI_AGENT_TOOLS[3].risk).toBe("internal");
+  });
+
+  it("rejects unexpected arguments for analytics tools", () => {
+    const overview = AI_AGENT_TOOLS.find((tool) => tool.name === "get_marketing_overview")!;
+    expect(overview.inputSchema.safeParse({ period: "30d", command: "rm -rf" }).success).toBe(false);
+    expect(overview.inputSchema.safeParse({ period: "30d" }).success).toBe(true);
+    expect(overview.inputSchema.safeParse({ period: "365d" }).success).toBe(false);
+  });
+
+  it("requires bounded fields for internal task creation", () => {
+    const task = AI_AGENT_TOOLS.find((tool) => tool.name === "create_internal_task")!;
+    expect(task.inputSchema.safeParse({
+      title: "Проверить SEO",
+      description: "Проверить технические ошибки.",
+      rationale: "Есть данные аудита.",
+    }).success).toBe(true);
+    expect(task.inputSchema.safeParse({
+      title: "",
+      description: "Описание",
+      rationale: "Основание",
+    }).success).toBe(false);
+    expect(task.inputSchema.safeParse({
+      title: "Задача",
+      description: "Описание",
+      rationale: "Основание",
+      risk: "financial",
+    }).success).toBe(false);
+  });
+});
