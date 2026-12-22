@@ -33,10 +33,7 @@ const technicalProposalInput = z.object({
   changeSummary: z.string().trim().min(1).max(2000),
   expectedImpact: z.string().trim().min(1).max(500),
   evidence: z.array(z.string().trim().min(1).max(300)).max(5),
-}).strict().refine(
-  value => isAllowedTechnicalTargetPath(value.category, value.targetPath),
-  { path: ["targetPath"], message: "Целевой файл не входит в разрешённую область технических изменений." },
-);
+}).strict();
 
 export const AI_AGENT_TOOLS = [
   {
@@ -108,7 +105,17 @@ export function getAgentToolManifest() {
 export function validateAgentToolInput(name: string, rawInput: unknown): Record<string, unknown> {
   const definition = AI_AGENT_TOOLS.find((tool) => tool.name === name);
   if (!definition) throw new Error("Инструмент не зарегистрирован.");
-  return definition.inputSchema.parse(rawInput) as Record<string, unknown>;
+  const parsed = definition.inputSchema.parse(rawInput) as Record<string, unknown>;
+  if (
+    name === "create_technical_proposal" &&
+    !isAllowedTechnicalTargetPath(
+      parsed.category as "technical_seo" | "performance" | "accessibility" | "analytics",
+      parsed.targetPath as string,
+    )
+  ) {
+    throw new Error("Целевой файл не входит в разрешённую область технических изменений.");
+  }
+  return parsed;
 }
 
 export async function executeAgentTool(name: string, rawInput: unknown): Promise<unknown> {
