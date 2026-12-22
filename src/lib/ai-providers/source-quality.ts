@@ -1,4 +1,4 @@
-import type { SourceState } from "@/lib/marketing/types";
+import type { SourceState } from "../marketing/types";
 
 export interface SourceQuality {
   configured: boolean | null;
