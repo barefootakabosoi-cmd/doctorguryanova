@@ -1,6 +1,10 @@
-export const REQUEST_STATUSES = ["new", "contacted", "confirmed", "cancelled"] as const;
+export const REQUEST_STATUSES = ["new", "contacted", "confirmed", "completed", "no_show", "cancelled"] as const;
 export type RequestStatus = (typeof REQUEST_STATUSES)[number];
 export type PaymentStatus = "not_required" | "pending" | "paid" | "cancelled" | "refunded";
+export interface RequestStatusEvent {
+  status: RequestStatus;
+  timestamp: string;
+}
 export interface PaymentHistoryEvent {
   type: "payment.created" | "payment.succeeded" | "payment.canceled" | "refund.succeeded";
   paymentId: string;
@@ -38,6 +42,7 @@ export interface BookingRequestRecord {
   status: RequestStatus;
   createdAt: string;
   updatedAt: string;
+  statusHistory?: RequestStatusEvent[];
   kind?: "request" | "booking";
   paymentStatus?: PaymentStatus;
   paymentUpdatedAt?: string;
@@ -89,7 +94,13 @@ export async function createBookingRequest(
   input: Omit<BookingRequestRecord, "status" | "createdAt" | "updatedAt">,
 ): Promise<BookingRequestRecord> {
   const now = new Date().toISOString();
-  const record: BookingRequestRecord = { ...input, status: "new", createdAt: now, updatedAt: now };
+  const record: BookingRequestRecord = {
+    ...input,
+    status: "new",
+    createdAt: now,
+    updatedAt: now,
+    statusHistory: [{ status: "new", timestamp: now }],
+  };
   await redis.set(`request:details:${record.id}`, JSON.stringify(record), { ex: 86400 * 90 });
   return record;
 }
@@ -148,7 +159,12 @@ export async function updateBookingRequestStatus(
 ): Promise<BookingRequestRecord | null> {
   const existing = parseRecord(await redis.get(`request:details:${id}`));
   if (!existing) return null;
-  const updated = { ...existing, status, updatedAt: new Date().toISOString() };
+  const now = new Date().toISOString();
+  const statusHistory = [
+    ...(existing.statusHistory || [{ status: existing.status, timestamp: existing.updatedAt || existing.createdAt }]),
+    { status, timestamp: now },
+  ].slice(-30);
+  const updated = { ...existing, status, statusHistory, updatedAt: now };
   const remainingTtl = Math.max(300, Math.ceil((Date.parse(existing.createdAt) + 86400 * 90_000 - Date.now()) / 1000));
   await redis.set(`request:details:${id}`, JSON.stringify(updated), { ex: remainingTtl });
   return updated;
