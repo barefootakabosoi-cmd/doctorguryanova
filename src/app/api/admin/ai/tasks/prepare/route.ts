@@ -4,7 +4,7 @@ import { isAdminAuthorized } from "@/lib/admin-auth";
 import { getAgentTask, transitionAgentTask } from "@/lib/ai-agent/storage";
 import type { AgentTask } from "@/lib/ai-agent/types";
 import { isAllowedTechnicalTargetPath, parseGeneratedFileContent } from "@/lib/ai-agent/code-revision";
-import { createTechnicalDraftPullRequest, isGitHubCodeIntegrationConfigured, readTechnicalTargetFile, type TechnicalPullRequestResult } from "@/lib/ai-agent/github-pr";
+import { createTechnicalDraftPullRequest, getTechnicalPullRequestChecks, isGitHubCodeIntegrationConfigured, readTechnicalTargetFile, type TechnicalPullRequestResult } from "@/lib/ai-agent/github-pr";
 import { generateTechnicalFileRevision } from "@/lib/ai-providers";
 import { checkMedicalContent } from "@/lib/ai-providers/medical-filter";
 
@@ -12,6 +12,29 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 const requestSchema = z.object({ taskId: z.string().regex(/^agent-task-[a-f0-9-]{36}$/i) }).strict();
+
+export async function GET(req: NextRequest) {
+  if (!isAdminAuthorized(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const taskId = new URL(req.url).searchParams.get("taskId") || "";
+  if (!/^agent-task-[a-f0-9-]{36}$/i.test(taskId)) return NextResponse.json({ error: "Invalid task ID" }, { status: 400 });
+  if (!isGitHubCodeIntegrationConfigured()) return NextResponse.json({ error: "GitHub-интеграция для технических PR не настроена." }, { status: 503 });
+  const task = await getAgentTask(taskId);
+  if (!task) return NextResponse.json({ error: "Task not found" }, { status: 404 });
+  if (task.risk !== "internal" || !task.proposal || !task.resultSummary) {
+    return NextResponse.json({ error: "У задачи нет созданного технического Draft PR." }, { status: 409 });
+  }
+  const match = task.resultSummary.match(/Draft PR #(\\d+)/);
+  const pullRequestNumber = match ? Number(match[1]) : 0;
+  if (!Number.isInteger(pullRequestNumber) || pullRequestNumber < 1) {
+    return NextResponse.json({ error: "Не удалось определить номер Draft PR из результата задачи." }, { status: 409 });
+  }
+  try {
+    const checks = await getTechnicalPullRequestChecks(pullRequestNumber);
+    return NextResponse.json({ taskId, pullRequestNumber, checks, checkedAt: new Date().toISOString() });
+  } catch {
+    return NextResponse.json({ error: "Не удалось получить состояние CI из GitHub." }, { status: 502 });
+  }
+}
 
 export async function POST(req: NextRequest) {
   if (!isAdminAuthorized(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
