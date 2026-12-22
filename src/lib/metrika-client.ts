@@ -1,12 +1,11 @@
 // Minimal shared Yandex Metrika API client
+import { getIntegrationCredentials } from "@/lib/marketing/integration-vault";
 // Server-only — used by marketing/metrika.ts and src/lib/metrika.ts
 
 interface MetrikaConfig {
   token: string;
   counterId: string;
 }
-
-import { getIntegrationCredentials } from "@/lib/marketing/integration-vault";
 
 let configCache: { value: MetrikaConfig | null; expiresAt: number } | null = null;
 
