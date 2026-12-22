@@ -266,16 +266,16 @@ export function buildSystemPrompt(ctx: MarketingContext): string {
 - Учитывай, что это частная практика с ограниченным бюджетом.
 - Приоритет — органическое продвижение и точечная оптимизация.
 
-${hasData ? "Вот текущие данные сайта для анализа (сгенерировано " + ctx.generatedAt + "):\\n" : "Данные проекта пока недоступны. Отвечай на общие вопросы по маркетингу.\\n"}
+${hasData ? "Вот текущие данные сайта для анализа (сгенерировано " + ctx.generatedAt + "):\n" : "Данные проекта пока недоступны. Отвечай на общие вопросы по маркетингу.\n"}
 КАЧЕСТВО И ДОСТУПНОСТЬ ИСТОЧНИКОВ (JSON):
 ${quality}
 
-${ctx.overviewAvailable ? "📊 ОБЗОР ПОСЕЩАЕМОСТИ:\\n" + ctx.overview + "\\n" : "📊 Надёжные данные о посещаемости недоступны.\\n"}
-${ctx.seoAvailable ? "🔍 SEO-ДАННЫЕ:\\n" + ctx.seo + "\\n" : "🔍 Проверенные SEO-данные недоступны или неполны.\\n"}
-${ctx.contentAvailable ? "📄 КОНТЕНТ:\\n" + ctx.content + "\\n" : ""}
-${ctx.conversionsAvailable ? "🎯 КОНВЕРСИИ:\\n" + ctx.conversions + "\\n" : "🎯 Надёжные данные о конверсиях недоступны.\\n"}
-${ctx.recommendationsAvailable ? "💡 СУЩЕСТВУЮЩИЕ РЕКОМЕНДАЦИИ:\\n" + ctx.recommendations + "\\n" : ""}
-${ctx.integrationsAvailable ? "🔌 ИНТЕГРАЦИИ:\\n" + ctx.integrations + "\\n" : "🔌 Ни одна интеграция пока не подтверждена реальным успешным запросом.\\n"}
+${ctx.overviewAvailable ? "📊 ОБЗОР ПОСЕЩАЕМОСТИ:\n" + ctx.overview + "\n" : "📊 Надёжные данные о посещаемости недоступны.\n"}
+${ctx.seoAvailable ? "🔍 SEO-ДАННЫЕ:\n" + ctx.seo + "\n" : "🔍 Проверенные SEO-данные недоступны или неполны.\n"}
+${ctx.contentAvailable ? "📄 КОНТЕНТ:\n" + ctx.content + "\n" : ""}
+${ctx.conversionsAvailable ? "🎯 КОНВЕРСИИ:\n" + ctx.conversions + "\n" : "🎯 Надёжные данные о конверсиях недоступны.\n"}
+${ctx.recommendationsAvailable ? "💡 СУЩЕСТВУЮЩИЕ РЕКОМЕНДАЦИИ:\n" + ctx.recommendations + "\n" : ""}
+${ctx.integrationsAvailable ? "🔌 ИНТЕГРАЦИИ:\n" + ctx.integrations + "\n" : "🔌 Ни одна интеграция пока не подтверждена реальным успешным запросом.\n"}
 
 Формат ответа:
 1. Сначала краткий вывод по ситуации.
