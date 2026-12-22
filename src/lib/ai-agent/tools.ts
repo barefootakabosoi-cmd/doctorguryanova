@@ -66,10 +66,11 @@ export function parseAgentToolDecision(content: string) {
     const raw = JSON.parse(content.trim());
     const parsed = toolDecisionSchema.safeParse(raw);
     if (!parsed.success) return null;
-    if (parsed.data.type === "tool_call" && !AI_AGENT_TOOLS.some((tool) => tool.name === parsed.data.toolName)) {
+    const decision = parsed.data;
+    if (decision.type === "tool_call" && !AI_AGENT_TOOLS.some((tool) => tool.name === decision.toolName)) {
       return null;
     }
-    return parsed.data;
+    return decision;
   } catch {
     return null;
   }
