@@ -9,6 +9,7 @@ describe("AI agent task lifecycle", () => {
     expect(isAgentTaskTransitionAllowed("approved", "running")).toBe(true);
     expect(isAgentTaskTransitionAllowed("running", "completed")).toBe(true);
     expect(isAgentTaskTransitionAllowed("running", "failed")).toBe(true);
+    expect(isAgentTaskTransitionAllowed("failed", "running")).toBe(true);
   });
 
   it("does not allow skipping approval or restarting terminal tasks", () => {
