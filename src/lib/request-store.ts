@@ -17,7 +17,15 @@ export interface BookingRequestRecord {
   name: string;
   phone: string;
   email: string;
-  symptoms?: string;
+  // Анкета пациента
+  reason: string;
+  complaints: string;
+  duration?: string;
+  diagnoses?: string;
+  medications?: string;
+  examinations?: string;
+  additional?: string;
+  // Атрибуция
   attribution?: {
     utm_source?: string;
     utm_medium?: string;

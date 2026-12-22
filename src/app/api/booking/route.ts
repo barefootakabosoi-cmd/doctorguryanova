@@ -17,6 +17,18 @@ const redis = new Redis({
   token: process.env.KV_REST_API_TOKEN || "",
 })
 
+function buildQuestionnaireBlock(body: any): string {
+  const parts: string[] = [];
+  if (body.reason) parts.push(`🎯 Причина: ${body.reason}`);
+  if (body.complaints) parts.push(`🩺 Жалобы: ${body.complaints}`);
+  if (body.duration) parts.push(`⏱ Длительность: ${body.duration}`);
+  if (body.diagnoses) parts.push(`📋 Диагнозы: ${body.diagnoses}`);
+  if (body.medications) parts.push(`💊 Препараты: ${body.medications}`);
+  if (body.examinations) parts.push(`🔬 Обследования: ${body.examinations}`);
+  if (body.additional) parts.push(`📝 Дополнительно: ${body.additional}`);
+  return parts.join("\n");
+}
+
 export async function POST(request: NextRequest) {
   const guard = previewGuard();
   if (guard) return guard;
@@ -39,10 +51,16 @@ export async function POST(request: NextRequest) {
     const body = parsed.data
     const { date, time, consent } = body
     const direction = esc(body.direction)
-    const symptoms = esc(body.symptoms)
     const name = esc(body.name)
     const phone = esc(body.phone)
     const email = esc(body.email)
+    const reason = esc(body.reason || "")
+    const complaints = esc(body.complaints || "")
+    const duration = esc(body.duration || "")
+    const diagnoses = esc(body.diagnoses || "")
+    const medications = esc(body.medications || "")
+    const examinations = esc(body.examinations || "")
+    const additional = esc(body.additional || "")
 
     const hp = honeypotReject(body);
     if (hp) return hp;
@@ -73,6 +91,8 @@ export async function POST(request: NextRequest) {
       return Response.json({ error: "Неизвестная услуга. Выберите услугу из списка." }, { status: 400 });
     }
 
+    const questionnaireBlock = buildQuestionnaireBlock(body);
+
     if (isTestMode) {
       const requestId = "RQ-" + generateBookingId().slice(3);
       await createBookingRequest(redis, {
@@ -83,12 +103,18 @@ export async function POST(request: NextRequest) {
         name,
         phone,
         email,
-        symptoms,
+        reason,
+        complaints,
+        duration,
+        diagnoses,
+        medications,
+        examinations,
+        additional,
         attribution: body.attribution,
       });
 
       const tgOk = await sendTelegramMessage(
-        `📝 Новая заявка (не подтверждена)\n\n👤 ${name}\n📞 ${phone}\n📧 ${email || "не указан"}\n📋 ${direction}\n📅 ${date} в ${time}\n🆔 ${requestId}\n📝 ${symptoms || "нет жалоб"}`
+        `📝 Новая заявка (не подтверждена)\n\n👤 ${name}\n📞 ${phone}\n📧 ${email || "не указан"}\n📋 ${direction}\n📅 ${date} в ${time}\n🆔 ${requestId}\n${questionnaireBlock}`
       );
       const emailOk = await sendEmail({
         subject: `Заявка: ${name} — ${direction} (не подтверждена)`,
@@ -98,8 +124,14 @@ export async function POST(request: NextRequest) {
           <p><b>Телефон:</b> ${phone}</p>
           <p><b>Email:</b> ${email || "не указан"}</p>
           <p><b>Направление:</b> ${direction}</p>
-          <p><b>Желаемая дата и время:</b> ${date} в ${time}</p>
-          <p><b>Симптомы:</b> ${symptoms || "не указаны"}</p>
+          <p><b>Дата и время:</b> ${date} в ${time}</p>
+          <p><b>Причина обращения:</b> ${reason}</p>
+          <p><b>Жалобы:</b> ${complaints}</p>
+          ${duration ? `<p><b>Длительность:</b> ${duration}</p>` : ""}
+          ${diagnoses ? `<p><b>Диагнозы:</b> ${diagnoses}</p>` : ""}
+          ${medications ? `<p><b>Препараты:</b> ${medications}</p>` : ""}
+          ${examinations ? `<p><b>Обследования:</b> ${examinations}</p>` : ""}
+          ${additional ? `<p><b>Дополнительно:</b> ${additional}</p>` : ""}
           <p><b>ID заявки:</b> ${requestId}</p>
           <p><i>Пациент не оплатил — свяжитесь с ним для подтверждения.</i></p>
         `,
@@ -153,12 +185,18 @@ export async function POST(request: NextRequest) {
         name,
         phone,
         email,
-        symptoms,
+        reason,
+        complaints,
+        duration,
+        diagnoses,
+        medications,
+        examinations,
+        additional,
         attribution: body.attribution,
       });
 
       const tgOk = await sendTelegramMessage(
-        `🩺 Новая запись (ожидает оплаты)\n\n👤 ${name}\n📞 ${phone}\n📧 ${email}\n📋 ${direction}\n📅 ${date} в ${time}\n🆔 ${bookingId}\n📝 ${symptoms || "нет жалоб"}`
+        `🩺 Новая запись (ожидает оплаты)\n\n👤 ${name}\n📞 ${phone}\n📧 ${email}\n📋 ${direction}\n📅 ${date} в ${time}\n🆔 ${bookingId}\n${questionnaireBlock}`
       );
       const emailOk = await sendEmail({
         subject: `Запись ожидает оплаты: ${name} — ${direction}`,
@@ -169,7 +207,13 @@ export async function POST(request: NextRequest) {
           <p><b>Email:</b> ${email || "не указан"}</p>
           <p><b>Направление:</b> ${direction}</p>
           <p><b>Дата и время:</b> ${date} в ${time}</p>
-          <p><b>Симптомы:</b> ${symptoms || "не указаны"}</p>
+          <p><b>Причина обращения:</b> ${reason}</p>
+          <p><b>Жалобы:</b> ${complaints}</p>
+          ${duration ? `<p><b>Длительность:</b> ${duration}</p>` : ""}
+          ${diagnoses ? `<p><b>Диагнозы:</b> ${diagnoses}</p>` : ""}
+          ${medications ? `<p><b>Препараты:</b> ${medications}</p>` : ""}
+          ${examinations ? `<p><b>Обследования:</b> ${examinations}</p>` : ""}
+          ${additional ? `<p><b>Дополнительно:</b> ${additional}</p>` : ""}
           <p><b>ID брони:</b> ${bookingId}</p>
           <p><i>Запись будет подтверждена только после успешной оплаты.</i></p>
         `,

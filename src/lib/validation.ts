@@ -48,7 +48,14 @@ export const bookingSchema = z.object({
   direction: z.string().min(1, "Выберите направление").max(100),
   date: z.string().min(1, "Выберите дату").max(10),
   time: z.string().min(1, "Выберите время").max(5),
-  symptoms: z.string().max(3000, "Описание слишком длинное").optional(),
+  // Анкета пациента
+  reason: z.string().min(1, "Укажите причину обращения").max(3000),
+  complaints: z.string().min(1, "Опишите основные жалобы").max(5000),
+  duration: z.string().max(1000, "Слишком длинное описание").optional(),
+  diagnoses: z.string().max(2000, "Слишком длинное описание").optional(),
+  medications: z.string().max(2000, "Слишком длинное описание").optional(),
+  examinations: z.string().max(2000, "Слишком длинное описание").optional(),
+  additional: z.string().max(3000, "Слишком длинное описание").optional(),
   name: z.string().min(2, "Введите имя (минимум 2 символа)").max(100),
   phone: phoneUa,
   email: z.string().min(1, "Введите email для подтверждения").email("Некорректный email"),
@@ -78,7 +85,6 @@ export const paymentCreateSchema = z.object({
 export const aiGenerateSchema = z.object({
   topic: z.string().min(1, "Укажите topic").max(500),
   template: z.enum(["blog", "telegram", "dzen", "vc"]).default("blog"),
-  // доп. поля не запрещаем
 });
 
 /** POST /api/content/generate */

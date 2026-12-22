@@ -9,12 +9,19 @@ import { buildAttributionPayload, clearAttribution } from "@/lib/attribution"
 import { getMoscowDateString } from "@/lib/schedule"
 import { SERVICES } from "@/lib/services"
 
-
 const bookingSchema = z.object({
   direction: z.string().min(1, "Выберите направление"),
   date: z.string().min(1, "Выберите дату"),
   time: z.string().min(1, "Выберите время"),
-  symptoms: z.string().optional(),
+  // Анкета
+  reason: z.string().min(1, "Укажите причину обращения"),
+  complaints: z.string().min(1, "Опишите основные жалобы"),
+  duration: z.string().optional(),
+  diagnoses: z.string().optional(),
+  medications: z.string().optional(),
+  examinations: z.string().optional(),
+  additional: z.string().optional(),
+  // Контактные данные
   name: z.string().min(2, "Введите имя (минимум 2 символа)"),
   phone: z.string().min(10, "Введите телефон").refine((val) => {
     const digits = val.replace(/\D/g, "")
@@ -30,7 +37,6 @@ type BookingFormData = z.infer<typeof bookingSchema>
 type PendingPayment = { bookingId: string; accessToken: string; serviceId: string; email: string }
 
 const prices: Record<string, number> = Object.fromEntries(SERVICES.map((service) => [service.id, service.price]))
-
 const directionNames: Record<string, string> = Object.fromEntries(SERVICES.map((service) => [service.id, service.name]))
 
 export default function BookingForm() {
@@ -44,14 +50,12 @@ export default function BookingForm() {
   const [pendingPayment, setPendingPayment] = useState<PendingPayment | null>(null)
   const [today, setToday] = useState("")
 
-
   const {
     register,
     handleSubmit,
     watch,
     setValue,
     formState: { errors },
-    reset: resetForm,
   } = useForm<BookingFormData>({
     resolver: zodResolver(bookingSchema),
     defaultValues: {
@@ -60,7 +64,6 @@ export default function BookingForm() {
     },
   })
 
-
   const direction = watch("direction")
   const date = watch("date")
   const time = watch("time")
@@ -68,8 +71,8 @@ export default function BookingForm() {
   const phone = watch("phone")
 
   useEffect(() => {
-    setToday(getMoscowDateString(new Date()));
-  }, []);
+    setToday(getMoscowDateString(new Date()))
+  }, [])
 
   useEffect(() => {
     if (!date) return
@@ -99,7 +102,6 @@ export default function BookingForm() {
       controller.abort()
     }
   }, [date])
-
 
   const handleDirectionChange = (v: string) => {
     setValue("direction", v)
@@ -142,121 +144,89 @@ export default function BookingForm() {
       }
       return
     }
-    
-    // Событие: попытка бронирования после прохождения клиентской валидации
-    sendMetrikaGoal("booking_attempt");
 
-    // Добавляем UTM-атрибуцию к payload
-    const attribution = buildAttributionPayload();
-    const payload = { ...data, ...(Object.keys(attribution).length > 0 ? { attribution } : {}) };
+    sendMetrikaGoal("bookingAttempt")
 
     try {
-      const bookingRes = await fetch("/api/booking/", {
+      const attribution = buildAttributionPayload()
+      const response = await fetch("/api/booking", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...data, attribution, website: "" }),
       })
 
-      if (!bookingRes.ok) {
-        const err = await bookingRes.json()
-        setServerError(err.error || "Ошибка при создании записи")
-        if (bookingRes.status === 409) {
-          setStep(1)
-        }
+      const result = await response.json()
+
+      if (!response.ok) {
+        setServerError(result.error || "Произошла ошибка при создании записи. Пожалуйста, попробуйте ещё раз.")
         setLoading(false)
         return
       }
 
-      const bookingData = await bookingRes.json()
+      clearAttribution()
 
-      if (bookingData.requestOnly) {
-        sendMetrikaGoal("booking_created");
-        clearAttribution();
+      if (result.requestOnly) {
         setRequestSent(true)
+        sendMetrikaGoal("bookingCreated")
         setLoading(false)
         return
       }
 
-      if (!bookingData.id || !bookingData.accessToken) {
-        throw new Error("Сервер не вернул данные записи. Попробуйте позже.")
+      setPendingPayment({ bookingId: result.id, accessToken: result.accessToken, serviceId: data.direction, email: data.email })
+      sendMetrikaGoal("bookingCreated")
+
+      try {
+        await startPayment({ bookingId: result.id, accessToken: result.accessToken, serviceId: data.direction, email: data.email })
+      } catch (cause) {
+        setServerError(cause instanceof Error ? cause.message : "Ошибка при создании платежа. Повторите попытку.")
+        setLoading(false)
       }
-      const bookingId = bookingData.id
-      const accessToken = bookingData.accessToken
-      const payment = { bookingId, accessToken, serviceId: data.direction, email: data.email }
-      setPendingPayment(payment)
-
-      // Событие: запись успешно создана (только после успешного ответа сервера)
-      sendMetrikaGoal("booking_created");
-      clearAttribution();
-
-      await startPayment(payment)
-    } catch (cause) {
-      setServerError(cause instanceof Error ? cause.message : "Произошла ошибка. Попробуйте позже.")
+    } catch {
+      setServerError("Не удалось создать запись. Проверьте подключение к интернету и попробуйте снова.")
       setLoading(false)
     }
   }
 
-  const reset = () => {
-    resetForm()
-    setStep(1)
-    setPrice("")
-    setServerError("")
-    setRequestSent(false)
-    setPendingPayment(null)
+  if (requestSent) {
+    return (
+      <section id="booking" className="scroll-mt-24 bg-porcelain px-6 py-20 sm:py-24">
+        <div className="mx-auto max-w-lg text-center">
+          <div className="mb-6 text-5xl">✅</div>
+          <h2 className="font-serif text-3xl text-pine">Заявка отправлена</h2>
+          <p className="mt-4 text-lg text-ink/65">В ближайшее время врач свяжется с вами для подтверждения записи.</p>
+        </div>
+      </section>
+    )
   }
 
   return (
-    <section id="booking" className="mx-auto max-w-4xl scroll-mt-24 px-6 py-20">
-      <div className="overflow-hidden border border-pine/15 bg-white shadow-[0_24px_70px_rgba(23,63,58,0.10)]">
-        <div className="border-l-8 border-gold bg-pine p-8 text-white sm:p-10">
-          <p className="mb-2 text-sm font-semibold text-gold-light">Запись на приём</p>
-          <h2 className="font-serif text-3xl">Запишитесь на онлайн-консультацию</h2>
-          <p className="mt-2 text-sm text-white/65">Подтверждение и ссылку на консультацию отправим на email</p>
+    <section id="booking" className="scroll-mt-24 bg-porcelain px-6 py-20 sm:py-24">
+      <div className="mx-auto max-w-2xl">
+        <div className="mb-10 text-center">
+          <h2 className="font-serif text-4xl text-pine">Запись на консультацию</h2>
+          <p className="mt-3 text-lg text-ink/65">Заполните форму, и мы свяжемся с вами для подтверждения.</p>
         </div>
 
-        <div className="p-8 sm:p-10">
-          {requestSent && (
-            <div className="text-center py-8">
-              <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-amber-100">
-                <svg className="h-8 w-8 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-              </div>
-              <h3 className="text-xl font-semibold text-charcoal mb-2">Заявка отправлена</h3>
-              <p className="text-charcoal/60 max-w-md mx-auto mb-6">
-                Это не подтверждённая запись. Врач свяжется с вами для согласования даты и времени.
-              </p>
-              <button
-                onClick={reset}
-                className="bg-charcoal text-cream px-8 py-3 rounded-xl font-semibold text-sm hover:bg-charcoal/80 transition-all duration-300"
-              >
-                Отправить ещё заявку
-              </button>
-            </div>
-          )}
-
-          {!requestSent && step === 1 && (
+        <div className="rounded-2xl bg-white p-6 shadow-sm sm:p-8">
+          {/* Шаг 1: Выбор направления, даты, времени */}
+          {step === 1 && (
             <div className="space-y-6">
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-3">Направление</label>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                  {Object.entries(directionNames).map(([key, label]) => (
+                <label className="block text-sm font-medium text-charcoal mb-2">Направление</label>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {SERVICES.map((service) => (
                     <button
-                      key={key}
+                      key={service.id}
                       type="button"
-                      onClick={() => handleDirectionChange(key)}
-                      className={`p-4 rounded-xl border-2 text-left transition-all duration-200 ${
-                        direction === key
-                          ? "border-gold bg-gold/10 shadow-sm"
-                          : "border-charcoal/10 hover:border-charcoal/30 bg-white"
+                      onClick={() => handleDirectionChange(service.id)}
+                      className={`text-left px-4 py-3 rounded-xl border text-sm transition-all duration-200 ${
+                        direction === service.id
+                          ? "border-gold bg-gold/5 ring-2 ring-gold/20"
+                          : "border-charcoal/10 hover:border-charcoal/30"
                       }`}
                     >
-                      <span className="text-sm font-medium text-charcoal">{label}</span>
-                      {prices[key] && (
-                        <span className="block text-xs text-charcoal/50 mt-1">
-                          от {prices[key].toLocaleString("ru-RU")} ₽
-                        </span>
-                      )}
+                      <div className="font-medium text-charcoal">{service.name}</div>
+                      <div className="text-xs text-charcoal/50 mt-1">{service.price.toLocaleString("ru-RU")} ₽</div>
                     </button>
                   ))}
                 </div>
@@ -264,11 +234,11 @@ export default function BookingForm() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-2">Дата</label>
+                <label className="block text-sm font-medium text-charcoal mb-2">Дата</label>
                 <input
                   type="date"
-                  {...register("date")}
                   min={today}
+                  {...register("date")}
                   className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm"
                 />
                 {errors.date && <p className="text-red-500 text-xs mt-1">{errors.date.message}</p>}
@@ -276,29 +246,25 @@ export default function BookingForm() {
 
               {date && (
                 <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-2">Время</label>
+                  <label className="block text-sm font-medium text-charcoal mb-2">Время</label>
                   {slotsError ? (
-                    <div className="rounded-xl bg-red-50 border border-red-100 p-4 text-sm text-red-700">
-                      Ошибка связи с сервером. Проверьте подключение к интернету и попробуйте снова.
-                    </div>
+                    <p className="text-amber-600 text-sm">Не удалось загрузить свободное время. Попробуйте другую дату.</p>
                   ) : availableSlots.length === 0 ? (
-                    <div className="rounded-xl bg-amber-50 border border-amber-100 p-4 text-sm text-amber-700">
-                      На выбранную дату приём не ведётся. Пожалуйста, выберите другую дату.
-                    </div>
+                    <p className="text-charcoal/50 text-sm">Загрузка доступного времени...</p>
                   ) : (
-                    <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
-                      {availableSlots.map((t) => (
+                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                      {availableSlots.map((slot) => (
                         <button
-                          key={t}
+                          key={slot}
                           type="button"
-                          onClick={() => setValue("time", t)}
-                          className={`p-3 rounded-xl border-2 text-sm font-medium transition-all duration-200 ${
-                            time === t
-                              ? "border-gold bg-gold/10 text-charcoal shadow-sm"
-                              : "border-charcoal/10 hover:border-charcoal/30 text-charcoal/70"
+                          onClick={() => setValue("time", slot)}
+                          className={`px-3 py-2 rounded-xl border text-sm transition-all duration-200 ${
+                            time === slot
+                              ? "border-gold bg-gold/5 ring-2 ring-gold/20"
+                              : "border-charcoal/10 hover:border-charcoal/30"
                           }`}
                         >
-                          {t}
+                          {slot}
                         </button>
                       ))}
                     </div>
@@ -307,16 +273,7 @@ export default function BookingForm() {
                 </div>
               )}
 
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-2">Симптомы и вопросы</label>
-                <textarea
-                  {...register("symptoms")}
-                  className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm min-h-[100px]"
-                  placeholder="Опишите, что вас беспокоит (необязательно)"
-                />
-              </div>
-
-              <div className="flex items-center justify-end pt-4">
+              <div className="flex justify-end pt-4">
                 <button
                   type="button"
                   onClick={() => setStep(2)}
@@ -333,54 +290,87 @@ export default function BookingForm() {
             </div>
           )}
 
-          {!requestSent && step === 2 && (
+          {/* Шаг 2: Анкета пациента */}
+          {step === 2 && (
+            <div className="space-y-6">
+              <h3 className="font-serif text-xl text-pine">Информация о вашем здоровье</h3>
+              <p className="text-sm text-ink/65">Пожалуйста, заполните анкету. Это поможет врачу подготовиться к консультации.</p>
+
+              <div>
+                <label className="block text-sm font-medium text-charcoal mb-2">Причина обращения *</label>
+                <textarea {...register("reason")} rows={2} className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="Например: беспокоят головные боли" />
+                {errors.reason && <p className="text-red-500 text-xs mt-1">{errors.reason.message}</p>}
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-charcoal mb-2">Основные жалобы *</label>
+                <textarea {...register("complaints")} rows={3} className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="Опишите, что вас беспокоит" />
+                {errors.complaints && <p className="text-red-500 text-xs mt-1">{errors.complaints.message}</p>}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-charcoal mb-2">Продолжительность симптомов</label>
+                  <input type="text" {...register("duration")} className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="Например: 2 недели, 3 месяца" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-charcoal mb-2">Имеющиеся диагнозы</label>
+                  <input type="text" {...register("diagnoses")} className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="Если знаете" />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-charcoal mb-2">Принимаемые препараты</label>
+                  <textarea {...register("medications")} rows={2} className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="Какие лекарства принимаете?" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-charcoal mb-2">Проведённые обследования</label>
+                  <textarea {...register("examinations")} rows={2} className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="МРТ, КТ, анализы и т.д." />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-charcoal mb-2">Дополнительные сведения</label>
+                <textarea {...register("additional")} rows={2} className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="Всё, что считаете важным" />
+              </div>
+
+              <div className="flex justify-between pt-4">
+                <button type="button" onClick={() => setStep(1)} className="text-charcoal/50 hover:text-slate-800 font-medium text-sm transition-colors duration-300">← Назад</button>
+                <button type="button" onClick={() => setStep(3)} className="bg-charcoal text-cream px-8 py-3 rounded-xl font-semibold text-sm hover:bg-charcoal/80 transition-all duration-300 shadow-lg shadow-slate-900/10 active:scale-[0.98]">Продолжить</button>
+              </div>
+            </div>
+          )}
+
+          {/* Шаг 3: Контактные данные и отправка */}
+          {step === 3 && (
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+              <h3 className="font-serif text-xl text-pine">Контактные данные</h3>
+
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-2">Имя</label>
-                  <input
-                    type="text"
-                    {...register("name")}
-                    className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm"
-                    placeholder="Имя"
-                  />
+                  <label className="block text-sm font-medium text-charcoal mb-2">Имя *</label>
+                  <input type="text" {...register("name")} className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="Имя" />
                   {errors.name && <p className="text-red-500 text-xs mt-1">{errors.name.message}</p>}
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-2">Телефон</label>
-                  <input
-                    type="tel"
-                    {...register("phone")}
-                    className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm"
-                    placeholder="+7 (999) 000-00-00"
-                  />
+                  <label className="block text-sm font-medium text-charcoal mb-2">Телефон *</label>
+                  <input type="tel" {...register("phone")} className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="+7 (999) 000-00-00" />
                   {errors.phone && <p className="text-red-500 text-xs mt-1">{errors.phone.message}</p>}
                 </div>
               </div>
+
               <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-2">Email для подтверждения и ссылки</label>
-                <input
-                  type="email"
-                    required
-                  {...register("email")}
-                  className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm"
-                  placeholder="email@example.com"
-                />
+                <label className="block text-sm font-medium text-charcoal mb-2">Email для подтверждения *</label>
+                <input type="email" required {...register("email")} className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="email@example.com" />
                 {errors.email && <p className="text-red-500 text-xs mt-1">{errors.email.message}</p>}
               </div>
 
               <div className="flex items-start gap-3">
-                <input
-                  type="checkbox"
-                  id="consent"
-                  {...register("consent")}
-                  className="mt-1 w-4 h-4 rounded border-slate-300 text-gold focus:ring-teal-500"
-                />
+                <input type="checkbox" id="consent" {...register("consent")} className="mt-1 w-4 h-4 rounded border-slate-300 text-gold focus:ring-teal-500" />
                 <label htmlFor="consent" className="text-sm text-charcoal/60 leading-relaxed">
                   Я согласен на обработку персональных данных в соответствии с{" "}
-                  <a href="/privacy/" className="text-gold hover:underline" target="_blank">
-                    политикой конфиденциальности
-                  </a>
+                  <a href="/privacy/" className="text-gold hover:underline" target="_blank">политикой конфиденциальности</a>
                 </label>
               </div>
               {errors.consent && <p className="text-red-500 text-xs mt-1">{errors.consent.message}</p>}
@@ -399,16 +389,8 @@ export default function BookingForm() {
               )}
 
               <div className="flex items-center justify-between pt-4">
-                <button
-                  type="button"
-                  onClick={() => setStep(1)}
-                  className="text-charcoal/50 hover:text-slate-800 font-medium text-sm transition-colors duration-300"
-                >
-                  ← Назад
-                </button>
-                <button
-                  type="submit"
-                  disabled={loading || !name || !phone}
+                <button type="button" onClick={() => setStep(2)} className="text-charcoal/50 hover:text-slate-800 font-medium text-sm transition-colors duration-300">← Назад</button>
+                <button type="submit" disabled={loading || !name || !phone}
                   className="bg-charcoal text-cream px-8 py-3 rounded-xl font-semibold text-sm hover:bg-charcoal/80 transition-all duration-300 shadow-lg shadow-slate-900/10 active:scale-[0.98] disabled:opacity-50"
                 >
                   {loading ? (pendingPayment ? "Переходим к оплате..." : "Создаём запись...") : (pendingPayment ? "Повторить оплату" : "Перейти к оплате")}
