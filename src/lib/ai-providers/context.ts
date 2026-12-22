@@ -122,9 +122,29 @@ export async function buildMarketingContext(period: string = "30d"): Promise<Mar
     const seo = await getSeoData(p);
     const crawl = seo.sources.find(s => s.id === "seo-crawl");
     const hasSeoData = seo.pages.length > 0 && (crawl?.status === "ok" || crawl?.status === "partial");
-    ctx.seoAvailable = hasSeoData;
-    addSourceQuality(ctx.sourceQuality, seo.sources, source =>
-      source.id === "seo-crawl" ? hasSeoData : false);
+    ctx.seoAvailable = hasSeoData || seo.queries.length > 0;
+    const hasGoogleQueries = seo.queries.some(query => query.source === "google-search-console");
+    const hasYandexQueries = seo.queries.some(query => query.source === "yandex-webmaster");
+    addSourceQuality(ctx.sourceQuality, seo.sources, source => {
+      if (source.id === "seo-crawl") return hasSeoData;
+      if (source.id === "google-search-console") return hasGoogleQueries;
+      if (source.id === "yandex-webmaster") return hasYandexQueries;
+      return false;
+    });
+    if (ctx.sourceQuality["google-search-console"]) {
+      ctx.sourceQuality["google-search-console"].fresh = false;
+      ctx.sourceQuality["google-search-console"].complete = null;
+      ctx.sourceQuality["google-search-console"].details.push(
+        "Используются только финализированные данные с задержкой примерно 3 дня; API ограничивает полноту возвращаемых строк."
+      );
+    }
+    if (ctx.sourceQuality["yandex-webmaster"]) {
+      ctx.sourceQuality["yandex-webmaster"].fresh = null;
+      ctx.sourceQuality["yandex-webmaster"].complete = null;
+      ctx.sourceQuality["yandex-webmaster"].details.push(
+        "API предоставляет ограниченную выборку популярных запросов за последнюю неделю, а не полный архив."
+      );
+    }
     if (ctx.sourceQuality["seo-crawl"]) {
       const crawlQuality = ctx.sourceQuality["seo-crawl"];
       crawlQuality.complete = crawl?.status === "ok" && seo.pages.length <= 25;
