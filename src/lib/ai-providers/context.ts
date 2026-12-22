@@ -9,9 +9,9 @@ import { getPublicSettings } from "./storage";
 import type { SourceState } from "@/lib/marketing/types";
 
 export interface SourceQuality {
-  configured: boolean;
-  requestSucceeded: boolean;
-  dataReceived: boolean;
+  configured: boolean | null;
+  requestSucceeded: boolean | null;
+  dataReceived: boolean | null;
   fresh: boolean | null;
   complete: boolean | null;
   status: string;
@@ -44,11 +44,11 @@ function sourceQuality(
 ): SourceQuality {
   const configured = source.status !== "not-configured";
   const requestSucceeded = source.status === "ok" || source.status === "empty" || source.status === "partial";
-  const complete = source.status === "ok" || source.status === "empty"
-    ? true
-    : source.status === "partial" || source.status === "error" || source.status === "not-configured"
-      ? false
-      : null;
+  // A successful HTTP/API request does not prove that the returned dataset is complete.
+  // Completeness is only asserted by a source-specific check with known coverage.
+  const complete = source.status === "partial" || source.status === "error" || source.status === "not-configured"
+    ? false
+    : null;
 
   return {
     configured,
@@ -112,7 +112,7 @@ export async function buildMarketingContext(period: string = "30d"): Promise<Mar
   } catch {
     ctx.overview = "Метрика не подключена или данные недоступны";
     ctx.sourceQuality.overview = {
-      configured: false, requestSucceeded: false, dataReceived: false,
+      configured: null, requestSucceeded: false, dataReceived: false,
       fresh: null, complete: false, status: "error",
       details: ["Не удалось получить обзор маркетинга."],
     };
@@ -161,7 +161,7 @@ export async function buildMarketingContext(period: string = "30d"): Promise<Mar
   } catch {
     ctx.seo = "SEO-данные недоступны";
     ctx.sourceQuality["seo-crawl"] = {
-      configured: true, requestSucceeded: false, dataReceived: false,
+      configured: null, requestSucceeded: false, dataReceived: false,
       fresh: null, complete: false, status: "error",
       details: ["SEO-аудит завершился ошибкой."],
     };
@@ -180,14 +180,15 @@ export async function buildMarketingContext(period: string = "30d"): Promise<Mar
     }
     ctx.sourceQuality["content-editorial"] = {
       configured: Boolean(process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN),
-      requestSucceeded: content.editorialPlan.length > 0,
-      dataReceived: content.editorialPlan.length > 0,
+      // getContentData does not expose a separate Redis request result for this list.
+      requestSucceeded: null,
+      dataReceived: content.editorialPlan.length > 0 ? true : null,
       fresh: null,
-      complete: content.editorialPlan.length > 0 ? null : false,
+      complete: null,
       status: content.editorialPlan.length > 0 ? "ok" : "unknown",
       details: content.editorialPlan.length > 0
-        ? ["План получен; актуальность записей не проверялась."]
-        : ["Пустой план не позволяет отличить отсутствие записей от скрытой ошибки Redis."],
+        ? ["План получен; актуальность и полнота записей не проверялись."]
+        : ["Пустой план: запрос мог вернуть пустой список или скрыть ошибку Redis; состояние неизвестно."],
     };
     ctx.content = JSON.stringify({
       articlesCount: content.articles.length,
@@ -200,7 +201,7 @@ export async function buildMarketingContext(period: string = "30d"): Promise<Mar
   } catch {
     ctx.content = "Контентные данные недоступны";
     ctx.sourceQuality.content = {
-      configured: true, requestSucceeded: false, dataReceived: false,
+      configured: null, requestSucceeded: false, dataReceived: false,
       fresh: null, complete: false, status: "error",
       details: ["Не удалось получить каталог контента."],
     };
@@ -244,7 +245,7 @@ export async function buildMarketingContext(period: string = "30d"): Promise<Mar
   } catch {
     ctx.conversions = "Данные конверсий недоступны";
     ctx.sourceQuality.conversions = {
-      configured: false, requestSucceeded: false, dataReceived: false,
+      configured: null, requestSucceeded: false, dataReceived: false,
       fresh: null, complete: false, status: "error",
       details: ["Не удалось получить данные конверсий."],
     };
@@ -266,7 +267,7 @@ export async function buildMarketingContext(period: string = "30d"): Promise<Mar
   } catch {
     ctx.recommendations = "Рекомендации недоступны";
     ctx.sourceQuality.recommendations = {
-      configured: true, requestSucceeded: false, dataReceived: false,
+      configured: null, requestSucceeded: false, dataReceived: false,
       fresh: null, complete: false, status: "error",
       details: ["Не удалось получить рекомендации."],
     };
