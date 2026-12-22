@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AI_AGENT_TOOLS } from "./tools";
+import { AI_AGENT_TOOLS, parseAgentToolDecision } from "./tools";
 
 describe("AI Marketing Director tool registry", () => {
   it("exposes only the explicitly allowlisted tools", () => {
@@ -41,5 +41,24 @@ describe("AI Marketing Director tool registry", () => {
       rationale: "Основание",
       risk: "financial",
     }).success).toBe(false);
+  });
+  
+  it("accepts only a strict final answer or registered-tool decision envelope", () => {
+    expect(parseAgentToolDecision(JSON.stringify({
+      type: "tool_call",
+      toolName: "run_seo_audit",
+      arguments: { period: "30d" },
+    }))).toEqual({
+      type: "tool_call",
+      toolName: "run_seo_audit",
+      arguments: { period: "30d" },
+    });
+    expect(parseAgentToolDecision(JSON.stringify({
+      type: "tool_call",
+      toolName: "unknown_tool",
+      arguments: {},
+      code: "arbitrary",
+    }))).toBeNull();
+    expect(parseAgentToolDecision("not json")).toBeNull();
   });
 });
