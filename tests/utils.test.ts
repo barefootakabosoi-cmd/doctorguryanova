@@ -42,7 +42,7 @@ describe("calculateReadTime — время чтения", () => {
 describe("SERVICES — серверный каталог цен", () => {
   it("ID совпадают с направлениями формы бронирования", () => {
     expect(getService("nevro")?.price).toBe(3500);
-    expect(getService("osteopat")?.name).toContain("Остеопатия");
+    expect(getService("integrative")?.name).toContain("Интегративная");
   });
   it("несуществующий ID не возвращает цену (клиент не может навязать сумму)", () => {
     expect(getService("hacked")).toBeUndefined();

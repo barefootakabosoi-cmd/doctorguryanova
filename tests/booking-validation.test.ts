@@ -5,6 +5,8 @@ const booking = {
   direction: "nevro",
   date: "2027-01-12",
   time: "10:00",
+  reason: "Головные боли",
+  complaints: "Болит голова",
   name: "Тест",
   phone: "+7 (999) 123-45-67",
   consent: true,

@@ -12,9 +12,9 @@ const STATIC_PAGES = [
   { file: "app/page.tsx", path: "/" },
   { file: "app/nevrologiya/page.tsx", path: "/nevrologiya" },
   { file: "app/refleksoterapiya/page.tsx", path: "/refleksoterapiya" },
-  { file: "app/girudoterapiya/page.tsx", path: "/girudoterapiya" },
-  { file: "app/osteopatiya/page.tsx", path: "/osteopatiya" },
-  { file: "app/manualnaya-terapiya/page.tsx", path: "/manualnaya-terapiya" },
+  { file: "app/integrativnaya-meditsina/page.tsx", path: "/integrativnaya-meditsina" },
+  { file: "app/nutritsiologiya/page.tsx", path: "/nutritsiologiya" },
+  { file: "app/kompleksnaya-konsultatsiya/page.tsx", path: "/kompleksnaya-konsultatsiya" },
 ];
 
 describe("self-canonical", () => {
@@ -42,9 +42,9 @@ describe("openGraph — явное изображение на дочерних 
   for (const file of [
     "app/nevrologiya/page.tsx",
     "app/refleksoterapiya/page.tsx",
-    "app/girudoterapiya/page.tsx",
-    "app/osteopatiya/page.tsx",
-    "app/manualnaya-terapiya/page.tsx",
+    "app/integrativnaya-meditsina/page.tsx",
+    "app/nutritsiologiya/page.tsx",
+    "app/kompleksnaya-konsultatsiya/page.tsx",
     "app/blog/page.tsx",
     "app/blog/[slug]/page.tsx",
     "app/privacy/page.tsx",
@@ -74,17 +74,17 @@ describe("title — без дублирования brand (brand только в
 
 // ── Giрудотерапия: без "лечение пиявками" в title ──────────────────────────
 
-describe("girudoterapiya — убран 'лечение пиявками'", () => {
+describe("integrativnaya-meditsina — noindex", () => {
   it("title не содержит '(лечение пиявками)'", () => {
-    const src = readSource("app/girudoterapiya/page.tsx");
+    const src = readSource("app/integrativnaya-meditsina/page.tsx");
     expect(src).not.toContain("лечение пиявками");
   });
   it("hero h1 не содержит 'лечением медицинскими пиявками'", () => {
-    const src = readSource("app/girudoterapiya/page.tsx");
+    const src = readSource("app/integrativnaya-meditsina/page.tsx");
     expect(src).not.toContain("лечением медицинскими пиявками");
   });
   it("первый параграф не содержит 'лечебное применение'", () => {
-    const src = readSource("app/girudoterapiya/page.tsx");
+    const src = readSource("app/integrativnaya-meditsina/page.tsx");
     expect(src).not.toContain("лечебное применение");
   });
 });
@@ -123,9 +123,9 @@ describe("sitemap — static pages не имеют lastModified", () => {
     "url: `${baseUrl}/requisites`,",
     "url: `${baseUrl}/nevrologiya`,",
     "url: `${baseUrl}/refleksoterapiya`,",
-    "url: `${baseUrl}/girudoterapiya`,",
-    "url: `${baseUrl}/osteopatiya`,",
-    "url: `${baseUrl}/manualnaya-terapiya`,",
+    "url: `${baseUrl}/integrativnaya-meditsina`,",
+    "url: `${baseUrl}/nutritsiologiya`,",
+    "url: `${baseUrl}/kompleksnaya-konsultatsiya`,",
   ];
 
   for (const entry of staticEntries) {

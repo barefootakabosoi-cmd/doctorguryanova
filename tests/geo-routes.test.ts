@@ -69,11 +69,11 @@ const mockAuditResult: GeoPageAudit = {
 
 vi.mock("@/lib/geo/geo-audit", () => ({
   auditAllTargetPages: vi.fn(async () =>
-    ["/", "/nevrologiya", "/refleksoterapiya", "/girudoterapiya", "/manualnaya-terapiya", "/osteopatiya", "/blog"].map(
+    ["/", "/nevrologiya", "/refleksoterapiya", "/integrativnaya-meditsina", "/nutritsiologiya", "/kompleksnaya-konsultatsiya", "/blog"].map(
       (url) => ({ ...mockAuditResult, url }),
     ),
   ),
-  auditTargetPages: ["/", "/nevrologiya", "/refleksoterapiya", "/girudoterapiya", "/manualnaya-terapiya", "/osteopatiya", "/blog"],
+  auditTargetPages: ["/", "/nevrologiya", "/refleksoterapiya", "/integrativnaya-meditsina", "/nutritsiologiya", "/kompleksnaya-konsultatsiya", "/blog"],
   clearAuditCache: vi.fn(),
 }));
 

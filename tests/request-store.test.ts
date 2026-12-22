@@ -27,6 +27,8 @@ const input = {
   name: "Пациент",
   phone: "+79991234567",
   email: "patient@example.com",
+  reason: "Головные боли",
+  complaints: "Беспокоят головные боли в течение месяца",
 };
 
 describe("booking request store", () => {
