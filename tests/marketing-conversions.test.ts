@@ -420,7 +420,7 @@ describe("getConversionsData — UTM attribution", () => {
     expect(json).not.toContain("болит голова");
   });
 
-  it("includes request-only records in bookings count", async () => {
+  it("separates request-only leads from actual bookings in attribution", async () => {
     const now = new Date().toISOString();
     const bookingKeys = ["booking:details:b1"];
     const bookingValues = [
@@ -451,11 +451,11 @@ describe("getConversionsData — UTM attribution", () => {
 
     const yandexRow = result.attribution.rows.find((r) => r.source === "yandex");
     expect(yandexRow).toBeDefined();
-    expect(yandexRow!.bookings).toBe(2); // b1 + rq2
+    expect(yandexRow!.bookings).toBe(1); // b1\n    expect(yandexRow!.requests).toBe(1); // rq2
 
     const googleRow = result.attribution.rows.find((r) => r.source === "google");
     expect(googleRow).toBeDefined();
-    expect(googleRow!.bookings).toBe(1); // rq1
+    expect(googleRow!.bookings).toBe(0);\n    expect(googleRow!.requests).toBe(1); // rq1
   });
 
   it("paidAt outside period is not counted in attribution", async () => {
