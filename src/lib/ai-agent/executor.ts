@@ -68,7 +68,7 @@ export async function executeReadOnlyAgentTool(name: string, rawInput: unknown):
  * Executes and verifies an existing source-monitoring task.
  * Only tasks carrying an allowlisted read-only tool and an explicit source ID
  * can enter this path. A task is completed only when the source reports
- * "ok" or "empty" on the second request.
+ * "ok" or "empty" on the second request; this verifies request availability, not upstream freshness or business-data completeness.
  */
 
 export async function executeReadOnlyAgentTask(taskId: string): Promise<{
@@ -118,7 +118,7 @@ export async function executeReadOnlyAgentTask(taskId: string): Promise<{
         taskId,
         to: "completed",
         actor: "system",
-        summary: `Повторная проверка подтвердила восстановление источника ${task.verificationSourceId}: статус ${sourceStatus}.`,
+        summary: `Повторный запрос к источнику ${task.verificationSourceId} успешен: статус ${sourceStatus}. Свежесть и полнота данных этим тестом не подтверждаются.`,
       });
       return { taskId, status: "verified", sourceStatus, attempt: running.attempts || 1 };
     }
@@ -127,7 +127,7 @@ export async function executeReadOnlyAgentTask(taskId: string): Promise<{
       taskId,
       to: "failed",
       actor: "system",
-      summary: `Повторная проверка не подтвердила восстановление источника ${task.verificationSourceId}: статус ${sourceStatus}.`,
+      summary: `Повторный запрос к источнику ${task.verificationSourceId} не подтвердил восстановление: статус ${sourceStatus}.`,
     });
     return { taskId, status: "unresolved", sourceStatus, attempt: running.attempts || 1 };
   } catch {
