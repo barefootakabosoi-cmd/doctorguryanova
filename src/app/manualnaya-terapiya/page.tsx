@@ -5,6 +5,7 @@ import ServiceFaq from "@/components/ServiceFaq";
 import ServiceCta from "@/components/ServiceCta";
 
 export const metadata: Metadata = {
+  robots: { index: false, follow: false },
   title: "Мануальная терапия",
   description: "Онлайн-консультация мануального терапевта. Разбор болей в спине и шее, мягкие техники самостоятельной работы. Запись на видеоприём.",
   alternates: { canonical: "/manualnaya-terapiya" },

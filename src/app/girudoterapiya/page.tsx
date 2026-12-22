@@ -5,6 +5,7 @@ import ServiceFaq from "@/components/ServiceFaq";
 import ServiceCta from "@/components/ServiceCta";
 
 export const metadata: Metadata = {
+  robots: { index: false, follow: false },
   title: "Гирудотерапия",
   description: "Онлайн-консультация по гирудотерапии. Оценка показаний и противопоказаний, подготовка к процедуре. Запись на приём.",
   alternates: { canonical: "/girudoterapiya" },

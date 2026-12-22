@@ -12,11 +12,10 @@ const statusLabels: Record<RequestStatus, string> = {
 };
 
 const serviceLabels: Record<string, string> = {
-  nevro: "Неврология",
+  nevro: "Консультация невролога",
   reflex: "Рефлексотерапия",
-  girudo: "Гирудотерапия",
-  manual: "Мануальная терапия",
-  osteopat: "Остеопатия",
+  integrative: "Интегративная и превентивная медицина",
+  nutritio: "Нутрициология",
   complex: "Комплексная консультация",
 };
 
@@ -28,12 +27,39 @@ const paymentLabels: Record<PaymentStatus, string> = {
   refunded: "Возврат выполнен",
 };
 
-const paymentEventLabels = {
+const paymentEventLabels: Record<string, string> = {
   "payment.created": "Платёж создан",
   "payment.succeeded": "Оплата подтверждена",
   "payment.canceled": "Платёж отменён",
   "refund.succeeded": "Возврат подтверждён",
 };
+
+function QuestionnaireBlock({ item }: { item: BookingRequestRecord }) {
+  const fields: { label: string; value?: string | null }[] = [
+    { label: "Причина обращения", value: item.reason },
+    { label: "Основные жалобы", value: item.complaints },
+    { label: "Продолжительность симптомов", value: item.duration },
+    { label: "Имеющиеся диагнозы", value: item.diagnoses },
+    { label: "Принимаемые препараты", value: item.medications },
+    { label: "Проведённые обследования", value: item.examinations },
+    { label: "Дополнительные сведения", value: item.additional },
+  ];
+  const hasData = fields.some((f) => f.value);
+  if (!hasData) return null;
+  return (
+    <details className="mt-4">
+      <summary className="cursor-pointer text-sm font-medium text-pine">Анкета пациента</summary>
+      <div className="mt-3 space-y-2 border-l-2 border-sage pl-4">
+        {fields.filter((f) => f.value).map((f) => (
+          <div key={f.label}>
+            <p className="text-xs font-medium text-ink/55">{f.label}</p>
+            <p className="whitespace-pre-wrap text-sm leading-6 text-ink/70">{f.value}</p>
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+}
 
 export default function RequestsPage() {
   const [requests, setRequests] = useState<BookingRequestRecord[]>([]);
@@ -83,7 +109,7 @@ export default function RequestsPage() {
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-sage pb-6">
           <div>
             <h1 className="font-serif text-3xl text-pine">Обращения с сайта</h1>
-            <p className="mt-2 text-sm text-ink/60">Заявки и онлайн-записи с фактическим статусом оплаты.</p>
+            <p className="mt-2 text-sm text-ink/60">Заявки и онлайн-записи с анкетой пациента и статусом оплаты.</p>
           </div>
           <nav className="flex flex-wrap gap-4 text-sm" aria-label="Административные разделы">
             <Link className="text-pine underline" href="/admin">Все разделы</Link>
@@ -129,7 +155,10 @@ export default function RequestsPage() {
                       <a className="text-pine underline" href={`tel:${item.phone}`}>{item.phone}</a>
                       <a className="text-pine underline" href={`mailto:${item.email}`}>{item.email}</a>
                     </div>
-                    {item.symptoms && <p className="mt-4 max-w-3xl whitespace-pre-wrap text-sm leading-6 text-ink/70">{item.symptoms}</p>}
+
+                    {/* Анкета пациента */}
+                    <QuestionnaireBlock item={item} />
+
                     <p className="mt-4 text-xs text-ink/45">Создана: {new Date(item.createdAt).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" })} · {item.id}</p>
                   </div>
                   <label className="text-sm font-medium text-pine">

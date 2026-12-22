@@ -5,6 +5,7 @@ import ServiceFaq from "@/components/ServiceFaq";
 import ServiceCta from "@/components/ServiceCta";
 
 export const metadata: Metadata = {
+  robots: { index: false, follow: false },
   title: "Остеопатия",
   description: "Онлайн-консультация остеопата. Разбор болей в спине, шее и ограничений движения. Запись на видеоприём.",
   alternates: { canonical: "/osteopatiya" },
