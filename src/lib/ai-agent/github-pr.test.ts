@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTechnicalDraftPullRequest, isGitHubCodeIntegrationConfigured, readTechnicalTargetFile } from "./github-pr";
+import type { AgentTask } from "./types";
 
-const task = {
+const task: AgentTask = {
   id: "agent-task-123e4567-e89b-12d3-a456-426614174000",
   title: "Улучшить SEO",
   description: "Проверить технический SEO.",
