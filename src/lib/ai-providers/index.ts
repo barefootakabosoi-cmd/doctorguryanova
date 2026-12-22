@@ -9,6 +9,7 @@ import * as openai from "./openai-compatible";
 import { buildMarketingContext, buildSystemPrompt } from "./context";
 import { saveRecommendation, listRecommendations } from "./storage";
 import { checkMedicalContent } from "./medical-filter";
+import { executeAgentTool, getAgentToolManifest, parseAgentToolDecision } from "@/lib/ai-agent/tools";
 
 export async function chat(messages: ChatMessage[]): Promise<{ content: string; error?: string }> {
   const settings = await loadSettings();
@@ -78,8 +79,84 @@ export async function analyzeWithContext(userMessage: string, sessionHistory: Ch
     { role: "user", content: userMessage, timestamp: new Date().toISOString() },
   ];
 
-  const result = await chat(messages);
-  return result;
+  // The model may request exactly one registered tool. The decision is parsed
+  // as strict JSON, then validated again against that tool's own Zod schema.
+  const toolManifest = getAgentToolManifest();
+  const plannerMessages: ChatMessage[] = [
+    {
+      role: "system",
+      content: systemPrompt + `
+
+ДОСТУПНЫЕ ИНСТРУМЕНТЫ (allowlist):
+${JSON.stringify(toolManifest)}
+
+ПРАВИЛА ВЫЗОВА ИНСТРУМЕНТОВ:
+- Если для точного ответа нужны свежие данные сайта, выбери один подходящий инструмент.
+- Если данных достаточно или инструмент не нужен, верни финальный ответ.
+- Создавай внутреннюю задачу ТОЛЬКО если пользователь прямо попросил создать/добавить/поставить/зафиксировать задачу.
+- Не пытайся вызвать несуществующие инструменты и не добавляй лишние поля.
+- Не проси инструмент писать или редактировать медицинские статьи.
+- Ответь СТРОГО одним JSON-объектом без Markdown:
+  {"type":"final","content":"текст ответа"}
+  ИЛИ
+  {"type":"tool_call","toolName":"точное_имя_инструмента","arguments":{}}
+- Никакого текста вне JSON.
+`,
+      timestamp: new Date().toISOString(),
+    },
+    ...sessionHistory.slice(-20),
+    { role: "user", content: userMessage, timestamp: new Date().toISOString() },
+  ];
+
+  const planResult = await chat(plannerMessages);
+  if (planResult.error) return planResult;
+
+  const decision = parseAgentToolDecision(planResult.content);
+  if (!decision) {
+    // Compatibility fallback for providers/models that do not follow the JSON
+    // planner contract. The ordinary chat path remains available.
+    return chat(messages);
+  }
+
+  if (decision.type === "final") {
+    return { content: decision.content };
+  }
+
+  if (
+    decision.toolName === "create_internal_task" &&
+    !/(?:создай|создать|добавь|добавить|поставь|поставить|зафиксируй|зафиксировать|оформи|оформить|заведи|завести)\\s+(?:мне\\s+)?(?:внутреннюю\\s+)?задач[ауы]?/i.test(userMessage)
+  ) {
+    return chat(messages);
+  }
+
+  let toolResult: unknown;
+  let toolError: string | null = null;
+  try {
+    toolResult = await executeAgentTool(decision.toolName, decision.arguments);
+  } catch (error) {
+    toolError = error instanceof Error ? error.message : "Tool execution failed";
+  }
+
+  const resultMessage = toolError
+    ? `Инструмент ${decision.toolName} не выполнен. Ошибка: ${toolError}. Не утверждай, что операция выполнена.`
+    : `Результат инструмента ${decision.toolName} (JSON, фактические данные): ${JSON.stringify(toolResult).slice(0, 20000)}`;
+
+  const finalMessages: ChatMessage[] = [
+    { role: "system", content: systemPrompt + `
+
+Ты уже выбрал один инструмент. Не вызывай новые инструменты. Подготовь понятный ответ пользователю.
+- Используй результат инструмента как данные, но не додумывай отсутствующие показатели.
+- Отмечай недоступные или неполные источники.
+- Если инструмент завершился ошибкой, честно сообщи об этом.
+- Внутренняя задача, если она создана, только зарегистрирована; никаких внешних действий не выполнено.
+`, timestamp: new Date().toISOString() },
+    ...sessionHistory.slice(-20),
+    { role: "user", content: userMessage, timestamp: new Date().toISOString() },
+    { role: "assistant", content: `Запрос инструмента: ${decision.toolName}`, timestamp: new Date().toISOString() },
+    { role: "user", content: resultMessage, timestamp: new Date().toISOString() },
+  ];
+
+  return chat(finalMessages);
 }
 
 export async function testProviderConnection(
