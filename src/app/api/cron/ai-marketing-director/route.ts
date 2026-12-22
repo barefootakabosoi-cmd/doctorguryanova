@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual, randomUUID } from "node:crypto";
 import { Redis } from "@upstash/redis";
 import { executeReadOnlyAgentTask, executeReadOnlyAgentTool } from "@/lib/ai-agent/executor";
-import { createAgentTask, getAgentTask } from "@/lib/ai-agent/storage";
+import { createAgentTask, getAgentTask, transitionAgentTask } from "@/lib/ai-agent/storage";
 import { MAX_AGENT_TASK_ATTEMPTS } from "@/lib/ai-agent/types";
 
 export const runtime = "nodejs";
@@ -75,16 +75,26 @@ async function processSourceIssue(
       await redis.del(key);
       return processSourceIssue(redis, source, runId, toolName);
     }
-    if (existing.status === "failed" && (existing.attempts || 0) < MAX_AGENT_TASK_ATTEMPTS) {
-      const verification = await executeReadOnlyAgentTask(existing.id);
+    let current = existing;
+    if (current.status === "running" && Date.now() - new Date(current.updatedAt).getTime() > 2 * 60 * 60 * 1000) {
+      await transitionAgentTask({
+        taskId: current.id,
+        to: "failed",
+        actor: "system",
+        summary: "Прерванный мониторинг восстановлен; разрешена повторная read-only проверка.",
+      });
+      current = (await getAgentTask(current.id)) || current;
+    }
+    if ((current.status === "failed" || current.status === "proposed") && (current.attempts || 0) < MAX_AGENT_TASK_ATTEMPTS) {
+      const verification = await executeReadOnlyAgentTask(current.id);
       return {
-        taskId: existing.id,
+        taskId: current.id,
         outcome: verification.status === "verified" ? "retried_verified" : "retried_unresolved",
         attempt: verification.attempt,
         sourceStatus: verification.sourceStatus,
       };
     }
-    return { taskId: existing.id, outcome: "skipped", attempt: existing.attempts || 0 };
+    return { taskId: current.id, outcome: "skipped", attempt: current.attempts || 0 };
   }
 
   // Remove legacy/stale placeholder values from the previous monitor version.
