@@ -266,6 +266,7 @@ async function runDailyCycle(trigger: "manual" | "cron") {
   const results: Array<{ tool: string; status: "completed" | "failed"; taskId?: string }> = [];
   let alertsCreated = 0;
   let seoIssueTasksCreated = 0;
+  let seoIssueTaskCreationFailed = false;
   const sourceTasks: Array<{ sourceId: string; taskId?: string; outcome: string; attempt?: number; sourceStatus?: string }> = [];
 
   for (const tool of DAILY_TOOLS) {
@@ -277,7 +278,8 @@ async function runDailyCycle(trigger: "manual" | "cron") {
         try {
           seoIssueTasksCreated += await createSeoIssueTasks(redis, result.result, runId);
         } catch {
-          // A task-storage failure must not discard the successful SEO audit result.
+          // Preserve the successful audit but mark the cycle as requiring attention.
+          seoIssueTaskCreationFailed = true;
         }
       }
 
@@ -326,12 +328,13 @@ async function runDailyCycle(trigger: "manual" | "cron") {
     startedAt,
     finishedAt: new Date().toISOString(),
     trigger,
-    status: results.every(result => result.status === "completed") && unresolvedSourceTasks.length === 0
+    status: results.every(result => result.status === "completed") && unresolvedSourceTasks.length === 0 && !seoIssueTaskCreationFailed
       ? "completed" as const
       : "attention_required" as const,
     checks: results.map(item => ({ tool: item.tool, status: item.status })),
     alertsCreated,
     seoIssueTasksCreated,
+    seoIssueTaskCreationFailed,
     verifiedSourceCount,
     unresolvedSourceTaskCount: unresolvedSourceTasks.length,
     executionScope: "read_only" as const,
@@ -355,6 +358,7 @@ async function runDailyCycle(trigger: "manual" | "cron") {
     results,
     alertsCreated,
     seoIssueTasksCreated,
+    seoIssueTaskCreationFailed,
     verifiedSourceCount,
     sourceTasks,
     maxVerificationAttempts: MAX_AGENT_TASK_ATTEMPTS,
