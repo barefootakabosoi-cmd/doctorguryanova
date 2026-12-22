@@ -77,6 +77,16 @@ describe("approved technical proposal PR endpoint", () => {
     expect(mocks.transitionAgentTask).not.toHaveBeenCalled();
   });
 
+  it("rejects a target path outside the technical allowlist", async () => {
+    mocks.getAgentTask.mockResolvedValue({
+      ...approvedTask,
+      proposal: { ...approvedTask.proposal, targetPath: "src/app/api/booking/route.ts" },
+    });
+    const response = await POST(request());
+    expect(response.status).toBe(403);
+    expect(mocks.transitionAgentTask).not.toHaveBeenCalled();
+  });
+
   it("creates a draft PR only after approval and completes the task", async () => {
     const response = await POST(request());
     const body = await response.json();
