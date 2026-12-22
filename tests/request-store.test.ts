@@ -44,6 +44,16 @@ describe("booking request store", () => {
     const updated = await updateBookingRequestStatus(redis, input.id, "contacted");
     expect(updated?.status).toBe("contacted");
     expect(updated?.createdAt).toBe(listed[0].createdAt);
+    expect(updated?.statusHistory).toHaveLength(2);
+    expect(updated?.statusHistory?.[0].status).toBe("new");
+    expect(updated?.statusHistory?.[1].status).toBe("contacted");
+
+    const completed = await updateBookingRequestStatus(redis, input.id, "completed");
+    expect(completed?.status).toBe("completed");
+    expect(completed?.statusHistory).toHaveLength(3);
+    const noShow = await updateBookingRequestStatus(redis, input.id, "no_show");
+    expect(noShow?.status).toBe("no_show");
+    expect(noShow?.statusHistory).toHaveLength(4);
   });
 
   it("ignores malformed Redis values", async () => {
