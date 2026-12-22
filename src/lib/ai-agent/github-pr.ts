@@ -114,7 +114,7 @@ export async function createTechnicalDraftPullRequest(input: { task: AgentTask; 
       method: "POST",
       body: JSON.stringify({ title: "[AI draft] " + task.title.slice(0, 180), head: branchName, base: baseBranch, body, draft: true }),
     });
-    if (!pull || typeof pull.html_url !== "string" || !Number.isInteger(pull.number)) throw new Error("GitHub не вернул созданный Pull Request.");
+    if (!pull || typeof pull.html_url !== "string" || !Number.isInteger(pull.number) || pull.draft !== true) throw new Error("GitHub не подтвердил создание Draft Pull Request.");
     return { number: pull.number, url: pull.html_url, branch: branchName, commitSha: committed.commit.sha, baseBranch };
   } catch (error) {
     await githubRequest(`/repos/${repository}/git/refs/heads/${encodeURIComponent(branchName)}`, { method: "DELETE" }).catch(() => null);
