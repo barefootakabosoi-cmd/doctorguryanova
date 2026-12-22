@@ -47,26 +47,6 @@ function parseTask(raw: unknown): AgentTask | null {
   }
 }
 
-async function appendAudit(
-  redis: Redis,
-  taskId: string,
-  event: AgentTaskAuditEntry["event"],
-  actor: AgentTaskAuditEntry["actor"],
-  summary: string
-): Promise<void> {
-  const entry: AgentTaskAuditEntry = {
-    id: randomUUID(),
-    taskId,
-    event,
-    actor,
-    timestamp: new Date().toISOString(),
-    summary: boundedText(summary, "summary", 500),
-  };
-  const key = `${AUDIT_PREFIX}${taskId}`;
-  await redis.lpush(key, JSON.stringify(entry));
-  await redis.ltrim(key, 0, MAX_AUDIT_ENTRIES - 1);
-  await redis.expire(key, TASK_TTL_SECONDS);
-}
 
 export async function createAgentTask(input: {
   title: string;
@@ -119,13 +99,44 @@ export async function createAgentTask(input: {
   };
 
   const redis = getRedis();
-  await redis.set(`${TASK_PREFIX}${task.id}`, JSON.stringify(task), { ex: TASK_TTL_SECONDS });
-  await redis.lpush(TASK_INDEX, task.id);
-  await redis.ltrim(TASK_INDEX, 0, MAX_TASKS - 1);
-  await appendAudit(redis, task.id, "created", input.createdBy, "Задача создана.");
-  if (status === "awaiting_approval") {
-    await appendAudit(redis, task.id, "approval_requested", input.createdBy, "Запрошено подтверждение администратора.");
-  }
+  const auditKey = `${AUDIT_PREFIX}${task.id}`;
+  const createdEntry: AgentTaskAuditEntry = {
+    id: randomUUID(), taskId: task.id, event: "created", actor: input.createdBy,
+    timestamp: now, summary: "Задача создана.",
+  };
+  const approvalEntry: AgentTaskAuditEntry | null = status === "awaiting_approval"
+    ? {
+        id: randomUUID(), taskId: task.id, event: "approval_requested", actor: input.createdBy,
+        timestamp: now, summary: "Запрошено подтверждение администратора.",
+      }
+    : null;
+
+  // Persist task, bounded index, and initial audit entries atomically.
+  const createScript = `
+    if redis.call("EXISTS", KEYS[1]) == 1 then return 0 end
+    redis.call("SET", KEYS[1], ARGV[1], "EX", tonumber(ARGV[2]))
+    redis.call("LPUSH", KEYS[2], ARGV[3])
+    redis.call("LTRIM", KEYS[2], 0, tonumber(ARGV[4]) - 1)
+    redis.call("LPUSH", KEYS[3], ARGV[5])
+    if ARGV[6] ~= "" then redis.call("LPUSH", KEYS[3], ARGV[6]) end
+    redis.call("LTRIM", KEYS[3], 0, tonumber(ARGV[7]) - 1)
+    redis.call("EXPIRE", KEYS[3], tonumber(ARGV[2]))
+    return 1
+  `;
+  const created = Number(await redis.eval(
+    createScript,
+    [`${TASK_PREFIX}${task.id}`, TASK_INDEX, auditKey],
+    [
+      JSON.stringify(task),
+      String(TASK_TTL_SECONDS),
+      task.id,
+      String(MAX_TASKS),
+      JSON.stringify(createdEntry),
+      approvalEntry ? JSON.stringify(approvalEntry) : "",
+      String(MAX_AUDIT_ENTRIES),
+    ]
+  ));
+  if (created !== 1) throw new Error("Не удалось атомарно создать задачу.");
   return task;
 }
 
