@@ -70,7 +70,7 @@ export async function getContentData(
 ): Promise<ContentData> {
   const cacheKey = `content:data:${period}`;
   return memo(cacheKey, CONTENT_CACHE_TTL, async () => {
-    const sources: SourceState[] = [sourceState(), pageStatsResult.sourceState];
+    const sources: SourceState[] = [sourceState()];
 
     const [posts, pageStatsResult, editorialItems] = await Promise.all([
       getAllPosts(),
@@ -78,6 +78,7 @@ export async function getContentData(
       getEditorialPlan(),
     ]);
     const pageStats = pageStatsResult.pages;
+    sources.push(pageStatsResult.sourceState);
 
     const base = SITE_URL.replace(/\/$/, "");
     const pageMap = new Map<string, { visits: number }>();
