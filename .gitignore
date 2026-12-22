@@ -39,3 +39,10 @@ node_modules/
 .next/
 __pycache__/
 scripts/generate-draft.mjs
+
+# AI coding tools (local config)
+.agents/
+.codex/
+
+# Original image backups
+*.bak

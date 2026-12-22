@@ -14,6 +14,7 @@ const MENU_ID = "mobile-menu";
 
 export default function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
 
   const close = useCallback(() => setMenuOpen(false), []);
 
@@ -26,16 +27,37 @@ export default function Navbar() {
     return () => document.removeEventListener("keydown", handleKey);
   }, [menuOpen, close]);
 
+  useEffect(() => {
+    const handleScroll = () => {
+      setScrolled(window.scrollY > 20);
+    };
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    handleScroll();
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
+
   return (
-    <header className="sticky top-0 z-50 border-b border-pine/10 bg-porcelain/95 backdrop-blur-md">
+    <header
+      className={`sticky top-0 z-50 transition-all duration-300 ${
+        scrolled
+          ? "border-b border-pine/10 bg-porcelain/95 shadow-sm backdrop-blur-md"
+          : "border-b border-transparent bg-porcelain/90 backdrop-blur-sm"
+      }`}
+    >
       <nav className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
-        <Link href="/" className="whitespace-nowrap font-serif text-sm sm:text-lg lg:text-xl text-pine">
+        <Link href="/" className="whitespace-nowrap font-serif text-sm sm:text-lg lg:text-xl text-pine transition-opacity hover:opacity-80">
           Гурьянова <span className="text-gold-dark">В.А.</span>
         </Link>
 
-        <div className="hidden items-center gap-5 text-sm font-medium text-ink/65 xl:flex">
-          {NAV_LINKS.map(link => (
-            <Link key={link.href} href={link.href} className="hover:text-pine">{link.label}</Link>
+        <div className="hidden items-center gap-1 text-sm font-medium text-ink/65 xl:flex">
+          {NAV_LINKS.map((link) => (
+            <Link
+              key={link.href}
+              href={link.href}
+              className="relative rounded-md px-3 py-2 transition-colors hover:text-pine"
+            >
+              {link.label}
+            </Link>
           ))}
         </div>
 
@@ -57,7 +79,7 @@ export default function Navbar() {
 
           <Link
             href="/#booking"
-            className="whitespace-nowrap bg-pine px-3 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-spruce sm:px-5"
+            className="whitespace-nowrap bg-pine px-3 py-2.5 text-sm font-semibold text-white transition-all hover:bg-spruce hover:shadow-md sm:px-5"
           >
             Записаться
           </Link>
@@ -69,16 +91,16 @@ export default function Navbar() {
           id={MENU_ID}
           role="dialog"
           aria-label="Меню навигации"
-          className="absolute left-0 right-0 top-full z-50 border-b border-pine/10 bg-porcelain px-4 pb-6 pt-2 shadow-xl xl:hidden"
+          className="animate-fade-down absolute left-0 right-0 top-full z-50 border-b border-pine/10 bg-porcelain px-4 pb-6 pt-2 shadow-xl xl:hidden"
           onClick={close}
         >
-          <div className="flex flex-col gap-1" onClick={event => event.stopPropagation()}>
-            {NAV_LINKS.map(link => (
+          <div className="flex flex-col gap-1" onClick={(event) => event.stopPropagation()}>
+            {NAV_LINKS.map((link) => (
               <Link
                 key={link.href}
                 href={link.href}
                 onClick={close}
-                className="rounded-lg px-3 py-3 text-sm font-medium text-ink/65 transition-colors hover:bg-sage hover:text-pine"
+                className="rounded-lg px-3 py-3 text-sm font-medium text-ink/65 transition-all hover:bg-sage hover:text-pine hover:pl-5"
               >
                 {link.label}
               </Link>

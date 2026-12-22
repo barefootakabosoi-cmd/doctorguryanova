@@ -37,22 +37,22 @@ export default function ServiceFaq({ serviceName }: { serviceName: string }) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
-      <h2 className="text-2xl font-bold text-charcoal mb-6">
+      <h2 className="font-serif text-2xl leading-tight text-pine">
         Частые вопросы: {serviceName}
       </h2>
-      <div className="border-t border-pine/15">
+      <div className="mt-6 border-t border-pine/15">
         {BASE_QA.map((item) => (
           <details
             key={item.q}
-            className="group border-b border-pine/15 py-5 open:bg-sage/20"
+            className="group border-b border-pine/15 transition-colors open:bg-sage/20"
           >
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-5 px-3 font-medium text-pine">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-5 px-3 py-5 font-medium text-pine transition-colors hover:text-spruce">
               {item.q}
-              <span className="text-charcoal/40 group-open:rotate-45 transition-transform text-xl leading-none">
+              <span className="shrink-0 text-xl leading-none text-ink/40 transition-transform duration-200 group-open:rotate-45">
                 +
               </span>
             </summary>
-            <p className="mt-3 px-3 leading-7 text-ink/65">{item.a}</p>
+            <p className="px-3 pb-5 leading-7 text-ink/65">{item.a}</p>
           </details>
         ))}
       </div>

@@ -4,3 +4,46 @@
 - Исследование, чтение кода, аудит маршрутов и поиск фактов по умолчанию делегируй субагентам `explorer`; основной агент выступает архитектором: ставит задачи, сопоставляет выводы, принимает решения и проверяет итог.
 - Не делегируй формально: если постановка подзадачи и проверка результата дороже самостоятельного выполнения, сделай работу сам без дополнительного анализа целесообразности.
 - Если `coder` недоступен, продолжай работу самостоятельно и кратко сообщи об этом в итоговом ответе.
+
+## Web Interface Guidelines
+
+При проверке интерфейса руководствуйся принципами из Web Interface Guidelines (Vercel Labs):
+- Доступность: клавиатурная навигация, focus-visible, ARIA, контрастность
+- Анимации: prefers-reduced-motion, CSS over JS, compositor-friendly
+- Layout: оптическое выравнивание, responsive, safe areas
+- Формы: font-size ≥ 16px на мобильных, loading-состояния, optimistic updates
+- Производительность: CLS, lazy-loading, preconnect
+- Тёмная тема: color-scheme, theme-color
+
+Полный справочник: https://github.com/vercel-labs/web-interface-guidelines
+
+## Impeccable
+
+Impeccable установлен. Команды (через `$impeccable`):
+- `$impeccable critique <цель>` — UX-рецензия с оценкой
+- `$impeccable audit <цель>` — технический аудит (accessibility, responsive)
+- `$impeccable polish <цель>` — финальная доводка
+- `$impeccable bolder/quieter/distill <цель>` — управление визуальной силой
+- `$impeccable typeset <цель>` — типографика
+- `$impeccable layout <цель>` — отступы и ритм
+- `$impeccable init` — первичная настройка (PRODUCT.md)
+- `$impeccable document` — запись дизайн-системы в DESIGN.md
+
+Хуки Impeccable запускаются автоматически после каждого изменения UI.
+
+## Frontend Design Skill
+
+Установлен в `/root/.codex/skills/frontend-design`. Обеспечивает:
+- Осмысленный визуальный язык, а не шаблонный AI-дизайн
+- Типографику: осознанный выбор гарнитур, размеров, интерлиньяжа
+- Цветовую систему: 4–6 именованных значений
+- Композицию: иерархия, ритм, выравнивание
+- Режим «архитектор + строитель»: сначала план, потом код
+- Критику собственной работы: убрать лишнее
+
+## Маршрутизация задач
+
+1. **Frontend Design Skill** — стратегия: общая концепция, цвет, типографика, композиция
+2. **Impeccable** — тактика: critique, audit, polish, typeset, layout, bolder/quieter
+3. **Web Interface Guidelines** — контроль качества: доступность, производительность, формы
+4. **Impeccable hooks** — автоматическая проверка после каждого изменения UI

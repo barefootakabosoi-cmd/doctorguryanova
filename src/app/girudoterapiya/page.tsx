@@ -31,10 +31,10 @@ export default function Page() {
             <article className="prose prose-lg prose-slate max-w-none prose-headings:font-serif prose-headings:text-pine prose-p:leading-8">
               <div dangerouslySetInnerHTML={{ __html: '<p>Гирудотерапия — процедура с применением медицинских пиявок. Как и любая медицинская процедура, она требует предварительной оценки состояния пациента и учёта противопоказаний.</p><h2>Что важно обсудить до процедуры</h2><ul><li>Текущие заболевания, жалобы и ранее проведённое лечение.</li><li>Принимаемые лекарства, особенно средства, влияющие на свёртываемость крови.</li><li>Результаты анализов и обследований, если они есть.</li></ul><h2>Зачем нужна онлайн-консультация</h2><p>Постановка пиявок проводится очно. На видеоприёме врач поможет оценить целесообразность процедуры, расскажет о подготовке и определит, какие вопросы необходимо обсудить со специалистом перед очным визитом.</p>' }} />
             </article>
-            <div className="lg:hidden"><ServiceCta title="Подготовиться к консультации гирудотерапевта" serviceId="girudo" /></div>
+            <div className="lg:hidden"><ServiceCta title="Записаться на онлайн-консультацию"  /></div>
             <ServiceFaq serviceName="Гирудотерапии" />
           </div>
-          <div className="hidden lg:block"><div className="sticky top-28"><ServiceCta title="Подготовиться к процедуре" serviceId="girudo" /><p className="px-2 text-sm leading-6 text-ink/65">Онлайн-консультация не заменяет очную медицинскую процедуру.</p></div></div>
+          <div className="hidden lg:block"><div className="sticky top-28"><ServiceCta title="Записаться на онлайн-консультацию"  /><p className="px-2 text-sm leading-6 text-ink/65">Онлайн-консультация не заменяет очную медицинскую процедуру.</p></div></div>
         </div>
       </main>
       <Footer />

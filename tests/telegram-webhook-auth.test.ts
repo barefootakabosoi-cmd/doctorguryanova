@@ -163,10 +163,10 @@ describe("POST /api/telegram/webhook – callback authorisation", () => {
     expectNoSideEffects();
   });
 
-  it("reject: allows authorised user", async () => {
+  it("reject: returns disabled (no side effects)", async () => {
     const res = await postCallback(123, "reject|draft-1");
     expect(res.status).toBe(200);
-    expect(sideEffectCalls.redisDel).toBe(true);
+    expect(sideEffectCalls.redisDel).toBe(false);
   });
 
   it("reject: denies unauthorised user (no redis.del)", async () => {
@@ -176,10 +176,10 @@ describe("POST /api/telegram/webhook – callback authorisation", () => {
     expectNoSideEffects();
   });
 
-  it("kwgen: allows authorised user", async () => {
+  it("kwgen: returns disabled (no side effects)", async () => {
     const res = await postCallback(123, "kwgen|draft-1");
     expect(res.status).toBe(200);
-    expect(sideEffectCalls.redisGet).toBe(true);
+    expect(sideEffectCalls.redisGet).toBe(false);
   });
 
   it("kwgen: denies unauthorised user (no redis ops, no generate)", async () => {
@@ -219,13 +219,14 @@ describe("POST /api/telegram/webhook – callback authorisation", () => {
     expectNoSideEffects();
   });
 
-  it("unknown action: makes no side effects even for an authorised user", async () => {
+  it("unknown action: returns disabled for authorised user", async () => {
     const res = await postCallback(123, "unknown_action|draft-1");
     expect(res.status).toBe(200);
-    expectNoSideEffects();
+    // All callback actions are disabled - answerCallbackQuery is called
+    expect(sideEffectCalls.fetch).toBe(true);
   });
 
-  it("does NOT block a plain message from an unauthorised user (patient)", async () => {
+  it("patient message: sends only organisational reply, no GigaChat", async () => {
     const body = {
       message: {
         from: { id: 999, is_bot: false, first_name: "Test" },
@@ -241,9 +242,10 @@ describe("POST /api/telegram/webhook – callback authorisation", () => {
     );
     const res = await POST(req);
     expect(res.status).toBe(200);
-    expect(sideEffectCalls.fetch).toBe(true);
-    expect(sideEffectCalls.chatCompletion).toBe(true);
+    // sendTelegramMessage is called with organisational reply
     expect(sideEffectCalls.sendTelegramMessage).toBe(true);
+    // chatCompletion must NOT be called — no medical advice from bot
+    expect(sideEffectCalls.chatCompletion).toBe(false);
   });
 
   it("blocks callbacks in preview before secret verification and side effects", async () => {

@@ -9,7 +9,7 @@ export default function AppleIcon() {
       <div
         style={{
           fontSize: 120,
-          background: "#1A1A1A",
+          background: "#173F3A",
           width: "100%",
           height: "100%",
           display: "flex",
@@ -17,7 +17,7 @@ export default function AppleIcon() {
           justifyContent: "center",
           color: "#C5A059",
           borderRadius: "40px",
-          fontFamily: "serif",
+          fontFamily: "Georgia, serif",
           fontWeight: 700,
         }}
       >

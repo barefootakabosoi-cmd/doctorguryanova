@@ -212,7 +212,7 @@ export default function BookingForm() {
           {step === 1 && (
             <div className="space-y-6">
               <div>
-                <label className="block text-sm font-medium text-charcoal mb-2">Направление</label>
+                <label htmlFor="direction" className="block text-sm font-medium text-ink mb-2">Направление</label>
                 <div className="grid gap-2 sm:grid-cols-2">
                   {SERVICES.map((service) => (
                     <button
@@ -222,11 +222,11 @@ export default function BookingForm() {
                       className={`text-left px-4 py-3 rounded-xl border text-sm transition-all duration-200 ${
                         direction === service.id
                           ? "border-gold bg-gold/5 ring-2 ring-gold/20"
-                          : "border-charcoal/10 hover:border-charcoal/30"
+                          : "border-pine/10 hover:border-pine/30"
                       }`}
                     >
-                      <div className="font-medium text-charcoal">{service.name}</div>
-                      <div className="text-xs text-charcoal/50 mt-1">{service.price.toLocaleString("ru-RU")} ₽</div>
+                      <div className="font-medium text-ink">{service.name}</div>
+                      <div className="text-xs text-ink/50 mt-1">{service.price.toLocaleString("ru-RU")} ₽</div>
                     </button>
                   ))}
                 </div>
@@ -234,23 +234,24 @@ export default function BookingForm() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-charcoal mb-2">Дата</label>
+                <label htmlFor="date" className="block text-sm font-medium text-ink mb-2">Дата</label>
                 <input
                   type="date"
+                  id="date"
                   min={today}
                   {...register("date")}
-                  className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm"
+                  className="w-full px-4 py-3 rounded-xl border border-pine/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm"
                 />
                 {errors.date && <p className="text-red-500 text-xs mt-1">{errors.date.message}</p>}
               </div>
 
               {date && (
                 <div>
-                  <label className="block text-sm font-medium text-charcoal mb-2">Время</label>
+                  <label htmlFor="time" className="block text-sm font-medium text-ink mb-2">Время</label>
                   {slotsError ? (
                     <p className="text-amber-600 text-sm">Не удалось загрузить свободное время. Попробуйте другую дату.</p>
                   ) : availableSlots.length === 0 ? (
-                    <p className="text-charcoal/50 text-sm">Загрузка доступного времени...</p>
+                    <p className="text-ink/50 text-sm">Загрузка доступного времени...</p>
                   ) : (
                     <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
                       {availableSlots.map((slot) => (
@@ -261,7 +262,7 @@ export default function BookingForm() {
                           className={`px-3 py-2 rounded-xl border text-sm transition-all duration-200 ${
                             time === slot
                               ? "border-gold bg-gold/5 ring-2 ring-gold/20"
-                              : "border-charcoal/10 hover:border-charcoal/30"
+                              : "border-pine/10 hover:border-pine/30"
                           }`}
                         >
                           {slot}
@@ -280,8 +281,8 @@ export default function BookingForm() {
                   disabled={!canProceed}
                   className={`px-8 py-3 rounded-xl font-semibold text-sm transition-all duration-300 ${
                     canProceed
-                      ? "bg-charcoal text-cream hover:bg-charcoal/80 shadow-lg shadow-slate-900/10 active:scale-[0.98]"
-                      : "bg-slate-100 text-charcoal/40 cursor-not-allowed"
+                      ? "bg-pine text-cream hover:bg-pine/80 shadow-lg shadow-pine/10 active:scale-[0.98]"
+                      : "bg-sage/50 text-ink/40 cursor-not-allowed"
                   }`}
                 >
                   Продолжить
@@ -297,47 +298,47 @@ export default function BookingForm() {
               <p className="text-sm text-ink/65">Пожалуйста, заполните анкету. Это поможет врачу подготовиться к консультации.</p>
 
               <div>
-                <label className="block text-sm font-medium text-charcoal mb-2">Причина обращения *</label>
-                <textarea {...register("reason")} rows={2} className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="Например: беспокоят головные боли" />
+                <label htmlFor="reason" className="block text-sm font-medium text-ink mb-2">Причина обращения *</label>
+                <textarea id="reason" {...register("reason")} rows={2} className="w-full px-4 py-3 rounded-xl border border-pine/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="Например: беспокоят головные боли" />
                 {errors.reason && <p className="text-red-500 text-xs mt-1">{errors.reason.message}</p>}
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-charcoal mb-2">Основные жалобы *</label>
-                <textarea {...register("complaints")} rows={3} className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="Опишите, что вас беспокоит" />
+                <label htmlFor="complaints" className="block text-sm font-medium text-ink mb-2">Основные жалобы *</label>
+                <textarea id="complaints" {...register("complaints")} rows={3} className="w-full px-4 py-3 rounded-xl border border-pine/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="Опишите, что вас беспокоит" />
                 {errors.complaints && <p className="text-red-500 text-xs mt-1">{errors.complaints.message}</p>}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-charcoal mb-2">Продолжительность симптомов</label>
-                  <input type="text" {...register("duration")} className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="Например: 2 недели, 3 месяца" />
+                  <label htmlFor="duration" className="block text-sm font-medium text-ink mb-2">Продолжительность симптомов</label>
+                  <input type="text" id="duration" {...register("duration")} className="w-full px-4 py-3 rounded-xl border border-pine/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="Например: 2 недели, 3 месяца" />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-charcoal mb-2">Имеющиеся диагнозы</label>
-                  <input type="text" {...register("diagnoses")} className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="Если знаете" />
+                  <label htmlFor="diagnoses" className="block text-sm font-medium text-ink mb-2">Имеющиеся диагнозы</label>
+                  <input type="text" id="diagnoses" {...register("diagnoses")} className="w-full px-4 py-3 rounded-xl border border-pine/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="Если знаете" />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-charcoal mb-2">Принимаемые препараты</label>
-                  <textarea {...register("medications")} rows={2} className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="Какие лекарства принимаете?" />
+                  <label htmlFor="medications" className="block text-sm font-medium text-ink mb-2">Принимаемые препараты</label>
+                  <textarea id="medications" {...register("medications")} rows={2} className="w-full px-4 py-3 rounded-xl border border-pine/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="Какие лекарства принимаете?" />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-charcoal mb-2">Проведённые обследования</label>
-                  <textarea {...register("examinations")} rows={2} className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="МРТ, КТ, анализы и т.д." />
+                  <label htmlFor="examinations" className="block text-sm font-medium text-ink mb-2">Проведённые обследования</label>
+                  <textarea id="examinations" {...register("examinations")} rows={2} className="w-full px-4 py-3 rounded-xl border border-pine/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="МРТ, КТ, анализы и т.д." />
                 </div>
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-charcoal mb-2">Дополнительные сведения</label>
-                <textarea {...register("additional")} rows={2} className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="Всё, что считаете важным" />
+                <label htmlFor="additional" className="block text-sm font-medium text-ink mb-2">Дополнительные сведения</label>
+                <textarea id="additional" {...register("additional")} rows={2} className="w-full px-4 py-3 rounded-xl border border-pine/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="Всё, что считаете важным" />
               </div>
 
               <div className="flex justify-between pt-4">
-                <button type="button" onClick={() => setStep(1)} className="text-charcoal/50 hover:text-slate-800 font-medium text-sm transition-colors duration-300">← Назад</button>
-                <button type="button" onClick={() => setStep(3)} className="bg-charcoal text-cream px-8 py-3 rounded-xl font-semibold text-sm hover:bg-charcoal/80 transition-all duration-300 shadow-lg shadow-slate-900/10 active:scale-[0.98]">Продолжить</button>
+                <button type="button" onClick={() => setStep(1)} className="text-ink/50 hover:text-pine font-medium text-sm transition-colors duration-300">← Назад</button>
+                <button type="button" onClick={() => setStep(3)} className="bg-pine text-cream px-8 py-3 rounded-xl font-semibold text-sm hover:bg-pine/80 transition-all duration-300 shadow-lg shadow-pine/10 active:scale-[0.98]">Продолжить</button>
               </div>
             </div>
           )}
@@ -349,28 +350,28 @@ export default function BookingForm() {
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-charcoal mb-2">Имя *</label>
-                  <input type="text" {...register("name")} className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="Имя" />
+                  <label htmlFor="name" className="block text-sm font-medium text-ink mb-2">Имя *</label>
+                  <input type="text" id="name" {...register("name")} className="w-full px-4 py-3 rounded-xl border border-pine/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="Имя" />
                   {errors.name && <p className="text-red-500 text-xs mt-1">{errors.name.message}</p>}
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-charcoal mb-2">Телефон *</label>
-                  <input type="tel" {...register("phone")} className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="+7 (999) 000-00-00" />
+                  <label htmlFor="phone" className="block text-sm font-medium text-ink mb-2">Телефон *</label>
+                  <input type="tel" id="phone" {...register("phone")} className="w-full px-4 py-3 rounded-xl border border-pine/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="+7 (999) 000-00-00" />
                   {errors.phone && <p className="text-red-500 text-xs mt-1">{errors.phone.message}</p>}
                 </div>
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-charcoal mb-2">Email для подтверждения *</label>
-                <input type="email" required {...register("email")} className="w-full px-4 py-3 rounded-xl border border-charcoal/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="email@example.com" />
+                <label htmlFor="email" className="block text-sm font-medium text-ink mb-2">Email для подтверждения *</label>
+                <input type="email" required id="email" {...register("email")} className="w-full px-4 py-3 rounded-xl border border-pine/10 focus:border-gold focus:ring-2 focus:ring-gold/20 outline-none transition-all duration-200 text-sm" placeholder="email@example.com" />
                 {errors.email && <p className="text-red-500 text-xs mt-1">{errors.email.message}</p>}
               </div>
 
               <div className="flex items-start gap-3">
-                <input type="checkbox" id="consent" {...register("consent")} className="mt-1 w-4 h-4 rounded border-slate-300 text-gold focus:ring-teal-500" />
-                <label htmlFor="consent" className="text-sm text-charcoal/60 leading-relaxed">
+                <input type="checkbox" id="consent" {...register("consent")} className="mt-1 w-4 h-4 rounded border-pine/20 text-gold focus:ring-teal-500" />
+                <label htmlFor="consent" className="text-sm text-ink/60 leading-relaxed">
                   Я согласен на обработку персональных данных в соответствии с{" "}
-                  <a href="/privacy/" className="text-gold hover:underline" target="_blank">политикой конфиденциальности</a>
+                  <a href="/privacy/" className="text-spruce hover:underline" target="_blank">политикой конфиденциальности</a>
                 </label>
               </div>
               {errors.consent && <p className="text-red-500 text-xs mt-1">{errors.consent.message}</p>}
@@ -389,9 +390,9 @@ export default function BookingForm() {
               )}
 
               <div className="flex items-center justify-between pt-4">
-                <button type="button" onClick={() => setStep(2)} className="text-charcoal/50 hover:text-slate-800 font-medium text-sm transition-colors duration-300">← Назад</button>
+                <button type="button" onClick={() => setStep(2)} className="text-ink/50 hover:text-pine font-medium text-sm transition-colors duration-300">← Назад</button>
                 <button type="submit" disabled={loading || !name || !phone}
-                  className="bg-charcoal text-cream px-8 py-3 rounded-xl font-semibold text-sm hover:bg-charcoal/80 transition-all duration-300 shadow-lg shadow-slate-900/10 active:scale-[0.98] disabled:opacity-50"
+                  className="bg-pine text-cream px-8 py-3 rounded-xl font-semibold text-sm hover:bg-pine/80 transition-all duration-300 shadow-lg shadow-pine/10 active:scale-[0.98] disabled:opacity-50"
                 >
                   {loading ? (pendingPayment ? "Переходим к оплате..." : "Создаём запись...") : (pendingPayment ? "Повторить оплату" : "Перейти к оплате")}
                 </button>

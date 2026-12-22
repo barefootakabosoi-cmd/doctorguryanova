@@ -55,7 +55,14 @@ describe("preview route guards", () => {
       const response = await handler(request);
 
       expect(response.status).toBe(503);
-      expect(await response.text()).toContain("Preview deployment");
+      const text = await response.text();
+      // Disabled routes return their own 503 message instead of "Preview deployment"
+      const disabledRoutes = ["content generate", "cron generate", "ai generate", "semantic digest"];
+      if (disabledRoutes.includes(name)) {
+        expect(text).toMatch(/отключен|отключена/);
+      } else {
+        expect(text).toContain("Preview deployment");
+      }
     });
   }
 });

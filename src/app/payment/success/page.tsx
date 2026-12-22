@@ -2,7 +2,7 @@
 import Link from "next/link";
 
 import { useSearchParams } from "next/navigation"
-import { Suspense, useState, useEffect, useCallback, useRef } from "react"
+import { Suspense, useState, useEffect, useRef } from "react"
 
 function SuccessContent() {
   const searchParams = useSearchParams()
@@ -33,7 +33,6 @@ function SuccessContent() {
           if (!cancelled) {
             setJitsiLink(data.jitsiLink)
             setStatus("paid")
-            // payment_succeeded только после подтверждённого ответа API
             if (!paidSentRef.current) {
               paidSentRef.current = true;
               const { sendMetrikaGoalOnce } = await import("@/lib/metrika-goals");
@@ -81,15 +80,15 @@ function SuccessContent() {
   }, [bookingId, accessToken])
 
   return (
-    <main className="min-h-screen bg-gradient-to-b from-slate-50 via-white to-teal-50/30 flex items-center justify-center px-6">
-      <div className="bg-white rounded-3xl shadow-xl shadow-slate-200/30 border border-slate-100 p-10 max-w-md w-full text-center">
-        <div className="w-16 h-16 bg-emerald-100 rounded-full flex items-center justify-center mx-auto mb-6">
+    <main className="flex min-h-screen items-center justify-center bg-porcelain px-6">
+      <div className="w-full max-w-md border border-pine/10 bg-white p-10 text-center shadow-sm">
+        <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-full bg-sage">
           {status === "paid" ? (
-            <svg className="w-8 h-8 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className="h-8 w-8 text-spruce" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
             </svg>
           ) : (
-            <svg className="w-8 h-8 text-slate-400 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className="h-8 w-8 text-ink/40 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
             </svg>
           )}
@@ -97,61 +96,61 @@ function SuccessContent() {
 
         {status === "paid" && (
           <>
-            <h1 className="text-2xl font-bold text-slate-900 mb-3">Оплата подтверждена!</h1>
-            <p className="text-slate-500 mb-2">Запись создана. Ссылка доступна на этой странице и отправляется на email.</p>
-            {bookingId && <p className="text-xs text-slate-400 mb-6 font-mono">ID брони: {bookingId}</p>}
+            <h1 className="font-serif text-2xl text-pine">Оплата подтверждена!</h1>
+            <p className="mt-2 text-ink/65">Запись создана. Ссылка доступна на этой странице и отправляется на email.</p>
+            {bookingId && <p className="mt-4 font-mono text-xs text-ink/40">ID брони: {bookingId}</p>}
           </>
         )}
 
         {status === "cancelled" && (
           <>
-            <h1 className="text-2xl font-bold text-slate-900 mb-3">Платёж отменён</h1>
-            <p className="text-slate-500 mb-6">
-              Платёж был отменён. Если вы считаете, что это ошибка, попробуйте создать новую запись или напишите нам в Telegram <a href="https://t.me/Docguryanovabot" className="text-teal-600 hover:underline">@Docguryanovabot</a>.
+            <h1 className="font-serif text-2xl text-pine">Платёж отменён</h1>
+            <p className="mt-2 text-ink/65">
+              Платёж был отменён. Если вы считаете, что это ошибка, попробуйте создать новую запись или напишите нам в Telegram <a href="https://t.me/Docguryanovabot" className="text-spruce hover:underline">@Docguryanovabot</a>.
             </p>
           </>
         )}
 
         {status === "refunded" && (
           <>
-            <h1 className="text-2xl font-bold text-slate-900 mb-3">Возврат выполнен</h1>
-            <p className="text-slate-500 mb-6">По этой записи подтверждён возврат. Для новой консультации создайте отдельную запись.</p>
+            <h1 className="font-serif text-2xl text-pine">Возврат выполнен</h1>
+            <p className="mt-2 text-ink/65">По этой записи подтверждён возврат. Для новой консультации создайте отдельную запись.</p>
           </>
         )}
 
         {(status === "loading" || status === "pending") && (
           <>
-            <h1 className="text-2xl font-bold text-slate-900 mb-3">Обработка платежа...</h1>
-            <p className="text-slate-500 mb-6">Мы ожидаем подтверждения оплаты. Это может занять до минуты.</p>
+            <h1 className="font-serif text-2xl text-pine">Обработка платежа...</h1>
+            <p className="mt-2 text-ink/65">Мы ожидаем подтверждения оплаты. Это может занять до минуты.</p>
           </>
         )}
 
         {status === "timeout" && (
           <>
-            <h1 className="text-2xl font-bold text-slate-900 mb-3">Платёж обрабатывается</h1>
-            <p className="text-slate-500 mb-6">
+            <h1 className="font-serif text-2xl text-pine">Платёж обрабатывается</h1>
+            <p className="mt-2 text-ink/65">
               Если вы оплатили консультацию, ссылка придёт на вашу почту в ближайшее время.
-              Если возникли вопросы, напишите нам в Telegram <a href="https://t.me/Docguryanovabot" className="text-teal-600 hover:underline">@Docguryanovabot</a>.
+              Если возникли вопросы, напишите нам в Telegram <a href="https://t.me/Docguryanovabot" className="text-spruce hover:underline">@Docguryanovabot</a>.
             </p>
           </>
         )}
 
         {jitsiLink && (
-          <div className="bg-teal-50 rounded-xl p-5 text-left space-y-3 text-sm mb-6 border border-teal-100">
-            <p className="text-teal-800 font-medium">🔗 Ссылка на консультацию:</p>
+          <div className="mt-6 rounded-sm border border-sage bg-sage/30 p-5 text-left text-sm">
+            <p className="font-medium text-pine">🔗 Ссылка на консультацию:</p>
             <a
               href={jitsiLink}
               target="_blank"
               rel="noopener noreferrer"
-              className="block bg-teal-600 text-white text-center px-6 py-3 rounded-xl font-semibold hover:bg-teal-700 transition-all break-all"
+              className="mt-3 block bg-spruce px-6 py-3 text-center font-semibold text-white transition-all hover:bg-pine"
             >
               Присоединиться к консультации
             </a>
-            <p className="text-teal-600 text-xs">Откройте за 5 минут до начала. Разрешите доступ к камере и микрофону.</p>
+            <p className="mt-2 text-xs text-ink/50">Откройте за 5 минут до начала. Разрешите доступ к камере и микрофону.</p>
           </div>
         )}
 
-        <Link href="/" className="inline-block bg-slate-900 text-white px-7 py-3 rounded-xl text-sm font-semibold hover:bg-slate-800 transition-all">
+        <Link href="/" className="mt-6 inline-block bg-pine px-7 py-3 text-sm font-semibold text-white transition-all hover:bg-spruce">
           Вернуться на сайт
         </Link>
       </div>
@@ -162,8 +161,8 @@ function SuccessContent() {
 export default function SuccessPage() {
   return (
     <Suspense fallback={
-      <main className="min-h-screen flex items-center justify-center">
-        <div className="text-slate-400">Загрузка...</div>
+      <main className="flex min-h-screen items-center justify-center">
+        <div className="text-ink/40">Загрузка...</div>
       </main>
     }>
       <SuccessContent />

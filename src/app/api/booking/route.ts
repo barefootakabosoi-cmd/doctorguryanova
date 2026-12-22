@@ -17,18 +17,6 @@ const redis = new Redis({
   token: process.env.KV_REST_API_TOKEN || "",
 })
 
-function buildQuestionnaireBlock(body: any): string {
-  const parts: string[] = [];
-  if (body.reason) parts.push(`🎯 Причина: ${body.reason}`);
-  if (body.complaints) parts.push(`🩺 Жалобы: ${body.complaints}`);
-  if (body.duration) parts.push(`⏱ Длительность: ${body.duration}`);
-  if (body.diagnoses) parts.push(`📋 Диагнозы: ${body.diagnoses}`);
-  if (body.medications) parts.push(`💊 Препараты: ${body.medications}`);
-  if (body.examinations) parts.push(`🔬 Обследования: ${body.examinations}`);
-  if (body.additional) parts.push(`📝 Дополнительно: ${body.additional}`);
-  return parts.join("\n");
-}
-
 export async function POST(request: NextRequest) {
   const guard = previewGuard();
   if (guard) return guard;
@@ -91,8 +79,6 @@ export async function POST(request: NextRequest) {
       return Response.json({ error: "Неизвестная услуга. Выберите услугу из списка." }, { status: 400 });
     }
 
-    const questionnaireBlock = buildQuestionnaireBlock(body);
-
     if (isTestMode) {
       const requestId = "RQ-" + generateBookingId().slice(3);
       await createBookingRequest(redis, {
@@ -114,27 +100,19 @@ export async function POST(request: NextRequest) {
       });
 
       const tgOk = await sendTelegramMessage(
-        `📝 Новая заявка (не подтверждена)\n\n👤 ${name}\n📞 ${phone}\n📧 ${email || "не указан"}\n📋 ${direction}\n📅 ${date} в ${time}\n🆔 ${requestId}\n${questionnaireBlock}`
+        `📝 Новая заявка (не подтверждена)\n\n👤 ${name}\n📞 ${phone}\n📧 ${email || "не указан"}\n📋 ${direction}\n📅 ${date} в ${time}\n🆔 ${requestId}\n\n📋 Анкета пациента доступна в админке: https://doctorguryanova.ru/admin/requests`
       );
       const emailOk = await sendEmail({
         subject: `Заявка: ${name} — ${direction} (не подтверждена)`,
-        html: `
-          <h2>Новая заявка на консультацию (не подтверждена)</h2>
-          <p><b>Пациент:</b> ${name}</p>
-          <p><b>Телефон:</b> ${phone}</p>
-          <p><b>Email:</b> ${email || "не указан"}</p>
-          <p><b>Направление:</b> ${direction}</p>
-          <p><b>Дата и время:</b> ${date} в ${time}</p>
-          <p><b>Причина обращения:</b> ${reason}</p>
-          <p><b>Жалобы:</b> ${complaints}</p>
-          ${duration ? `<p><b>Длительность:</b> ${duration}</p>` : ""}
-          ${diagnoses ? `<p><b>Диагнозы:</b> ${diagnoses}</p>` : ""}
-          ${medications ? `<p><b>Препараты:</b> ${medications}</p>` : ""}
-          ${examinations ? `<p><b>Обследования:</b> ${examinations}</p>` : ""}
-          ${additional ? `<p><b>Дополнительно:</b> ${additional}</p>` : ""}
-          <p><b>ID заявки:</b> ${requestId}</p>
-          <p><i>Пациент не оплатил — свяжитесь с ним для подтверждения.</i></p>
-        `,
+        html: `<h2>Новая заявка на консультацию (не подтверждена)</h2>
+<p><b>Пациент:</b> ${name}</p>
+<p><b>Телефон:</b> ${phone}</p>
+<p><b>Email:</b> ${email || "не указан"}</p>
+<p><b>Направление:</b> ${direction}</p>
+<p><b>Дата и время:</b> ${date} в ${time}</p>
+<p><b>ID заявки:</b> ${requestId}</p>
+<p><i>Пациент не оплатил — свяжитесь с ним для подтверждения.</i></p>
+<p>📋 <a href="https://doctorguryanova.ru/admin/requests">Анкета пациента в админке</a></p>`,
       });
 
       if (!tgOk && !emailOk) {
@@ -196,27 +174,19 @@ export async function POST(request: NextRequest) {
       });
 
       const tgOk = await sendTelegramMessage(
-        `🩺 Новая запись (ожидает оплаты)\n\n👤 ${name}\n📞 ${phone}\n📧 ${email}\n📋 ${direction}\n📅 ${date} в ${time}\n🆔 ${bookingId}\n${questionnaireBlock}`
+        `🩺 Новая запись (ожидает оплаты)\n\n👤 ${name}\n📞 ${phone}\n📧 ${email}\n📋 ${direction}\n📅 ${date} в ${time}\n🆔 ${bookingId}\n\n📋 Анкета пациента доступна в админке: https://doctorguryanova.ru/admin/requests`
       );
       const emailOk = await sendEmail({
         subject: `Запись ожидает оплаты: ${name} — ${direction}`,
-        html: `
-          <h2>Новая запись на консультацию (ожидает оплаты)</h2>
-          <p><b>Пациент:</b> ${name}</p>
-          <p><b>Телефон:</b> ${phone}</p>
-          <p><b>Email:</b> ${email || "не указан"}</p>
-          <p><b>Направление:</b> ${direction}</p>
-          <p><b>Дата и время:</b> ${date} в ${time}</p>
-          <p><b>Причина обращения:</b> ${reason}</p>
-          <p><b>Жалобы:</b> ${complaints}</p>
-          ${duration ? `<p><b>Длительность:</b> ${duration}</p>` : ""}
-          ${diagnoses ? `<p><b>Диагнозы:</b> ${diagnoses}</p>` : ""}
-          ${medications ? `<p><b>Препараты:</b> ${medications}</p>` : ""}
-          ${examinations ? `<p><b>Обследования:</b> ${examinations}</p>` : ""}
-          ${additional ? `<p><b>Дополнительно:</b> ${additional}</p>` : ""}
-          <p><b>ID брони:</b> ${bookingId}</p>
-          <p><i>Запись будет подтверждена только после успешной оплаты.</i></p>
-        `,
+        html: `<h2>Новая запись на консультацию (ожидает оплаты)</h2>
+<p><b>Пациент:</b> ${name}</p>
+<p><b>Телефон:</b> ${phone}</p>
+<p><b>Email:</b> ${email || "не указан"}</p>
+<p><b>Направление:</b> ${direction}</p>
+<p><b>Дата и время:</b> ${date} в ${time}</p>
+<p><b>ID брони:</b> ${bookingId}</p>
+<p><i>Запись будет подтверждена только после успешной оплаты.</i></p>
+<p>📋 <a href="https://doctorguryanova.ru/admin/requests">Анкета пациента в админке</a></p>`,
       });
 
       if (!tgOk && !emailOk) {

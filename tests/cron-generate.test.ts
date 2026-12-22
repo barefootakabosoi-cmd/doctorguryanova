@@ -25,14 +25,6 @@ vi.mock("@/lib/notify", () => ({
 import { GET } from "../src/app/api/cron/generate/route";
 import { generateArticle } from "@/lib/content-pipeline";
 
-function makeReq(secret?: string) {
-  const headers: Record<string, string> = {};
-  if (secret !== undefined) headers["authorization"] = `Bearer ${secret}`;
-  return {
-    headers: { get: (name: string) => headers[name.toLowerCase()] ?? null },
-  } as any;
-}
-
 describe("cron generate route", () => {
   beforeEach(() => {
     vi.stubEnv("CRON_SECRET", "my-cron-secret");
@@ -52,39 +44,37 @@ describe("cron generate route", () => {
     vi.unstubAllEnvs();
   });
 
-  it("returns 503 when CRON_SECRET not set", async () => {
+  it("returns 503 (disabled) — CRON_SECRET not set", async () => {
     vi.stubEnv("CRON_SECRET", "");
-    const res = await GET(makeReq());
+    const res = await GET();
     expect(res.status).toBe(503);
     const body = await res.json();
-    expect(body.error).toBe("Cron not configured");
+    expect(body.error).toBe("Генерация медицинских статей отключена");
   });
 
-  it("returns 401 with wrong secret", async () => {
-    const res = await GET(makeReq("wrong-secret"));
-    expect(res.status).toBe(401);
+  it("returns 503 (disabled) — always disabled", async () => {
+    const res = await GET();
+    expect(res.status).toBe(503);
   });
 
   it("returns 503 when KV not configured", async () => {
     vi.stubEnv("KV_REST_API_URL", "");
-    const res = await GET(makeReq("my-cron-secret"));
+    const res = await GET();
     expect(res.status).toBe(503);
     const body = await res.json();
-    expect(body.error).toBe("KV not configured");
+    expect(body.error).toBe("Генерация медицинских статей отключена");
   });
 
-  it("KV guard runs before generateArticle", async () => {
-    vi.stubEnv("KV_REST_API_URL", "");
-    await GET(makeReq("my-cron-secret"));
+  it("generateArticle is never called", async () => {
+    await GET();
     expect(generateArticle).not.toHaveBeenCalled();
   });
 
-  it("happy path returns success with draftId", async () => {
-    const res = await GET(makeReq("my-cron-secret"));
-    expect(res.status).toBe(200);
+  it("happy path returns 503 (disabled)", async () => {
+    const res = await GET();
+    expect(res.status).toBe(503);
     const body = await res.json();
-    expect(body.success).toBe(true);
-    expect(body.draftId).toMatch(/^draft-/);
-    expect(generateArticle).toHaveBeenCalledTimes(1);
+    expect(body.error).toBe("Генерация медицинских статей отключена");
+    expect(generateArticle).toHaveBeenCalledTimes(0);
   });
 });

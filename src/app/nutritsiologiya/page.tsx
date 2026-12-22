@@ -3,12 +3,18 @@ import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import ServiceFaq from "@/components/ServiceFaq";
 import ServiceCta from "@/components/ServiceCta";
+import Reveal from "@/components/Reveal";
 
 export const metadata: Metadata = {
   title: "Нутрициология",
   description: "Оценка рациона, дефицитов и нутритивной поддержки. Консультация по питанию при неврологических нарушениях онлайн.",
   alternates: { canonical: "/nutritsiologiya" },
-  openGraph: { title: "Нутрициология", description: "Оценка рациона, дефицитов и нутритивной поддержки при неврологических нарушениях.", type: "website", url: "/nutritsiologiya", siteName: "Доктор Гурьянова", locale: "ru_RU", images: [{ url: "/opengraph-image", width: 1200, height: 630 }] },
+  openGraph: {
+    title: "Нутрициология",
+    description: "Оценка рациона, дефицитов и нутритивной поддержки при неврологических нарушениях.",
+    type: "website", url: "/nutritsiologiya", siteName: "Доктор Гурьянова", locale: "ru_RU",
+    images: [{ url: "/opengraph-image", width: 1200, height: 630 }],
+  },
 };
 
 export const dynamic = "force-dynamic";
@@ -17,35 +23,32 @@ export default function NutritsiologiyaPage() {
   return (
     <>
       <Navbar />
-      <main className="mx-auto max-w-3xl px-6 py-16 sm:py-20">
-        <article>
-          <header>
-            <h1 className="font-serif text-4xl leading-tight text-pine sm:text-5xl">Нутрициология</h1>
-            <p className="mt-5 text-lg leading-8 text-ink/65">
-              Питание — один из ключевых факторов, влияющих на работу нервной системы. На консультации врач оценивает рацион, 
-              выявляет возможные дефициты и даёт рекомендации по нутритивной поддержке.
-            </p>
-          </header>
-
-          <div className="mt-10 space-y-6 text-base leading-7 text-ink/75">
-            <h2 className="font-serif text-2xl text-pine">С чем можно обратиться</h2>
-            <ul className="list-disc pl-6 space-y-2">
-              <li>Хроническая усталость, слабость, снижение энергии</li>
-              <li>Анемия и подозрение на дефицитные состояния</li>
-              <li>Нарушения сна на фоне несбалансированного питания</li>
-              <li>Необходимость нутритивной поддержки при неврологических заболеваниях</li>
-              <li>Желание оптимизировать рацион для профилактики</li>
-            </ul>
-
-            <h2 className="font-serif text-2xl text-pine">Что входит в консультацию</h2>
-            <p>Врач анализирует ваш рацион, образ жизни и имеющиеся жалобы. 
-            По результатам даются рекомендации по коррекции питания и, при необходимости, нутритивной поддержке. 
-            Консультация не заменяет визит к диетологу, но помогает понять, как питание влияет на нервную систему.</p>
+      <main className="bg-white">
+        <header className="border-b border-pine/10 bg-porcelain">
+          <div className="mx-auto max-w-7xl px-6 py-16 md:py-20">
+            <div className="max-w-4xl">
+              <p className="mb-4 text-sm font-semibold text-spruce">Питание и здоровье нервной системы</p>
+              <h1 className="font-serif text-4xl leading-tight text-pine sm:text-5xl">Нутрициология</h1>
+              <p className="mt-5 max-w-2xl text-lg leading-8 text-ink/65">
+                Питание — один из ключевых факторов, влияющих на работу нервной системы. На консультации врач оценивает рацион,
+                выявляет возможные дефициты и даёт рекомендации по нутритивной поддержке.
+              </p>
+            </div>
           </div>
-
-          <ServiceCta title="Записаться на консультацию" serviceId="nutritio" />
-          <ServiceFaq serviceName="Нутрициологии" />
-        </article>
+        </header>
+        <div className="mx-auto max-w-4xl px-6 py-14">
+          <Reveal>
+            <article className="prose prose-lg prose-slate max-w-none prose-headings:font-serif prose-headings:text-pine prose-p:leading-8">
+              <div dangerouslySetInnerHTML={{ __html: '<p>Нутрициология — наука о питании и его влиянии на здоровье. В рамках консультации врач анализирует ваш рацион, оценивает возможные дефициты витаминов и минералов, даёт рекомендации по коррекции питания с учётом неврологического статуса.</p><h2>Кому может быть полезна консультация нутрициолога</h2><ul><li><strong>При анемии и связанных с ней симптомах</strong> — слабость, утомляемость, снижение концентрации.</li><li><strong>При дефицитах витаминов группы B, магния, железа, витамина D</strong>.</li><li><strong>Для поддержки нервной системы при хроническом стрессе</strong>.</li><li><strong>При функциональных расстройствах пищеварения</strong>, влияющих на усвоение питательных веществ.</li></ul><h2>Как проходит консультация</h2><p>Врач собирает анамнез, анализирует ваш типичный рацион и образ жизни, изучает результаты анализов (если они есть) и даёт персонализированные рекомендации по питанию и нутритивной поддержке.</p>' }} />
+            </article>
+          </Reveal>
+          <Reveal>
+            <ServiceCta title="Разобрать рацион и возможные дефициты" serviceId="nutritio" />
+          </Reveal>
+          <Reveal>
+            <ServiceFaq serviceName="Нутрициологии" />
+          </Reveal>
+        </div>
       </main>
       <Footer />
     </>
