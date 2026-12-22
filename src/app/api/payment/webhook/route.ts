@@ -270,7 +270,7 @@ async function handleRefund(body: any, redis: Redis): Promise<Response> {
 
   // Save refund state (does NOT delete the confirmed payment history, does NOT release slot)
   try {
-    await saveRefundState(redis, bookingId, paymentId, refundAmount, refundCurrency);
+    await saveRefundState(redis, bookingId, paymentId, refundAmount, refundCurrency, existingState?.paidAt);
   } catch {
     return svc("Redis error on save refund state");
   }
