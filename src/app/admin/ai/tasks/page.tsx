@@ -141,6 +141,8 @@ export default function AITasksPage() {
       if (!res.ok) throw new Error(data.error || `Ошибка запуска: ${res.status}`)
       if (data.skipped) {
         setNotice("Ежедневный цикл уже запускался сегодня. Повторный запуск предотвращён.")
+      } else if (data.historySaved === false) {
+        setNotice("Проверки завершены, но историю запуска не удалось сохранить. Проверьте доступность Redis.")
       } else {
         const checks = Array.isArray(data.results) ? data.results.filter((item: { status?: string }) => item.status === "completed").length : 0
         const outcomes = Array.isArray(data.sourceTasks) ? data.sourceTasks : []
@@ -194,7 +196,7 @@ export default function AITasksPage() {
             className="bg-pine px-4 py-2 text-sm font-medium text-white hover:bg-spruce disabled:opacity-50">
             {monitorBusy ? "Проверяем…" : "Запустить мониторинг"}
           </button>
-          <button onClick={() => { void loadTasks(); if (selected) void loadAudit(selected) }} disabled={loading || busy || monitorBusy}
+          <button onClick={() => { void loadTasks(); void loadRuns(); if (selected) void loadAudit(selected) }} disabled={loading || busy || monitorBusy}
             className="border border-pine/20 px-4 py-2 text-sm text-pine hover:bg-sage/30 disabled:opacity-50">
             Обновить
           </button>
