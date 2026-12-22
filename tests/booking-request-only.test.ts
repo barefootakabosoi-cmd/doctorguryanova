@@ -134,7 +134,7 @@ describe("Request-only (TEST_MODE=true)", () => {
 
     const telegramText = vi.mocked(sendTelegramMessage).mock.calls[0]?.[0] || "";
     const emailHtml = vi.mocked(sendEmail).mock.calls[0]?.[0]?.html || "";
-    expect(telegramText).toContain("\\n");
+    expect(telegramText).toContain("\n");
     expect(telegramText).toContain(body.id);
     expect(telegramText).not.toContain("Ivan");
     expect(telegramText).not.toContain("+7");
