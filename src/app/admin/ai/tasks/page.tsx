@@ -48,6 +48,14 @@ interface SourceHealth {
   status: string
   details: string[]
 }
+interface TechnicalPRChecks {
+  state: "pending" | "success" | "failure" | "no_checks"
+  total: number
+  completed: number
+  pending: number
+  failed: number
+  checks: Array<{ name: string; status: string; conclusion: string | null; url: string | null }>
+}
 interface MonitoringRun {
   id: string
   date: string
@@ -93,6 +101,8 @@ const date = (value: string) => new Date(value).toLocaleString("ru-RU", { dateSt
 export default function AITasksPage() {
   const [tasks, setTasks] = useState<AgentTask[]>([])
   const [githubConfigured, setGithubConfigured] = useState(false)
+  const [ciCheck, setCiCheck] = useState<{ taskId: string; checks: TechnicalPRChecks; checkedAt: string } | null>(null)
+  const [ciBusy, setCiBusy] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
   const [audit, setAudit] = useState<AuditEntry[]>([])
   const [runs, setRuns] = useState<MonitoringRun[]>([])
@@ -221,6 +231,27 @@ export default function AITasksPage() {
       setError(e instanceof Error ? e.message : "Не удалось обновить задачу")
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function checkTechnicalPR(task: AgentTask) {
+    setCiBusy(true); setError(""); setNotice("")
+    try {
+      const res = await fetch(`/api/admin/ai/tasks/prepare?taskId=${encodeURIComponent(task.id)}`, { cache: "no-store" })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Не удалось получить состояние CI")
+      const checks = data.checks as TechnicalPRChecks
+      const checkedAt = typeof data.checkedAt === "string" ? data.checkedAt : new Date().toISOString()
+      setCiCheck({ taskId: task.id, checks, checkedAt })
+      const message = checks.state === "success" ? "Все проверки GitHub Actions завершились успешно."
+        : checks.state === "failure" ? `GitHub Actions завершился с ошибками: ${checks.failed}.`
+        : checks.state === "pending" ? `GitHub Actions ещё выполняется: завершено ${checks.completed} из ${checks.total}.`
+        : "GitHub пока не вернул результаты CI."
+      setNotice(message)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Не удалось получить состояние CI")
+    } finally {
+      setCiBusy(false)
     }
   }
 
@@ -403,9 +434,25 @@ export default function AITasksPage() {
                     {active.verificationSourceId && <div><dt className="text-xs text-ink/45">Контрольный источник</dt><dd className="mt-1 text-ink/80">{active.verificationSourceId}</dd></div>}
                     {active.attempts !== undefined && (active.tool || active.proposal) && <div><dt className="text-xs text-ink/45">Попытки выполнения</dt><dd className="mt-1 text-ink/80">{active.attempts} из 3</dd></div>}
                     {active.resultSummary && <div><dt className="text-xs text-ink/45">Результат</dt><dd className="mt-1 break-words text-ink/80">{active.resultSummary.match(/https:\/\/github\.com\/[^\s]+/)?.[0] ? <a href={active.resultSummary.match(/https:\/\/github\.com\/[^\s]+/)![0]} target="_blank" rel="noreferrer" className="text-spruce underline">Открыть Draft PR на GitHub</a> : active.resultSummary}</dd></div>}
+                    {ciCheck?.taskId === active.id && <div className="rounded-sm border border-pine/10 bg-porcelain p-3">
+                      <p className="text-xs font-medium text-pine">CI GitHub Actions: {ciCheck.checks.state === "success" ? "успешно" : ciCheck.checks.state === "failure" ? "ошибки" : ciCheck.checks.state === "pending" ? "выполняется" : "проверки не найдены"}</p>
+                      <p className="mt-1 text-xs text-ink/60">Завершено {ciCheck.checks.completed} из {ciCheck.checks.total} · ошибок: {ciCheck.checks.failed} · проверено {date(ciCheck.checkedAt)}</p>
+                      {ciCheck.checks.checks.length > 0 && <ul className="mt-2 space-y-1">
+                        {ciCheck.checks.checks.slice(0, 8).map((check, index) => <li key={check.name + index} className="text-xs text-ink/65">{check.name}: {check.status === "completed" ? (check.conclusion || "завершено") : "выполняется"}</li>)}
+                      </ul>}
+                    </div>}
                     {active.status === "failed" && active.verificationSourceId && (active.attempts || 0) < 3 && <div className="rounded-sm bg-amber-50 p-3 text-xs text-amber-900">Проблема пока не устранена. Повторная read-only проверка будет предпринята в следующем ежедневном цикле, не более трёх попыток.</div>}
                     {active.status === "failed" && active.verificationSourceId && (active.attempts || 0) >= 3 && <div className="rounded-sm bg-red-50 p-3 text-xs text-red-800">Автоматические попытки исчерпаны. Требуется проверка администратором.</div>}
                   </dl>
+
+                  {active.status === "completed" && active.proposal && active.resultSummary?.includes("Draft PR #") && (
+                    <div className="mt-6 border-t border-pine/10 pt-4">
+                      <button disabled={ciBusy} onClick={() => void checkTechnicalPR(active)}
+                        className="border border-pine/20 px-4 py-2 text-sm text-pine hover:bg-sage/30 disabled:opacity-50">
+                        {ciBusy ? "Проверяем CI…" : "Проверить CI GitHub Actions"}
+                      </button>
+                    </div>
+                  )}
 
                   {(active.status === "approved" && active.proposal || active.status === "failed" && active.proposal && Boolean(active.approval?.approvedAt) && (active.attempts || 0) < 3) && (
                     <div className="mt-6 border-t border-pine/10 pt-4">
