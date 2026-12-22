@@ -104,7 +104,7 @@ async function createSeoIssueTasks(redis: Redis, result: unknown, runId: string)
           "Страница: " + issue.url,
           issue.description,
           "Рекомендуемое действие: " + issue.recommendation,
-        ].join("\\n\\n").slice(0, 2000),
+        ].join("\n\n").slice(0, 2000),
         rationale: "Автоматически создано ежедневным SEO-аудитом по обнаруженной критической или высокой проблеме. Это внутренняя задача на проверку; сайт автоматически не изменяется.",
         risk: "internal",
         createdBy: "system",
@@ -292,7 +292,11 @@ async function runDailyCycle(trigger: "manual" | "cron") {
       results.push({ tool, status: "completed", taskId: result.taskId });
 
       if (tool === "run_seo_audit") {
-        seoIssueTasksCreated += await createSeoIssueTasks(redis, result.result, runId);
+        try {
+          seoIssueTasksCreated += await createSeoIssueTasks(redis, result.result, runId);
+        } catch {
+          // A task-storage failure must not discard the successful SEO audit result.
+        }
       }
 
       const problemSources = getProblemSources(result.result);
