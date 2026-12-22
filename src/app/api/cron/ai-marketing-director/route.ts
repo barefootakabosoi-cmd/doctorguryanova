@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { timingSafeEqual, randomUUID } from "node:crypto";
+import { createHash, timingSafeEqual, randomUUID } from "node:crypto";
 import { Redis } from "@upstash/redis";
 import { executeReadOnlyAgentTask, executeReadOnlyAgentTool } from "@/lib/ai-agent/executor";
 import { executeAgentTool } from "@/lib/ai-agent/tools";
@@ -14,6 +14,8 @@ const DAILY_RUN_TTL_SECONDS = 60 * 60 * 36;
 const SOURCE_ALERT_TTL_SECONDS = 60 * 60 * 24 * 90;
 const RUN_HISTORY_KEY = "ai:agent:runs";
 const RUN_HISTORY_LIMIT = 50;
+const SEO_ISSUE_TTL_SECONDS = 60 * 60 * 24 * 90;
+const MAX_SEO_ISSUE_TASKS_PER_RUN = 10;
 const DAILY_TOOLS = [
   "get_marketing_overview",
   "run_seo_audit",
@@ -56,6 +58,71 @@ function getProblemSources(result: unknown): Array<{ id: string; label: string; 
     ) return [];
     return [{ id: value.id.slice(0, 80), label: value.label.slice(0, 120), status: value.status }];
   });
+}
+
+async function createSeoIssueTasks(redis: Redis, result: unknown, runId: string): Promise<number> {
+  if (!result || typeof result !== "object" || !Array.isArray((result as { issues?: unknown }).issues)) return 0;
+  const issues = ((result as { issues: unknown[] }).issues).flatMap((raw) => {
+    if (!raw || typeof raw !== "object") return [];
+    const issue = raw as Record<string, unknown>;
+    if (
+      typeof issue.id !== "string" || !issue.id || issue.id.length > 200 ||
+      typeof issue.title !== "string" || typeof issue.url !== "string" ||
+      typeof issue.description !== "string" || typeof issue.recommendation !== "string" ||
+      (issue.severity !== "critical" && issue.severity !== "high")
+    ) return [];
+    return [{
+      id: issue.id,
+      title: issue.title.slice(0, 140),
+      url: issue.url.slice(0, 500),
+      description: issue.description.slice(0, 1200),
+      recommendation: issue.recommendation.slice(0, 800),
+      severity: issue.severity,
+    }];
+  }).slice(0, MAX_SEO_ISSUE_TASKS_PER_RUN);
+
+  let createdCount = 0;
+  for (const issue of issues) {
+    const fingerprint = createHash("sha256").update(issue.id).digest("hex");
+    const key = "ai:agent:seo-issue:" + fingerprint;
+    const lockKey = key + ":lock";
+    const existingId = await redis.get<string>(key);
+    if (typeof existingId === "string" && /^agent-task-[a-f0-9-]{36}$/i.test(existingId)) {
+      const existing = await getAgentTask(existingId);
+      if (existing) continue;
+      await redis.del(key);
+    } else if (existingId) {
+      await redis.del(key);
+    }
+
+    const claimed = await redis.set(lockKey, runId, { nx: true, ex: 60 * 5 });
+    if (!claimed) continue;
+    try {
+      const task = await createAgentTask({
+        title: ("SEO " + (issue.severity === "critical" ? "критично" : "высокий приоритет") + ": " + issue.title).slice(0, 160),
+        description: [
+          "Страница: " + issue.url,
+          issue.description,
+          "Рекомендуемое действие: " + issue.recommendation,
+        ].join("\\n\\n").slice(0, 2000),
+        rationale: "Автоматически создано ежедневным SEO-аудитом по обнаруженной критической или высокой проблеме. Это внутренняя задача на проверку; сайт автоматически не изменяется.",
+        risk: "internal",
+        createdBy: "system",
+        status: "proposed",
+      });
+      await redis.set(key, task.id, { ex: SEO_ISSUE_TTL_SECONDS });
+      createdCount++;
+    } catch {
+      // A malformed or policy-blocked issue must not stop the monitoring cycle.
+    } finally {
+      await redis.eval(
+        'if redis.call("GET", KEYS[1]) == ARGV[1] then return redis.call("DEL", KEYS[1]) else return 0 end',
+        [lockKey],
+        [runId],
+      ).catch(() => {});
+    }
+  }
+  return createdCount;
 }
 
 async function processSourceIssue(
@@ -216,12 +283,17 @@ async function runDailyCycle(trigger: "manual" | "cron") {
   }
   const results: Array<{ tool: string; status: "completed" | "failed"; taskId?: string }> = [];
   let alertsCreated = 0;
+  let seoIssueTasksCreated = 0;
   const sourceTasks: Array<{ sourceId: string; taskId?: string; outcome: string; attempt?: number; sourceStatus?: string }> = [];
 
   for (const tool of DAILY_TOOLS) {
     try {
       const result = await executeReadOnlyAgentTool(tool, { period: "30d" });
       results.push({ tool, status: "completed", taskId: result.taskId });
+
+      if (tool === "run_seo_audit") {
+        seoIssueTasksCreated += await createSeoIssueTasks(redis, result.result, runId);
+      }
 
       const problemSources = getProblemSources(result.result);
       let verificationResult: unknown = { sources: [] };
@@ -273,6 +345,7 @@ async function runDailyCycle(trigger: "manual" | "cron") {
       : "attention_required" as const,
     checks: results.map(item => ({ tool: item.tool, status: item.status })),
     alertsCreated,
+    seoIssueTasksCreated,
     verifiedSourceCount,
     unresolvedSourceTaskCount: unresolvedSourceTasks.length,
     executionScope: "read_only" as const,
@@ -295,6 +368,7 @@ async function runDailyCycle(trigger: "manual" | "cron") {
     runId,
     results,
     alertsCreated,
+    seoIssueTasksCreated,
     verifiedSourceCount,
     sourceTasks,
     maxVerificationAttempts: MAX_AGENT_TASK_ATTEMPTS,
