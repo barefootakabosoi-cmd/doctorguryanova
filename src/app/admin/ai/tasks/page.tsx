@@ -57,6 +57,7 @@ interface MonitoringRun {
   checks: Array<{ tool: string; status: "completed" | "failed" }>
   alertsCreated: number
   seoIssueTasksCreated?: number
+  seoIssueTaskCreationFailed?: boolean
   verifiedSourceCount: number
   unresolvedSourceTaskCount: number
   executionScope: "read_only"
@@ -185,7 +186,8 @@ export default function AITasksPage() {
         const verified = outcomes.filter((item: { outcome?: string }) => ["created_and_verified", "retried_verified"].includes(item.outcome || "")).length
         const unresolved = Number(data.unresolvedSourceTaskCount || 0)
         const seoTasks = Number(data.seoIssueTasksCreated || 0)
-        setNotice(`Цикл завершён: ${checks}/3 аналитических проверок; создано SEO-задач: ${seoTasks}; повторных проверок подтверждено: ${verified}; нерешённых проблем: ${unresolved}.`)
+        const seoTaskWarning = data.seoIssueTaskCreationFailed ? " Не удалось сохранить часть SEO-задач; цикл требует внимания." : ""
+        setNotice(`Цикл завершён: ${checks}/3 аналитических проверок; создано SEO-задач: ${seoTasks}; повторных проверок подтверждено: ${verified}; нерешённых проблем: ${unresolved}.${seoTaskWarning}`)
       }
       await Promise.all([loadTasks(), loadRuns(), loadSourceHealth()])
       if (selected) await loadAudit(selected)
