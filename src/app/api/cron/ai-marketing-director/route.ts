@@ -81,6 +81,16 @@ async function processSourceIssue(
       await redis.del(key);
       return processSourceIssue(redis, source, runId, toolName, verificationResult);
     }
+    // Never reuse an incident task created for a different tool/input.
+    // The verification result is shared only within an identical diagnostic request.
+    const expectedInput = { period: "30d" };
+    if (
+      existing.tool?.name !== toolName ||
+      JSON.stringify(existing.tool?.input) !== JSON.stringify(expectedInput)
+    ) {
+      await redis.del(key);
+      return processSourceIssue(redis, source, runId, toolName, verificationResult);
+    }
     let current = existing;
     if (current.status === "running" && Date.now() - new Date(current.updatedAt).getTime() > 2 * 60 * 60 * 1000) {
       await transitionAgentTask({
