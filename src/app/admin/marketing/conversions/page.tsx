@@ -136,8 +136,14 @@ export default function ConversionsPage() {
                     ),
                 },
                 {
+                  key: "requests",
+                  header: "Заявки",
+                  render: (r) => r.requests.toLocaleString("ru"),
+                  className: "text-right tabular-nums",
+                },
+                {
                   key: "bookings",
-                  header: "Обращения",
+                  header: "Бронирования",
                   render: (r) => r.bookings.toLocaleString("ru"),
                   className: "text-right tabular-nums",
                 },
