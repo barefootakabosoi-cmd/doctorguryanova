@@ -38,7 +38,7 @@ async function fetchMetrika<T>(
   params: Record<string, string>,
   signal?: AbortSignal,
 ): Promise<{ data: T | null; error?: string }> {
-  const cfg = getConfig();
+  const cfg = await getConfig();
   if (!cfg) return { data: null, error: "not-configured" };
 
   const url = new URL(`https://api-metrika.yandex.net/${path}`);
