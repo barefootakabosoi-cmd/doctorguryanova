@@ -298,7 +298,7 @@ export async function buildMarketingContext(period: string = "30d"): Promise<Mar
   if (ctx.sourceQuality["yandex-webmaster"]) {
     ctx.sourceQuality["yandex-webmaster"].configured = webmasterConfigured;
   }
-  for (const id of ["seo-crawl", "content", "recommendations"]) {
+  for (const id of ["seo-crawl", "content"]) {
     if (ctx.sourceQuality[id]) ctx.sourceQuality[id].configured = true;
   }
 
