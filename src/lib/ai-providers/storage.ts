@@ -1,5 +1,6 @@
 // Redis-backed storage for AI provider settings and chat sessions.
 // API keys are encrypted at rest using AES-256-GCM.
+// If encryption is not available, saving settings fails with a clear error.
 
 import { Redis } from "@upstash/redis";
 import { encrypt, decrypt, isEncryptionAvailable } from "./encryption";
@@ -20,10 +21,23 @@ function getRedis(): Redis {
 // --- Settings ---
 
 export async function saveSettings(settings: AISettings): Promise<void> {
+  // Never save API key as plaintext — require encryption
+  if (!isEncryptionAvailable()) {
+    throw new Error("ADMIN_API_SECRET не настроен. Невозможно зашифровать API-ключ. Добавьте ADMIN_API_SECRET в переменные окружения.");
+  }
+  if (!settings.apiKey) {
+    throw new Error("API-ключ не может быть пустым");
+  }
+
   const redis = getRedis();
   const toStore = {
-    ...settings,
+    providerId: settings.providerId,
+    model: settings.model,
+    baseUrl: settings.baseUrl,
+    clientId: settings.clientId,
     apiKey: encrypt(settings.apiKey),
+    enabled: settings.enabled,
+    configuredAt: settings.configuredAt,
   };
   await redis.set(SETTINGS_KEY, JSON.stringify(toStore));
 }
@@ -38,6 +52,7 @@ export async function loadSettings(): Promise<AISettings | null> {
       try {
         data.apiKey = decrypt(data.apiKey);
       } catch {
+        // If decryption fails, the key is corrupted or encryption key changed
         data.apiKey = "";
       }
     }
@@ -56,7 +71,7 @@ export async function getPublicSettings(): Promise<AISettingsPublic> {
     providerId: settings.providerId,
     model: settings.model,
     enabled: settings.enabled,
-    configured: true,
+    configured: !!settings.apiKey,
     configuredAt: settings.configuredAt,
   };
 }
@@ -135,7 +150,7 @@ export async function listRecommendations(): Promise<AIRecommendation[]> {
       try {
         const rec = typeof raw === "string" ? JSON.parse(raw) : (raw as AIRecommendation);
         if (rec && rec.id) recs.push(rec);
-      } catch { /* skip */ }
+      } catch { /* skip corrupt entries */ }
     }
   }
   return recs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));

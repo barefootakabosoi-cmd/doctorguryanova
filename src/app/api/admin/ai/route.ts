@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { isAdminAuthorized } from "@/lib/admin-auth";
 import { saveSettings, loadSettings, deleteSettings, getPublicSettings } from "@/lib/ai-providers/storage";
 import { testProviderConnection } from "@/lib/ai-providers";
+import { isMaskedCredential } from "@/lib/ai-providers/medical-filter";
+import { validateBaseUrl } from "@/lib/ai-providers/url-validation";
 import type { AISettings } from "@/lib/ai-providers/types";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +23,7 @@ export async function GET(req: NextRequest) {
   if (mode === "full") {
     const settings = await loadSettings();
     if (!settings) return NextResponse.json({ configured: false });
+    // Never expose full clientId or apiKey — only preview first 4 chars
     return NextResponse.json({
       configured: true,
       providerId: settings.providerId,
@@ -51,12 +54,40 @@ export async function POST(req: NextRequest) {
   }
   if (action === "save") {
     if (!body.providerId) return NextResponse.json({ error: "Не указан провайдер" }, { status: 400 });
-    if (!body.apiKey) return NextResponse.json({ error: "Не указан API-ключ" }, { status: 400 });
+
     const existing = await loadSettings();
+
+    // Resolve clientId: use existing if new value is masked/empty
+    let clientId = body.clientId || "";
+    if (clientId === "" || isMaskedCredential(clientId)) {
+      clientId = existing?.clientId || "";
+    }
+
+    // Resolve apiKey: use existing if new value is masked/empty
+    let apiKey = body.apiKey || "";
+    if (apiKey === "" || isMaskedCredential(apiKey)) {
+      if (!existing?.apiKey) {
+        return NextResponse.json({ error: "Не указан API-ключ. Введите ключ или оставьте существующий." }, { status: 400 });
+      }
+      apiKey = existing.apiKey;
+    }
+
+    // Validate baseUrl for openai-compatible provider
+    const baseUrl = body.baseUrl || existing?.baseUrl || "";
+    if (body.providerId === "openai-compatible" && baseUrl) {
+      const urlValidation = validateBaseUrl(baseUrl);
+      if (!urlValidation.valid) {
+        return NextResponse.json({ error: urlValidation.error }, { status: 400 });
+      }
+    }
+
     const settings: AISettings = {
-      providerId: body.providerId, model: body.model || "",
-      baseUrl: body.baseUrl || "", clientId: body.clientId || "",
-      apiKey: body.apiKey, enabled: body.enabled !== false,
+      providerId: body.providerId,
+      model: body.model || existing?.model || "",
+      baseUrl,
+      clientId,
+      apiKey,
+      enabled: body.enabled !== false,
       configuredAt: existing?.configuredAt || new Date().toISOString(),
     };
     await saveSettings(settings);

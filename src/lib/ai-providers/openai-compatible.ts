@@ -1,6 +1,8 @@
 // OpenAI-compatible provider (works with DeepSeek, Kimi, Qwen, etc.)
+// URL validation is applied to prevent SSRF attacks.
 
 import type { ChatMessage } from "./types";
+import { validateBaseUrl } from "./url-validation";
 
 export async function chatCompletion(
   messages: ChatMessage[],
@@ -8,6 +10,12 @@ export async function chatCompletion(
   apiKey: string,
   baseUrl: string
 ): Promise<{ content: string }> {
+  // Validate the base URL before making any request
+  const validation = validateBaseUrl(baseUrl);
+  if (!validation.valid) {
+    throw new Error(`Некорректный URL: ${validation.error}`);
+  }
+
   const url = `${baseUrl.replace(/\/$/, "")}/chat/completions`;
   const res = await fetch(url, {
     method: "POST",
@@ -21,10 +29,13 @@ export async function chatCompletion(
       temperature: 0.3,
       max_tokens: 2048,
     }),
+    // Limit redirects to prevent SSRF bypass
+    redirect: "error",
   });
 
   if (!res.ok) {
     const text = await res.text().catch(() => "");
+    // Don't expose the full URL in error messages (security)
     throw new Error(`API error ${res.status}: ${text.slice(0, 200)}`);
   }
 

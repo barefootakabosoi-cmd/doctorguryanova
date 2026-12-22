@@ -1,11 +1,13 @@
 // Provider router — selects the right implementation based on settings
+// Medical data filter is applied before sending any user message to an external AI provider.
 
 import type { ChatMessage, AIRecommendation } from "./types";
 import { loadSettings } from "./storage";
 import * as gigachat from "./gigachat";
 import * as openai from "./openai-compatible";
 import { buildMarketingContext, buildSystemPrompt } from "./context";
-import { saveRecommendation, listRecommendations, updateRecommendationStatus } from "./storage";
+import { saveRecommendation, listRecommendations } from "./storage";
+import { checkMedicalContent } from "./medical-filter";
 
 export async function chat(messages: ChatMessage[]): Promise<{ content: string; error?: string }> {
   const settings = await loadSettings();
@@ -35,6 +37,15 @@ export async function analyzeWithContext(userMessage: string, sessionHistory: Ch
   error?: string;
   recommendations?: AIRecommendation[];
 }> {
+  // Double-check medical content (primary check is in chat route)
+  const medicalCheck = checkMedicalContent(userMessage);
+  if (medicalCheck.blocked) {
+    return {
+      content: "",
+      error: medicalCheck.reason || "Сообщение содержит потенциальные медицинские персональные данные.",
+    };
+  }
+
   const ctx = await buildMarketingContext("30d");
   const systemPrompt = buildSystemPrompt(ctx);
 
@@ -67,7 +78,6 @@ export async function generateRecommendations(): Promise<AIRecommendation[]> {
   const ctx = await buildMarketingContext("30d");
   const systemPrompt = buildSystemPrompt(ctx);
   const existing = await listRecommendations();
-  const dismissedIds = new Set(existing.filter(r => r.status === "dismissed").map(r => r.id));
 
   const messages: ChatMessage[] = [
     {

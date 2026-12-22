@@ -1,8 +1,10 @@
 // AI Chat API — send message and get response with context
+// Medical data filter is applied to all user messages before sending to AI provider.
 import { NextRequest, NextResponse } from "next/server";
 import { isAdminAuthorized } from "@/lib/admin-auth";
 import { analyzeWithContext } from "@/lib/ai-providers";
 import { saveSession, loadSession, listSessions, deleteSession } from "@/lib/ai-providers/storage";
+import { checkMedicalContent } from "@/lib/ai-providers/medical-filter";
 import type { ChatSession, ChatMessage } from "@/lib/ai-providers/types";
 
 export const dynamic = "force-dynamic";
@@ -31,6 +33,18 @@ export async function POST(req: NextRequest) {
   const { sessionId, message } = body;
   if (!message) return NextResponse.json({ error: "Message required" }, { status: 400 });
 
+  // --- Medical data protection ---
+  // Check user message for potential medical personal data BEFORE sending to AI provider.
+  // Blocked messages are NOT saved to history and NOT sent to the external API.
+  const medicalCheck = checkMedicalContent(message);
+  if (medicalCheck.blocked) {
+    return NextResponse.json({
+      error: medicalCheck.reason || "Сообщение содержит потенциальные медицинские персональные данные. ИИ-маркетолог не обрабатывает медицинские сведения.",
+      blocked: true,
+      sessionId: sessionId || null,
+    }, { status: 403 });
+  }
+
   let session: ChatSession;
   if (sessionId) {
     const existing = await loadSession(sessionId);
@@ -49,6 +63,9 @@ export async function POST(req: NextRequest) {
   const result = await analyzeWithContext(message, session.messages.slice(0, -1));
 
   if (result.error) {
+    // Provider error — still save the user message for context
+    session.updatedAt = new Date().toISOString();
+    await saveSession(session);
     return NextResponse.json({ error: result.error, sessionId: session.id }, { status: 503 });
   }
 
