@@ -128,13 +128,18 @@ export async function getTrafficSources(
   return m.trafficSources;
 }
 
-export async function getTopPages(
+export interface TopPagesData {
+  pages: Array<{ url: string; visits: number; previousVisits: number | null; searchVisits: null }>;
+  sourceState: SourceState;
+}
+
+export async function getTopPagesWithSourceState(
   period: MarketingPeriod,
   limit = 20,
   signal?: AbortSignal
-): Promise<Array<{ url: string; visits: number; previousVisits: number | null; searchVisits: null }>> {
+): Promise<TopPagesData> {
   const pi = getPeriodInfo(period);
-  const cacheKey = `metrika:topPages:${period}`;
+  const cacheKey = `metrika:topPages:${period}:${limit}:quality`;
   return memo(cacheKey, METRIKA_CACHE_TTL, async () => {
     const [curRes, prevRes] = await Promise.all([
       fetchMetrika<MetrikaDataResponse>("stat/v1/data", {
@@ -153,17 +158,39 @@ export async function getTopPages(
       }, signal),
     ]);
 
+    const firstError = [curRes, prevRes].find(result => result.error || !result.data);
+    if (firstError) {
+      return {
+        pages: [],
+        sourceState: sourceStateFromResult(firstError.error || "Metrika top-pages response was empty"),
+      };
+    }
+
     const curMap = extractURLMap(curRes.data);
     const prevMap = extractURLMap(prevRes.data);
     const allURLs = [...new Set([...Object.keys(curMap), ...Object.keys(prevMap)])];
-
-    return allURLs.map((url) => ({
+    const pages = allURLs.map((url) => ({
       url,
       visits: curMap[url] ?? 0,
       previousVisits: prevMap[url] ?? null,
-      searchVisits: null,
+      searchVisits: null as null,
     })).sort((a, b) => b.visits - a.visits);
+
+    return {
+      pages,
+      sourceState: pages.length > 0
+        ? sourceStateFromResult()
+        : { ...sourceStateFromResult(), status: "empty" as const, message: "Запрос к Метрике успешен, но страницы не возвращены." },
+    };
   });
+}
+
+export async function getTopPages(
+  period: MarketingPeriod,
+  limit = 20,
+  signal?: AbortSignal
+): Promise<Array<{ url: string; visits: number; previousVisits: number | null; searchVisits: null }>> {
+  return (await getTopPagesWithSourceState(period, limit, signal)).pages;
 }
 
 export async function getPageStats(
