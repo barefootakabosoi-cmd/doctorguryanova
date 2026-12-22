@@ -125,6 +125,13 @@ export async function buildMarketingContext(period: string = "30d"): Promise<Mar
     ctx.seoAvailable = hasSeoData;
     addSourceQuality(ctx.sourceQuality, seo.sources, source =>
       source.id === "seo-crawl" ? hasSeoData : false);
+    if (ctx.sourceQuality["seo-crawl"]) {
+      const crawlQuality = ctx.sourceQuality["seo-crawl"];
+      crawlQuality.complete = crawl?.status === "ok" && seo.pages.length <= 25;
+      if (seo.pages.length > 25) {
+        crawlQuality.details.push("SEO-проверка ограничена выборкой до 25 страниц за один проход.");
+      }
+    }
     ctx.seo = JSON.stringify({
       queries: seo.queries?.slice(0, 20) || [],
       pages: seo.pages?.slice(0, 20) || [],
@@ -145,6 +152,23 @@ export async function buildMarketingContext(period: string = "30d"): Promise<Mar
     const hasContent = content.articles.length > 0;
     ctx.contentAvailable = hasContent;
     addSourceQuality(ctx.sourceQuality, content.sources, () => hasContent);
+    if (ctx.sourceQuality.content) {
+      // The article catalog is available, but page-stat coverage and editorial
+      // Redis reads do not expose enough metadata to assert full completeness.
+      ctx.sourceQuality.content.complete = null;
+      ctx.sourceQuality.content.details.push("Каталог статей получен; полнота статистики посещаемости отдельно не подтверждена.");
+    }
+    ctx.sourceQuality["content-editorial"] = {
+      configured: Boolean(process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN),
+      requestSucceeded: content.editorialPlan.length > 0,
+      dataReceived: content.editorialPlan.length > 0,
+      fresh: null,
+      complete: content.editorialPlan.length > 0 ? null : false,
+      status: content.editorialPlan.length > 0 ? "ok" : "unknown",
+      details: content.editorialPlan.length > 0
+        ? ["План получен; актуальность записей не проверялась."]
+        : ["Пустой план не позволяет отличить отсутствие записей от скрытой ошибки Redis."],
+    };
     ctx.content = JSON.stringify({
       articlesCount: content.articles.length,
       topPages: content.articles.slice(0, 10).map(a => ({
@@ -210,8 +234,10 @@ export async function buildMarketingContext(period: string = "30d"): Promise<Mar
     })));
     ctx.sourceQuality.recommendations = {
       configured: true, requestSucceeded: true, dataReceived: (recs.items || []).length > 0,
-      fresh: null, complete: true, status: (recs.items || []).length > 0 ? "ok" : "empty",
-      details: (recs.items || []).length > 0 ? [] : ["На момент сбора активных рекомендаций нет."],
+      fresh: null, complete: null, status: (recs.items || []).length > 0 ? "ok" : "empty",
+      details: (recs.items || []).length > 0
+        ? ["Рекомендации получены; полнота зависит от доступности SEO, контента и GEO."]
+        : ["Рекомендаций нет; полнота зависит от доступности SEO, контента и GEO."],
     };
   } catch {
     ctx.recommendations = "Рекомендации недоступны";
@@ -257,7 +283,7 @@ export function buildSystemPrompt(ctx: MarketingContext): string {
 - Ты НЕ придумываешь статистику.
 - Если данных нет — честно говори об этом.
 - Не называй источник подключённым только по наличию credentials.
-- Не называй данные свежими, если поле fresh равно null или true не подтверждено upstream timestamp.
+- Не утверждай, что данные свежие, если поле fresh не равно true.
 - Не называй данные полными, если complete не равно true.
 - Различай configured, requestSucceeded, dataReceived, fresh и complete.
 - Данные со статусом partial можно использовать только с явным предупреждением об ограничениях.
