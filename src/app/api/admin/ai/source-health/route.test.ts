@@ -58,6 +58,7 @@ describe("AI source health endpoint", () => {
     expect(response.status).toBe(200);
     expect(body.sources).toEqual([{
       id: "metrika",
+      label: "Яндекс.Метрика — посещаемость",
       configured: true,
       requestSucceeded: true,
       dataReceived: false,
