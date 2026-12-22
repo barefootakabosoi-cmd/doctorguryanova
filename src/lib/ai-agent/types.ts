@@ -4,6 +4,8 @@
  * External and production-changing operations remain disabled.
  */
 
+export const MAX_AGENT_TASK_ATTEMPTS = 3;
+
 export type AgentTaskStatus =
   | "proposed"
   | "awaiting_approval"
