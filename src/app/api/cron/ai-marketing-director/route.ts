@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const DAILY_RUN_TTL_SECONDS = 60 * 60 * 36;
-const SOURCE_ALERT_TTL_SECONDS = 60 * 60 * 24 * 7;
+const SOURCE_ALERT_TTL_SECONDS = 60 * 60 * 24 * 90;
 const DAILY_TOOLS = [
   "get_marketing_overview",
   "run_seo_audit",
@@ -216,7 +216,7 @@ export async function GET(req: NextRequest) {
     alertsCreated,
     sourceTasks,
     maxVerificationAttempts: MAX_AGENT_TASK_ATTEMPTS,
-    alertDeduplicationDays: 7,
+    sourceIncidentRetentionDays: 90,
     executionScope: "read_only",
     externalActionsEnabled: false,
   });
