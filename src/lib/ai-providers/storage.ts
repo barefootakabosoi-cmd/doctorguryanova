@@ -64,14 +64,26 @@ export async function loadSettings(): Promise<AISettings | null> {
 
 export async function getPublicSettings(): Promise<AISettingsPublic> {
   const settings = await loadSettings();
+  // Fall back to Vercel env vars if Redis has no settings but GigaChat is configured via env
+  const hasVercelGigachat = !!(process.env.GIGACHAT_CLIENT_ID && process.env.GIGACHAT_CLIENT_SECRET);
+
   if (!settings) {
+    if (hasVercelGigachat) {
+      return {
+        providerId: 'gigachat',
+        model: 'GigaChat:latest',
+        enabled: true,
+        configured: true,
+        configuredAt: null,
+      };
+    }
     return { providerId: null, model: null, enabled: false, configured: false, configuredAt: null };
   }
   return {
     providerId: settings.providerId,
     model: settings.model,
     enabled: settings.enabled,
-    configured: !!settings.apiKey,
+    configured: !!settings.apiKey || hasVercelGigachat,
     configuredAt: settings.configuredAt,
   };
 }

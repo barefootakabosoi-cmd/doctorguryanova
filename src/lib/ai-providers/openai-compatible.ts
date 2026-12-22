@@ -11,7 +11,7 @@ export async function chatCompletion(
   baseUrl: string
 ): Promise<{ content: string }> {
   // Validate the base URL before making any request
-  const validation = validateBaseUrl(baseUrl);
+  const validation = await validateBaseUrl(baseUrl);
   if (!validation.valid) {
     throw new Error(`Некорректный URL: ${validation.error}`);
   }

@@ -1,5 +1,6 @@
 // AI Chat API — send message and get response with context
-// Medical data filter is applied to all user messages before sending to AI provider.
+// Medical data filter is applied to ALL user messages (new + history) before sending to AI provider.
+// If any user message in the session history contains medical personal data, the entire request is blocked.
 import { NextRequest, NextResponse } from "next/server";
 import { isAdminAuthorized } from "@/lib/admin-auth";
 import { analyzeWithContext } from "@/lib/ai-providers";
@@ -12,6 +13,22 @@ export const runtime = "nodejs";
 
 function checkAuth(req: NextRequest): boolean {
   return isAdminAuthorized(req);
+}
+
+/**
+ * Check all user messages in a session history for medical personal data.
+ * Returns the first blocked message content, or null if all are safe.
+ * This protects against old sessions created before the filter was implemented.
+ */
+function checkSessionHistory(messages: ChatMessage[]): string | null {
+  for (const msg of messages) {
+    if (msg.role !== "user") continue;
+    const result = checkMedicalContent(msg.content);
+    if (result.blocked) {
+      return msg.content;
+    }
+  }
+  return null;
 }
 
 export async function GET(req: NextRequest) {
@@ -33,13 +50,13 @@ export async function POST(req: NextRequest) {
   const { sessionId, message } = body;
   if (!message) return NextResponse.json({ error: "Message required" }, { status: 400 });
 
-  // --- Medical data protection ---
-  // Check user message for potential medical personal data BEFORE sending to AI provider.
+  // --- Medical data protection (new message) ---
+  // Check the new user message for potential medical personal data.
   // Blocked messages are NOT saved to history and NOT sent to the external API.
-  const medicalCheck = checkMedicalContent(message);
-  if (medicalCheck.blocked) {
+  const newMessageCheck = checkMedicalContent(message);
+  if (newMessageCheck.blocked) {
     return NextResponse.json({
-      error: medicalCheck.reason || "Сообщение содержит потенциальные медицинские персональные данные. ИИ-маркетолог не обрабатывает медицинские сведения.",
+      error: newMessageCheck.reason || "Сообщение содержит персональные медицинские данные. ИИ-маркетолог не обрабатывает медицинские сведения.",
       blocked: true,
       sessionId: sessionId || null,
     }, { status: 403 });
@@ -55,6 +72,18 @@ export async function POST(req: NextRequest) {
     }
   } else {
     session = createNewSession(message);
+  }
+
+  // --- Medical data protection (session history) ---
+  // Check all EXISTING user messages in the session history.
+  // This catches old sessions created before the filter was implemented.
+  const historyBlocked = checkSessionHistory(session.messages);
+  if (historyBlocked) {
+    return NextResponse.json({
+      error: "История чата содержит сообщения с персональными медицинскими данными. Пожалуйста, начните новый диалог.",
+      blocked: true,
+      sessionId: session.id,
+    }, { status: 403 });
   }
 
   const userMsg: ChatMessage = { role: "user", content: message, timestamp: new Date().toISOString() };

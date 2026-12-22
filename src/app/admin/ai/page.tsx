@@ -25,6 +25,7 @@ const AVAILABLE_PROVIDERS = [
 
 interface AIConfig {
   configured: boolean
+  vercelGigachat?: boolean
   providerId: string | null
   model: string | null
   baseUrl: string
@@ -286,7 +287,7 @@ export default function AISettingsPage() {
         <div className="flex items-center gap-4">
           <button
             onClick={handleTest}
-            disabled={testing || !apiKey}
+            disabled={testing || (!apiKey && !config?.configured)}
             className="border border-pine/20 px-5 py-2.5 text-sm font-medium text-ink/75 transition-colors hover:border-pine hover:text-pine disabled:opacity-40"
           >
             {testing ? "Проверка..." : "Проверить подключение"}
@@ -302,7 +303,7 @@ export default function AISettingsPage() {
         <div className="flex items-center gap-4 pt-4 border-t border-pine/10">
           <button
             onClick={handleSave}
-            disabled={saving || !apiKey}
+            disabled={saving || (!apiKey && !config?.configured)}
             className="bg-pine px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-spruce disabled:opacity-40"
           >
             {saving ? "Сохранение..." : "Сохранить настройки"}
@@ -338,6 +339,17 @@ export default function AISettingsPage() {
           </div>
         )}
       </div>
+
+      {/* Vercel GigaChat info */}
+      {config?.vercelGigachat && (
+        <div className="rounded-sm border border-sage bg-sage/10 p-5 mb-6">
+          <h3 className="font-medium text-spruce">✅ GigaChat подключён через Vercel</h3>
+          <p className="mt-1 text-sm text-ink/65">
+            Переменные окружения GIGACHAT_CLIENT_ID и GIGACHAT_CLIENT_SECRET заданы в Vercel.
+            Провайдер работает автоматически. Вы можете сохранить настройки в Redis, чтобы переопределить конфигурацию.
+          </p>
+        </div>
+      )}
 
       {/* Info box */}
       <div className="mt-10 rounded-sm border border-pine/10 bg-porcelain p-5">
