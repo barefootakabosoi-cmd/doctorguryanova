@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
   if (task.risk !== "internal" || !task.proposal || !task.resultSummary) {
     return NextResponse.json({ error: "У задачи нет созданного технического Draft PR." }, { status: 409 });
   }
-  const match = task.resultSummary.match(/Draft PR #(\\d+)/);
+  const match = task.resultSummary.match(/Draft PR #(\d+)/);
   const pullRequestNumber = match ? Number(match[1]) : 0;
   if (!Number.isInteger(pullRequestNumber) || pullRequestNumber < 1) {
     return NextResponse.json({ error: "Не удалось определить номер Draft PR из результата задачи." }, { status: 409 });
