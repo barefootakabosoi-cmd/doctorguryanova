@@ -15,7 +15,7 @@ interface AgentTask {
   status: TaskStatus
   createdAt: string
   updatedAt: string
-  createdBy: "ai" | "admin"
+  createdBy: "ai" | "admin" | "system"
   approval?: { requestedAt: string; approvedAt?: string; approvedBy?: string; note?: string }
   resultSummary?: string
   errorCode?: string
