@@ -472,6 +472,7 @@ describe("getConversionsData — UTM attribution", () => {
       statusHistory: [
         { status: "new", timestamp: createdAt },
         { status: "contacted", timestamp: now },
+        { status: "contacted", timestamp: now }, // duplicate status event for the same request
         { status: "completed", timestamp: now },
       ],
       attribution: { utm_source: "yandex", landingPage: "/" },
