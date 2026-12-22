@@ -1,4 +1,4 @@
-import type { SearchQueryRow, SourceState } from "./types";
+import type { SearchQueryRow } from "./types";
 import type { SearchProviderResult } from "./search-console";
 import { SITE_URL } from "@/lib/site";
 
