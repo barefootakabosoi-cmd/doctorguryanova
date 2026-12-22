@@ -211,6 +211,7 @@ export async function buildMarketingContext(period: string = "30d"): Promise<Mar
     const hasConversionData = Object.values(conv.conversions).some(hasMetricValue)
       || conv.storedRecords.bookings != null
       || conv.storedRecords.paid != null
+      || conv.funnel.requestsCreated !== null
       || conv.attribution.rows.length > 0;
     ctx.conversionsAvailable = hasConversionData;
     addSourceQuality(ctx.sourceQuality, conv.sources, source => {
@@ -231,6 +232,7 @@ export async function buildMarketingContext(period: string = "30d"): Promise<Mar
         paymentsSucceeded: conv.conversions.paymentsSucceeded.current,
       },
       storedRecords: conv.storedRecords,
+      funnel: conv.funnel,
       attribution: {
         configured: conv.attribution.configured,
         message: conv.attribution.message,
