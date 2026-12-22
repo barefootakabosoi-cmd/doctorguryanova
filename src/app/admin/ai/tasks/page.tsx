@@ -22,6 +22,13 @@ interface AgentTask {
   resultSummary?: string
   errorCode?: string
   tool?: { name: string; input: { period: "7d" | "30d" | "90d" } }
+  proposal?: {
+    category: "technical_seo" | "performance" | "accessibility" | "analytics"
+    targetPath: string
+    changeSummary: string
+    expectedImpact: string
+    evidence: string[]
+  }
 }
 interface AuditEntry {
   id: string
@@ -294,6 +301,12 @@ export default function AITasksPage() {
                     <div><dt className="text-xs text-ink/45">Создана</dt><dd className="mt-1 text-ink/80">{date(active.createdAt)}</dd></div>
                     {active.approval?.approvedAt && <div><dt className="text-xs text-ink/45">Согласована</dt><dd className="mt-1 text-ink/80">{date(active.approval.approvedAt)}</dd></div>}
                     {active.tool && <div><dt className="text-xs text-ink/45">Инструмент</dt><dd className="mt-1 text-ink/80">{active.tool.name} · период {active.tool.input.period}</dd></div>}
+                    {active.proposal && <>
+                      <div><dt className="text-xs text-ink/45">Техническое предложение</dt><dd className="mt-1 text-ink/80">{active.proposal.category} · <code>{active.proposal.targetPath}</code></dd></div>
+                      <div><dt className="text-xs text-ink/45">Предлагаемое изменение</dt><dd className="mt-1 whitespace-pre-wrap text-ink/80">{active.proposal.changeSummary}</dd></div>
+                      <div><dt className="text-xs text-ink/45">Ожидаемый эффект (гипотеза)</dt><dd className="mt-1 whitespace-pre-wrap text-ink/80">{active.proposal.expectedImpact}</dd></div>
+                      {active.proposal.evidence.length > 0 && <div><dt className="text-xs text-ink/45">Основания</dt><dd className="mt-1 whitespace-pre-wrap text-ink/80">{active.proposal.evidence.join("\n")}</dd></div>}
+                    </>}
                     {active.verificationSourceId && <div><dt className="text-xs text-ink/45">Контрольный источник</dt><dd className="mt-1 text-ink/80">{active.verificationSourceId}</dd></div>}
                     {active.attempts !== undefined && active.tool && <div><dt className="text-xs text-ink/45">Попытки выполнения</dt><dd className="mt-1 text-ink/80">{active.attempts} из 3</dd></div>}
                     {active.resultSummary && <div><dt className="text-xs text-ink/45">Результат</dt><dd className="mt-1 text-ink/80">{active.resultSummary}</dd></div>}
