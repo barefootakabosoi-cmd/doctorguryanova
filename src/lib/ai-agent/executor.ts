@@ -3,7 +3,7 @@
  * Every execution is represented by a task and an audit trail.
  * No external, financial, publishing, or website-mutating tool can enter here.
  */
-import type { AgentToolName } from "./types";
+import { MAX_AGENT_TASK_ATTEMPTS, type AgentToolName } from "./types";
 import { createAgentTask, getAgentTask, transitionAgentTask } from "./storage";
 import { executeAgentTool, validateAgentToolInput } from "./tools";
 
@@ -70,6 +70,10 @@ export async function executeReadOnlyAgentTool(name: string, rawInput: unknown):
  * can enter this path. A task is completed only when the source reports
  * "ok" or "empty" on the second request.
  */
+export function isSourceVerificationSuccessful(status: unknown): boolean {
+  return status === "ok" || status === "empty";
+}
+
 export async function executeReadOnlyAgentTask(taskId: string): Promise<{
   taskId: string;
   status: "verified" | "unresolved";
@@ -89,7 +93,7 @@ export async function executeReadOnlyAgentTask(taskId: string): Promise<{
   if (task.status !== "proposed" && task.status !== "failed") {
     throw new Error("Задача не ожидает повторной проверки.");
   }
-  if ((task.attempts || 0) >= 3) {
+  if ((task.attempts || 0) >= MAX_AGENT_TASK_ATTEMPTS) {
     throw new Error("Исчерпан лимит автоматических повторных проверок.");
   }
 
@@ -110,7 +114,7 @@ export async function executeReadOnlyAgentTask(taskId: string): Promise<{
       (item as Record<string, unknown>).id === task.verificationSourceId
     ) as Record<string, unknown> | undefined;
     const sourceStatus = typeof source?.status === "string" ? source.status : "missing";
-    const verified = sourceStatus === "ok" || sourceStatus === "empty";
+    const verified = isSourceVerificationSuccessful(sourceStatus);
 
     if (verified) {
       await transitionAgentTask({
