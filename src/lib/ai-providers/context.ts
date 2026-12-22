@@ -43,7 +43,7 @@ function sourceQuality(
   dataReceived: boolean,
 ): SourceQuality {
   const configured = source.status !== "not-configured";
-  const requestSucceeded = source.status === "ok" || source.status === "empty";
+  const requestSucceeded = source.status === "ok" || source.status === "empty" || source.status === "partial";
   const complete = source.status === "ok" || source.status === "empty"
     ? true
     : source.status === "partial" || source.status === "error" || source.status === "not-configured"
@@ -197,6 +197,7 @@ export async function buildMarketingContext(period: string = "30d"): Promise<Mar
       if (source.id === "metrika") {
         return Object.values(conv.conversions).some(hasMetricValue);
       }
+      if (source.status === "partial") return true;
       if (source.id === "redis-booking") return conv.storedRecords.bookings != null;
       if (source.id === "redis-paid") return conv.storedRecords.paid != null;
       return source.status === "ok";
@@ -252,7 +253,11 @@ export async function buildMarketingContext(period: string = "30d"): Promise<Mar
     const integrations = await getIntegrationsData();
     ctx.integrationsAvailable = integrations.integrations.some(i => i.status === "ok");
     for (const integration of integrations.integrations) {
-      ctx.sourceQuality[`integration:${integration.id}`] = sourceQuality(integration, false);
+      const quality = sourceQuality(integration, false);
+      // Integration status "partial" means credentials exist but no live
+      // request has verified connectivity; unlike data-source partial scans.
+      if (integration.status === "partial") quality.requestSucceeded = false;
+      ctx.sourceQuality[`integration:${integration.id}`] = quality;
     }
     ctx.integrations = JSON.stringify(integrations.integrations.map(i => ({
       label: i.label, status: i.status, message: i.message,
