@@ -4,6 +4,7 @@ import { isAgentTaskTransitionAllowed } from "./types";
 describe("AI agent task lifecycle", () => {
   it("allows only the declared forward transitions", () => {
     expect(isAgentTaskTransitionAllowed("proposed", "awaiting_approval")).toBe(true);
+    expect(isAgentTaskTransitionAllowed("proposed", "running")).toBe(true);
     expect(isAgentTaskTransitionAllowed("awaiting_approval", "approved")).toBe(true);
     expect(isAgentTaskTransitionAllowed("approved", "running")).toBe(true);
     expect(isAgentTaskTransitionAllowed("running", "completed")).toBe(true);
