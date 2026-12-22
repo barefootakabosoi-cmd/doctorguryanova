@@ -53,7 +53,7 @@ export async function createAgentTask(input: {
   description: string;
   rationale: string;
   risk: AgentTaskRisk;
-  createdBy: "ai" | "admin";
+  createdBy: "ai" | "admin" | "system";
   status?: "proposed" | "awaiting_approval";
   tool?: AgentTaskToolCall;
 }): Promise<AgentTask> {
