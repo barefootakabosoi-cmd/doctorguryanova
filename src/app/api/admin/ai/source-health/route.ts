@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAdminAuthorized } from "@/lib/admin-auth";
+import { previewGuard } from "@/lib/preview-guard";
 import { buildMarketingContext } from "@/lib/ai-providers/context";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
+  const guard = previewGuard();
+  if (guard) return guard;
   if (!isAdminAuthorized(req)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
