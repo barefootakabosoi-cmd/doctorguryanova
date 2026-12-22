@@ -23,6 +23,16 @@ const internalTaskInput = z.object({
   description: z.string().trim().min(1).max(2000),
   rationale: z.string().trim().min(1).max(1000),
 }).strict();
+const technicalProposalInput = z.object({
+  title: z.string().trim().min(1).max(160),
+  description: z.string().trim().min(1).max(2000),
+  rationale: z.string().trim().min(1).max(1000),
+  category: z.enum(["technical_seo", "performance", "accessibility", "analytics"]),
+  targetPath: z.string().regex(/^src\/(app|components|lib)\/[a-zA-Z0-9_./-]{1,180}$/).refine(value => !value.includes("..")),
+  changeSummary: z.string().trim().min(1).max(2000),
+  expectedImpact: z.string().trim().min(1).max(500),
+  evidence: z.array(z.string().trim().min(1).max(300)).max(5),
+}).strict();
 
 export const AI_AGENT_TOOLS = [
   {
@@ -48,6 +58,12 @@ export const AI_AGENT_TOOLS = [
     description: "Создать внутреннюю задачу для команды. Не изменяет сайт и не запускает внешние действия.",
     risk: "internal",
     inputSchema: internalTaskInput,
+  },
+  {
+    name: "create_technical_proposal",
+    description: "Создать структурированное предложение по техническому SEO, производительности, доступности или аналитике. Это только черновик: код, медицинский контент, сайт и внешние системы не изменяются.",
+    risk: "internal",
+    inputSchema: technicalProposalInput,
   },
 ] as const;
 
@@ -152,6 +168,28 @@ export async function executeAgentTool(name: string, rawInput: unknown): Promise
         risk: "internal",
         createdBy: "ai",
         status: "proposed",
+      });
+    }
+    case "create_technical_proposal": {
+      const text = [input.title, input.description, input.rationale, input.changeSummary, input.expectedImpact,
+        ...(input.evidence as string[])].join("\n");
+      if (checkMedicalContent(text).blocked) {
+        throw new Error("Текст технического предложения заблокирован фильтром персональных медицинских данных.");
+      }
+      return createAgentTask({
+        title: input.title as string,
+        description: input.description as string,
+        rationale: input.rationale as string,
+        risk: "internal",
+        createdBy: "ai",
+        status: "proposed",
+        proposal: {
+          category: input.category as "technical_seo" | "performance" | "accessibility" | "analytics",
+          targetPath: input.targetPath as string,
+          changeSummary: input.changeSummary as string,
+          expectedImpact: input.expectedImpact as string,
+          evidence: input.evidence as string[],
+        },
       });
     }
     default:
