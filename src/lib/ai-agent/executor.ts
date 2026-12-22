@@ -3,7 +3,7 @@
  * Every execution is represented by a task and an audit trail.
  * No external, financial, publishing, or website-mutating tool can enter here.
  */
-import { MAX_AGENT_TASK_ATTEMPTS, type AgentToolName } from "./types";
+import { isSourceVerificationSuccessful, MAX_AGENT_TASK_ATTEMPTS, type AgentToolName } from "./types";
 import { createAgentTask, getAgentTask, transitionAgentTask } from "./storage";
 import { executeAgentTool, validateAgentToolInput } from "./tools";
 
@@ -70,9 +70,6 @@ export async function executeReadOnlyAgentTool(name: string, rawInput: unknown):
  * can enter this path. A task is completed only when the source reports
  * "ok" or "empty" on the second request.
  */
-export function isSourceVerificationSuccessful(status: unknown): boolean {
-  return status === "ok" || status === "empty";
-}
 
 export async function executeReadOnlyAgentTask(taskId: string): Promise<{
   taskId: string;
