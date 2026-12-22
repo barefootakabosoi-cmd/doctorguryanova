@@ -93,9 +93,9 @@ export async function getTechnicalPullRequestChecks(pullRequestNumber: number): 
     url: typeof item.html_url === "string" ? item.html_url : null,
   }));
   const total = Number.isFinite(response?.total_count) ? Number(response.total_count) : checks.length;
-  const completed = checks.filter((item) => item.status === "completed").length;
+  const completed = checkRuns.filter((item) => item.status === "completed").length;
   const pending = Math.max(0, total - completed);
-  const failed = checks.filter((item) => item.status === "completed" && item.conclusion !== "success" && item.conclusion !== "skipped" && item.conclusion !== "neutral").length;
+  const failed = checkRuns.filter((item) => item.status === "completed" && item.conclusion !== "success" && item.conclusion !== "skipped" && item.conclusion !== "neutral").length;
   const state: TechnicalPullRequestChecks["state"] = total === 0
     ? "no_checks"
     : pending > 0
