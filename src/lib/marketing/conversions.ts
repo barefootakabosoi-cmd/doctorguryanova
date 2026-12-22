@@ -120,15 +120,39 @@ function extractAttr(raw: unknown): AttrInfo | null {
 }
 
 /** Извлекает paidAt из paid-записи (JSON-объект webhook) */
+function parsePaymentRecord(raw: unknown): Record<string, unknown> | null {
+  if (typeof raw === "string" && raw !== "true" && raw !== "false") {
+    try {
+      const value = JSON.parse(raw);
+      return value && typeof value === "object" ? value as Record<string, unknown> : null;
+    } catch { return null; }
+  }
+  return raw && typeof raw === "object" ? raw as Record<string, unknown> : null;
+}
+
 function extractPaidAt(raw: unknown): string | null {
-  if (typeof raw !== "string" || raw === "true" || raw === "false") return null;
-  try {
-    const obj = JSON.parse(raw);
-    if (obj && typeof obj === "object" && typeof obj.paidAt === "string") {
-      return obj.paidAt;
-    }
-  } catch { /* не JSON — нет paidAt */ }
-  return null;
+  const obj = parsePaymentRecord(raw);
+  return typeof obj?.paidAt === "string" ? obj.paidAt : null;
+}
+
+function extractRefundedAt(raw: unknown): string | null {
+  const obj = parsePaymentRecord(raw);
+  return typeof obj?.refundedAt === "string" ? obj.refundedAt : null;
+}
+
+function extractRequestState(raw: unknown, id: string): {
+  id: string; createdAt: string; status: string;
+} | null {
+  const obj = parsePaymentRecord(raw);
+  if (!obj || typeof obj.createdAt !== "string" || typeof obj.status !== "string") return null;
+  return { id, createdAt: obj.createdAt, status: obj.status };
+}
+
+function getOrderAmount(raw: unknown): number | null {
+  const obj = parsePaymentRecord(raw);
+  const amount = Number(obj?.amount);
+  if (!obj || obj.currency !== "RUB" || !Number.isFinite(amount) || amount < 0) return null;
+  return amount;
 }
 
 // ---------------------------------------------------------------------------
@@ -162,7 +186,13 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
     // bookingId → { source, landingPage, createdAt } (all records, not just period)
     const srcMap = new Map<string, AttrInfo>();
     // aggregated rows keyed by "source|||landingPage"
-    const aggMap = new Map<string, { source: string; landingPage: string; bookings: number; paid: number }>();
+    const aggMap = new Map<string, { source: string; landingPage: string; bookings: number; paid: number; revenueRub: number; revenueComplete: boolean }>();
+    const requestRecords: Array<{ id: string; createdAt: string; status: string }> = [];
+    let periodPaidCount = 0;
+    let periodRefundCount = 0;
+    let periodRevenueRub = 0;
+    let revenueComplete = true;
+    const moneyRecordIds = new Set<string>();
 
     const redis = getRedis();
 
@@ -210,6 +240,8 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
             const id = requestKeys[i].slice("request:details:".length);
             const info = extractAttr(values[i]);
             if (info) srcMap.set(id, info);
+            const state = extractRequestState(values[i], id);
+            if (state) requestRecords.push(state);
           }
         }
         sources.push({
@@ -233,7 +265,7 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
       for (const [, info] of srcMap) {
         if (!inMoscowPeriod(info.createdAt, pi.currentStart, pi.currentEnd)) continue;
         const key = `${info.source}|||${info.landingPage}`;
-        const row = aggMap.get(key) ?? { source: info.source, landingPage: info.landingPage, bookings: 0, paid: 0 };
+        const row = aggMap.get(key) ?? { source: info.source, landingPage: info.landingPage, bookings: 0, paid: 0, revenueRub: 0, revenueComplete: true };
         row.bookings++;
         aggMap.set(key, row);
       }
@@ -262,16 +294,25 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
               const completed = parsePaidValue(v).completed;
               if (completed) successCount++;
 
+              const bookingId = paidKeys[i].slice("paid:".length);
               const paidAt = extractPaidAt(v);
-              if (completed && paidAt && inMoscowPeriod(paidAt, pi.currentStart, pi.currentEnd)) {
-                const bookingId = paidKeys[i].slice("paid:".length);
+              const refundedAt = extractRefundedAt(v);
+              const paidInPeriod = Boolean(paidAt && inMoscowPeriod(paidAt, pi.currentStart, pi.currentEnd));
+              const refundInPeriod = Boolean(refundedAt && inMoscowPeriod(refundedAt, pi.currentStart, pi.currentEnd));
+              if (paidInPeriod) {
+                periodPaidCount++;
+                moneyRecordIds.add(bookingId);
                 const srcInfo = srcMap.get(bookingId);
                 const source = srcInfo?.source ?? "Источник не указан";
                 const landingPage = srcInfo?.landingPage ?? "";
                 const key = `${source}|||${landingPage}`;
-                const row = aggMap.get(key) ?? { source, landingPage, bookings: 0, paid: 0 };
+                const row = aggMap.get(key) ?? { source, landingPage, bookings: 0, paid: 0, revenueRub: 0, revenueComplete: true };
                 row.paid++;
                 aggMap.set(key, row);
+              }
+              if (refundInPeriod) {
+                periodRefundCount++;
+                moneyRecordIds.add(bookingId);
               }
             }
           }
