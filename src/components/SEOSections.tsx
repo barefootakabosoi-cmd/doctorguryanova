@@ -2,11 +2,13 @@ import Link from "next/link";
 
 const diseases = [
   { label: "Головные боли и мигрени", href: "/nevrologiya" },
-  { label: "Остеохондроз и боли в спине", href: "/nevrologiya" },
-  { label: "Вегето-сосудистая дистония (ВСД)", href: "/nevrologiya" },
-  { label: "Невралгия тройничного нерва", href: "/nevrologiya" },
-  { label: "Бессонница и хроническая усталость", href: "/nevrologiya" },
-  { label: "Артрозы и артриты", href: "/manualnaya-terapiya" },
+  { label: "Общая слабость и утомляемость", href: "/nevrologiya" },
+  { label: "Боли в спине и шее", href: "/nevrologiya" },
+  { label: "Депрессия и тревожные расстройства", href: "/nevrologiya" },
+  { label: "Недостаток энергии и снижение работоспособности", href: "/nevrologiya" },
+  { label: "Анемия и связанные с ней симптомы", href: "/nevrologiya" },
+  { label: "Нарушения сна и хроническая усталость", href: "/nevrologiya" },
+  { label: "Другие жалобы неврологического характера", href: "/nevrologiya" },
 ];
 
 export default function SEOSections() {

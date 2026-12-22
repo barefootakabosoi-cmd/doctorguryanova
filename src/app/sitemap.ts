@@ -18,9 +18,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const directionPages = [
     { url: `${baseUrl}/nevrologiya`, priority: 0.8 },
     { url: `${baseUrl}/refleksoterapiya`, priority: 0.8 },
-    { url: `${baseUrl}/girudoterapiya`, priority: 0.8 },
-    { url: `${baseUrl}/osteopatiya`, priority: 0.8 },
-    { url: `${baseUrl}/manualnaya-terapiya`, priority: 0.8 },
+    { url: `${baseUrl}/integrativnaya-meditsina`, priority: 0.8 },
+    { url: `${baseUrl}/nutritsiologiya`, priority: 0.8 },
+    { url: `${baseUrl}/kompleksnaya-konsultatsiya`, priority: 0.8 },
   ];
 
   const posts = await getAllPosts();

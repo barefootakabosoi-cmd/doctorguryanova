@@ -19,9 +19,9 @@ export const auditTargetPages: string[] = [
   "/",
   "/nevrologiya",
   "/refleksoterapiya",
-  "/girudoterapiya",
-  "/manualnaya-terapiya",
-  "/osteopatiya",
+  "/integrativnaya-meditsina",
+  "/nutritsiologiya",
+  "/kompleksnaya-konsultatsiya",
   "/blog",
 ];
 

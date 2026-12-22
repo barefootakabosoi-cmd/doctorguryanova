@@ -570,8 +570,8 @@ async function fetchSitemapUrls(): Promise<{ entries: SitemapEntry[]; error?: st
   if (entries.length === 0) {
     const fallbackUrls = [
       `${base}/`, `${base}/blog`, `${base}/privacy`, `${base}/requisites`,
-      `${base}/nevrologiya`, `${base}/refleksoterapiya`, `${base}/girudoterapiya`,
-      `${base}/osteopatiya`, `${base}/manualnaya-terapiya`,
+      `${base}/nevrologiya`, `${base}/refleksoterapiya`, `${base}/integrativnaya-meditsina`,
+      `${base}/nutritsiologiya`, `${base}/kompleksnaya-konsultatsiya`,
     ];
     for (const u of fallbackUrls) entries.push({ url: u, lastmod: null });
   }
@@ -653,7 +653,7 @@ function classifyUrl(url: string): PageRow["type"] {
   if (path === "/") return "home";
   if (path.startsWith("/blog/")) return "article";
   if (["/blog", "/privacy", "/requisites"].includes(path)) return path === "/blog" ? "blog" : "legal";
-  if (["/nevrologiya", "/refleksoterapiya", "/girudoterapiya", "/osteopatiya", "/manualnaya-terapiya"].includes(path)) return "service";
+  if (["/nevrologiya", "/refleksoterapiya", "/integrativnaya-meditsina", "/nutritsiologiya", "/kompleksnaya-konsultatsiya"].includes(path)) return "service";
   return "other";
 }
 
