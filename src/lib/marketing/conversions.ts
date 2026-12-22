@@ -322,9 +322,11 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
           inMoscowPeriod(event.timestamp, pi.currentStart, pi.currentEnd)
         );
         funnel.requestsCreated = periodCreated.length;
-        funnel.bookingsCreated = bookingCreatedRecords.filter(record =>
-          inMoscowPeriod(record.createdAt, pi.currentStart, pi.currentEnd)
-        ).length;
+        funnel.bookingsCreated = !bookingTruncated && !bookingError
+          ? bookingCreatedRecords.filter(record =>
+              inMoscowPeriod(record.createdAt, pi.currentStart, pi.currentEnd)
+            ).length
+          : null;
         // Status metrics are counted by the date of the status transition,
         // not by the original request creation date.
         // Funnel stages count distinct requests reaching each stage during the
