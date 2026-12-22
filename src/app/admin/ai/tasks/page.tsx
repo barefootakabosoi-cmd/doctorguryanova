@@ -1,0 +1,239 @@
+"use client"
+
+import { useCallback, useEffect, useMemo, useState } from "react"
+import Link from "next/link"
+
+type TaskStatus = "proposed" | "awaiting_approval" | "approved" | "running" | "completed" | "failed" | "cancelled"
+type TaskRisk = "read_only" | "internal" | "external" | "financial" | "medical_content"
+
+interface AgentTask {
+  id: string
+  title: string
+  description: string
+  rationale: string
+  risk: TaskRisk
+  status: TaskStatus
+  createdAt: string
+  updatedAt: string
+  createdBy: "ai" | "admin"
+  approval?: { requestedAt: string; approvedAt?: string; approvedBy?: string; note?: string }
+  resultSummary?: string
+  errorCode?: string
+}
+interface AuditEntry {
+  id: string
+  event: string
+  actor: string
+  timestamp: string
+  summary: string
+}
+
+const STATUS: Record<TaskStatus, string> = {
+  proposed: "Предложена",
+  awaiting_approval: "Ожидает согласования",
+  approved: "Согласована — не запущена",
+  running: "Выполняется",
+  completed: "Завершена",
+  failed: "Ошибка",
+  cancelled: "Отменена",
+}
+const RISK: Record<TaskRisk, string> = {
+  read_only: "Только чтение",
+  internal: "Внутренняя",
+  external: "Внешнее действие",
+  financial: "Финансовое действие",
+  medical_content: "Медицинский контент запрещён",
+}
+const EVENT: Record<string, string> = {
+  created: "Создана",
+  approval_requested: "Запрошено согласование",
+  approved: "Согласована",
+  started: "Запущена",
+  completed: "Завершена",
+  failed: "Ошибка",
+  cancelled: "Отменена",
+}
+const date = (value: string) => new Date(value).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" })
+
+export default function AITasksPage() {
+  const [tasks, setTasks] = useState<AgentTask[]>([])
+  const [selected, setSelected] = useState<string | null>(null)
+  const [audit, setAudit] = useState<AuditEntry[]>([])
+  const [filter, setFilter] = useState<"all" | TaskStatus>("all")
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  const [notice, setNotice] = useState("")
+
+  const loadTasks = useCallback(async () => {
+    setError("")
+    try {
+      const res = await fetch("/api/admin/ai/tasks", { cache: "no-store" })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || `Ошибка загрузки: ${res.status}`)
+      setTasks(Array.isArray(data.tasks) ? data.tasks : [])
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Не удалось загрузить задачи")
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  const loadAudit = useCallback(async (taskId: string) => {
+    try {
+      const res = await fetch(`/api/admin/ai/tasks?taskId=${encodeURIComponent(taskId)}`, { cache: "no-store" })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Не удалось загрузить историю")
+      setAudit(Array.isArray(data.audit) ? data.audit : [])
+    } catch (e) {
+      setAudit([])
+      setError(e instanceof Error ? e.message : "Не удалось загрузить историю")
+    }
+  }, [])
+
+  useEffect(() => { void loadTasks() }, [loadTasks])
+  useEffect(() => { if (selected) void loadAudit(selected); else setAudit([]) }, [selected, loadAudit])
+
+  const filtered = useMemo(() => filter === "all" ? tasks : tasks.filter(task => task.status === filter), [tasks, filter])
+  const active = tasks.find(task => task.id === selected) || null
+  const pendingCount = tasks.filter(task => task.status === "awaiting_approval").length
+
+  async function changeTask(task: AgentTask, action: "approve" | "cancel") {
+    const prompt = action === "approve"
+      ? "Согласовать эту задачу? Это только зафиксирует разрешение. Никаких действий на сайте, в рекламе или во внешних сервисах запущено не будет."
+      : "Отменить эту задачу?"
+    if (!window.confirm(prompt)) return
+    setBusy(true); setError(""); setNotice("")
+    try {
+      const res = await fetch("/api/admin/ai/tasks", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ taskId: task.id, action }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Не удалось обновить задачу")
+      setNotice(action === "approve" ? "Согласование сохранено. Исполнение отключено." : "Задача отменена.")
+      await loadTasks()
+      if (selected) await loadAudit(selected)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Не удалось обновить задачу")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-8 md:px-8">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <Link href="/admin/ai/chat" className="text-sm text-spruce hover:underline">← Вернуться к ИИ-маркетологу</Link>
+          <h1 className="mt-2 font-serif text-3xl text-pine">Задачи и согласования</h1>
+          <p className="mt-1 text-sm text-ink/60">Внутренний список задач директора и журнал решений.</p>
+        </div>
+        <button onClick={() => { void loadTasks(); if (selected) void loadAudit(selected) }} disabled={loading || busy}
+          className="border border-pine/20 px-4 py-2 text-sm text-pine hover:bg-sage/30 disabled:opacity-50">
+          Обновить
+        </button>
+      </div>
+
+      <div className="mb-6 rounded-sm border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+        <strong>Важно:</strong> согласование здесь не запускает исполнение. Изменение сайта, публикация, реклама, внешние действия и расходы отключены.
+      </div>
+
+      {error && <div role="alert" className="mb-4 rounded-sm border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
+      {notice && <div role="status" className="mb-4 rounded-sm border border-sage bg-sage/20 p-3 text-sm text-pine">{notice}</div>}
+
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <label className="text-sm text-ink/70" htmlFor="task-filter">Показать:</label>
+        <select id="task-filter" value={filter} onChange={e => setFilter(e.target.value as "all" | TaskStatus)}
+          className="border border-pine/15 bg-white px-3 py-2 text-sm text-ink">
+          <option value="all">Все задачи ({tasks.length})</option>
+          <option value="awaiting_approval">Ожидают согласования ({pendingCount})</option>
+          <option value="proposed">Предложенные</option>
+          <option value="approved">Согласованные</option>
+          <option value="running">Выполняются</option>
+          <option value="completed">Завершённые</option>
+          <option value="failed">С ошибкой</option>
+          <option value="cancelled">Отменённые</option>
+        </select>
+      </div>
+
+      {loading ? <p className="py-10 text-sm text-ink/50">Загрузка задач…</p> :
+        filtered.length === 0 ? (
+          <div className="rounded-sm border border-pine/10 bg-white p-8 text-center">
+            <p className="font-serif text-xl text-pine">Пока нет задач</p>
+            <p className="mt-2 text-sm text-ink/55">Когда директор предложит внутреннюю задачу или запросит согласование, она появится здесь.</p>
+          </div>
+        ) : (
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(320px,.85fr)]">
+            <section className="space-y-3" aria-label="Список задач">
+              {filtered.map(task => (
+                <button key={task.id} onClick={() => setSelected(task.id)}
+                  className={`w-full rounded-sm border bg-white p-4 text-left transition-colors hover:border-gold/60 ${selected === task.id ? "border-gold shadow-sm" : "border-pine/10"}`}>
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <h2 className="font-medium text-pine">{task.title}</h2>
+                    <span className="text-xs text-ink/55">{STATUS[task.status]}</span>
+                  </div>
+                  <p className="mt-2 line-clamp-2 text-sm text-ink/65">{task.description}</p>
+                  <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink/45">
+                    <span>{RISK[task.risk]}</span><span>·</span><span>{task.createdBy === "ai" ? "ИИ-маркетолог" : "Администратор"}</span><span>·</span><span>{date(task.createdAt)}</span>
+                  </div>
+                </button>
+              ))}
+            </section>
+
+            <aside className="rounded-sm border border-pine/10 bg-white p-5" aria-label="Детали задачи">
+              {active ? (
+                <>
+                  <div className="flex items-start justify-between gap-3">
+                    <h2 className="font-serif text-xl text-pine">{active.title}</h2>
+                    <button onClick={() => setSelected(null)} className="text-xs text-ink/45 hover:text-ink">Закрыть</button>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-2 text-xs">
+                    <span className="rounded-full bg-sage/40 px-2.5 py-1 text-pine">{STATUS[active.status]}</span>
+                    <span className="rounded-full bg-porcelain px-2.5 py-1 text-ink/70">{RISK[active.risk]}</span>
+                  </div>
+                  <dl className="mt-5 space-y-4 text-sm">
+                    <div><dt className="text-xs text-ink/45">Описание</dt><dd className="mt-1 whitespace-pre-wrap text-ink/80">{active.description}</dd></div>
+                    <div><dt className="text-xs text-ink/45">Основание</dt><dd className="mt-1 whitespace-pre-wrap text-ink/80">{active.rationale}</dd></div>
+                    <div><dt className="text-xs text-ink/45">Создана</dt><dd className="mt-1 text-ink/80">{date(active.createdAt)}</dd></div>
+                    {active.approval?.approvedAt && <div><dt className="text-xs text-ink/45">Согласована</dt><dd className="mt-1 text-ink/80">{date(active.approval.approvedAt)}</dd></div>}
+                    {active.resultSummary && <div><dt className="text-xs text-ink/45">Результат</dt><dd className="mt-1 text-ink/80">{active.resultSummary}</dd></div>}
+                  </dl>
+
+                  {(active.status === "awaiting_approval" || active.status === "proposed") && (
+                    <div className="mt-6 flex flex-wrap gap-2 border-t border-pine/10 pt-4">
+                      {active.status === "awaiting_approval" && (
+                        <button disabled={busy} onClick={() => void changeTask(active, "approve")}
+                          className="bg-pine px-4 py-2 text-sm font-medium text-white hover:bg-spruce disabled:opacity-50">Согласовать</button>
+                      )}
+                      <button disabled={busy} onClick={() => void changeTask(active, "cancel")}
+                        className="border border-red-200 px-4 py-2 text-sm text-red-700 hover:bg-red-50 disabled:opacity-50">Отменить</button>
+                    </div>
+                  )}
+
+                  <div className="mt-6 border-t border-pine/10 pt-4">
+                    <h3 className="font-medium text-pine">История изменений</h3>
+                    {audit.length === 0 ? <p className="mt-2 text-xs text-ink/45">История пока пуста.</p> : (
+                      <ol className="mt-3 space-y-3">
+                        {audit.map(entry => (
+                          <li key={entry.id} className="border-l-2 border-sage pl-3">
+                            <p className="text-sm text-ink/80">{EVENT[entry.event] || entry.event}</p>
+                            <p className="mt-0.5 text-xs text-ink/45">{date(entry.timestamp)} · {entry.actor === "ai" ? "ИИ" : entry.actor === "admin" ? "Администратор" : "Система"}</p>
+                            <p className="mt-1 text-xs text-ink/60">{entry.summary}</p>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="py-10 text-center text-sm text-ink/45">Выберите задачу, чтобы увидеть детали и историю.</div>
+              )}
+            </aside>
+          </div>
+        )
+      }
+    </div>
+  )
+}
