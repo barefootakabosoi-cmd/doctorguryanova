@@ -207,7 +207,7 @@ export async function generateTechnicalFileRevision(input: {
     input.proposal.expectedImpact,
     ...input.proposal.evidence,
     input.sourceContent,
-  ].join("\\n");
+  ].join("\n");
   if (checkMedicalContent(context).blocked) {
     return { content: "", error: "Файл или предложение содержит данные, которые нельзя передавать AI-провайдеру." };
   }
@@ -224,7 +224,7 @@ export async function generateTechnicalFileRevision(input: {
         "Сохрани существующий стиль, типы и обратную совместимость. Не выдумывай функции и API.",
         "Если требование нельзя безопасно выполнить только в этом файле, верни исходное содержимое без изменений.",
         "Верни ТОЛЬКО валидный JSON-объект вида {\"fileContent\":\"полное содержимое файла\"}. Экранируй переводы строк и кавычки по JSON. Никакого Markdown и пояснений.",
-      ].join("\\n"),
+      ].join("\n"),
       timestamp: new Date().toISOString(),
     },
     {
