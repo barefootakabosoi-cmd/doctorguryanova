@@ -61,7 +61,7 @@ async function processSourceIssue(
   toolName: typeof DAILY_TOOLS[number],
 ): Promise<{
   taskId?: string;
-  outcome: "created_and_verified" | "created_unresolved" | "retried_verified" | "retried_unresolved" | "skipped" | "failed";
+  outcome: "created_and_verified" | "created_unresolved" | "retried_verified" | "retried_unresolved" | "manual_review" | "skipped" | "failed";
   attempt?: number;
   sourceStatus?: string;
 }> {
@@ -71,7 +71,8 @@ async function processSourceIssue(
 
   if (existingId && typeof existingId === "string" && /^agent-task-[a-f0-9-]{36}$/i.test(existingId)) {
     const existing = await getAgentTask(existingId);
-    if (!existing) {
+    if (!existing || existing.status === "completed") {
+      // A completed incident that reappears is a new incident, not a duplicate.
       await redis.del(key);
       return processSourceIssue(redis, source, runId, toolName);
     }
@@ -84,6 +85,9 @@ async function processSourceIssue(
         summary: "Прерванный мониторинг восстановлен; разрешена повторная read-only проверка.",
       });
       current = (await getAgentTask(current.id)) || current;
+    }
+    if (current.status === "failed" && (current.attempts || 0) >= MAX_AGENT_TASK_ATTEMPTS) {
+      return { taskId: current.id, outcome: "manual_review", attempt: current.attempts || 0 };
     }
     if ((current.status === "failed" || current.status === "proposed") && (current.attempts || 0) < MAX_AGENT_TASK_ATTEMPTS) {
       const verification = await executeReadOnlyAgentTask(current.id);
@@ -196,8 +200,16 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  const unresolvedSourceTasks = sourceTasks.filter(item =>
+    item.outcome === "created_unresolved" ||
+    item.outcome === "retried_unresolved" ||
+    item.outcome === "manual_review" ||
+    item.outcome === "failed"
+  );
+
   return NextResponse.json({
-    ok: results.every(result => result.status === "completed"),
+    ok: results.every(result => result.status === "completed") && unresolvedSourceTasks.length === 0,
+    unresolvedSourceTaskCount: unresolvedSourceTasks.length,
     date: day,
     runId,
     results,
