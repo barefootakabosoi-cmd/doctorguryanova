@@ -327,11 +327,15 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
         ).length;
         // Status metrics are counted by the date of the status transition,
         // not by the original request creation date.
-        funnel.contacted = periodStatusEvents.filter(event => event.status === "contacted").length;
-        funnel.confirmed = periodStatusEvents.filter(event => event.status === "confirmed").length;
-        funnel.consultationsCompleted = periodStatusEvents.filter(event => event.status === "completed").length;
-        funnel.noShows = periodStatusEvents.filter(event => event.status === "no_show").length;
-        funnel.cancelled = periodStatusEvents.filter(event => event.status === "cancelled").length;
+        // Funnel stages count distinct requests reaching each stage during the
+        // period, not raw status-history events (which may repeat for one request).
+        const countDistinctRequestsAtStage = (status: string) =>
+          new Set(periodStatusEvents.filter(event => event.status === status).map(event => event.id)).size;
+        funnel.contacted = countDistinctRequestsAtStage("contacted");
+        funnel.confirmed = countDistinctRequestsAtStage("confirmed");
+        funnel.consultationsCompleted = countDistinctRequestsAtStage("completed");
+        funnel.noShows = countDistinctRequestsAtStage("no_show");
+        funnel.cancelled = countDistinctRequestsAtStage("cancelled");
       }
 
       // ---- aggregate bookings by source (period-filtered) ----
