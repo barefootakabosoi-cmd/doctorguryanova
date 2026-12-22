@@ -3,7 +3,7 @@ import { isAllowedTechnicalTargetPath, validateSourceFileContent } from "./code-
 
 interface GitHubFileResponse { sha: string; content: string; encoding: string; size: number }
 interface GitHubRefResponse { object: { sha: string } }
-interface GitHubPullResponse { number: number; html_url: string; draft: boolean }
+interface GitHubPullResponse { number: number; html_url: string; draft: boolean; body?: string | null }
 
 export interface TechnicalPullRequestResult {
   number: number;
@@ -73,10 +73,15 @@ export async function createTechnicalDraftPullRequest(input: { task: AgentTask; 
   if (!isAllowedTechnicalTargetPath(task.proposal.category, task.proposal.targetPath)) throw new Error("Целевой файл не входит в разрешённую область технических изменений.");
   validateSourceFileContent(input.fileContent);
   const { repository, owner, baseBranch } = getConfig();
-  const branchName = "ai-agent/" + task.id;
+  const branchName = "ai-agent/" + task.id + "-attempt-" + Math.max(1, task.attempts || 1);
   const existingPulls = await githubRequest<GitHubPullResponse[]>(`/repos/${repository}/pulls?state=open&head=${encodeURIComponent(owner + ":" + branchName)}`);
   const existing = existingPulls.find((item) => item && typeof item.html_url === "string");
-  if (existing) return { number: existing.number, url: existing.html_url, branch: branchName, commitSha: "", baseBranch };
+  if (existing) {
+    if (!existing.body?.includes("AI_AGENT_TASK_ID: " + task.id) || !existing.draft) {
+      throw new Error("На технической ветке уже существует PR, который не соответствует ожидаемому черновику этой задачи.");
+    }
+    return { number: existing.number, url: existing.html_url, branch: branchName, commitSha: "", baseBranch };
+  }
 
   const baseRef = await githubRequest<GitHubRefResponse>(`/repos/${repository}/git/ref/heads/${encodeURIComponent(baseBranch)}`);
   await githubRequest(`/repos/${repository}/git/refs`, { method: "POST", body: JSON.stringify({ ref: "refs/heads/" + branchName, sha: baseRef.object.sha }) });
