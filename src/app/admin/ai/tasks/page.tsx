@@ -37,6 +37,16 @@ interface AuditEntry {
   timestamp: string
   summary: string
 }
+interface SourceHealth {
+  id: string
+  configured: boolean | null
+  requestSucceeded: boolean | null
+  dataReceived: boolean | null
+  fresh: boolean | null
+  complete: boolean | null
+  status: string
+  details: string[]
+}
 interface MonitoringRun {
   id: string
   date: string
@@ -83,6 +93,9 @@ export default function AITasksPage() {
   const [audit, setAudit] = useState<AuditEntry[]>([])
   const [runs, setRuns] = useState<MonitoringRun[]>([])
   const [runsLoading, setRunsLoading] = useState(true)
+  const [sourceHealth, setSourceHealth] = useState<SourceHealth[]>([])
+  const [sourceHealthAt, setSourceHealthAt] = useState<string | null>(null)
+  const [sourceHealthLoading, setSourceHealthLoading] = useState(true)
   const [filter, setFilter] = useState<"all" | TaskStatus>("all")
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -117,6 +130,20 @@ export default function AITasksPage() {
     }
   }, [])
 
+  const loadSourceHealth = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/ai/source-health", { cache: "no-store" })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Не удалось загрузить качество источников")
+      setSourceHealth(Array.isArray(data.sources) ? data.sources : [])
+      setSourceHealthAt(typeof data.generatedAt === "string" ? data.generatedAt : null)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Не удалось загрузить качество источников")
+    } finally {
+      setSourceHealthLoading(false)
+    }
+  }, [])
+
   const loadAudit = useCallback(async (taskId: string) => {
     try {
       const res = await fetch(`/api/admin/ai/tasks?taskId=${encodeURIComponent(taskId)}`, { cache: "no-store" })
@@ -129,7 +156,7 @@ export default function AITasksPage() {
     }
   }, [])
 
-  useEffect(() => { void loadTasks(); void loadRuns() }, [loadTasks, loadRuns])
+  useEffect(() => { void loadTasks(); void loadRuns(); void loadSourceHealth() }, [loadTasks, loadRuns, loadSourceHealth])
   useEffect(() => { if (selected) void loadAudit(selected); else setAudit([]) }, [selected, loadAudit])
 
   const filtered = useMemo(() => filter === "all" ? tasks : tasks.filter(task => task.status === filter), [tasks, filter])
@@ -157,7 +184,7 @@ export default function AITasksPage() {
         const unresolved = Number(data.unresolvedSourceTaskCount || 0)
         setNotice(`Цикл завершён: ${checks}/3 аналитических проверок; повторных проверок подтверждено: ${verified}; нерешённых проблем: ${unresolved}.`)
       }
-      await Promise.all([loadTasks(), loadRuns()])
+      await Promise.all([loadTasks(), loadRuns(), loadSourceHealth()])
       if (selected) await loadAudit(selected)
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось запустить мониторинг")
@@ -203,7 +230,7 @@ export default function AITasksPage() {
             className="bg-pine px-4 py-2 text-sm font-medium text-white hover:bg-spruce disabled:opacity-50">
             {monitorBusy ? "Проверяем…" : "Запустить мониторинг"}
           </button>
-          <button onClick={() => { void loadTasks(); void loadRuns(); if (selected) void loadAudit(selected) }} disabled={loading || busy || monitorBusy}
+          <button onClick={() => { void loadTasks(); void loadRuns(); void loadSourceHealth(); if (selected) void loadAudit(selected) }} disabled={loading || busy || monitorBusy}
             className="border border-pine/20 px-4 py-2 text-sm text-pine hover:bg-sage/30 disabled:opacity-50">
             Обновить
           </button>
@@ -213,6 +240,43 @@ export default function AITasksPage() {
       <div className="mb-6 rounded-sm border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
         <strong>Границы автоматизации:</strong> ручной запуск выполняет только read-only проверки и повторные запросы к проблемным источникам. Он не меняет сайт, рекламу, публикации или внешние сервисы и не расходует бюджет. Согласование других задач само по себе ничего не запускает.
       </div>
+
+      <section className="mb-7 rounded-sm border border-pine/10 bg-white p-4" aria-label="Качество источников данных">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-serif text-xl text-pine">Состояние источников данных</h2>
+            <p className="mt-1 text-xs text-ink/50">Успешный запрос не означает свежесть или полноту данных.</p>
+          </div>
+          <div className="text-xs text-ink/45">
+            {sourceHealthAt ? `Проверено ${date(sourceHealthAt)}` : "Состояние не загружено"}
+          </div>
+        </div>
+        {sourceHealthLoading ? <p className="mt-3 text-sm text-ink/50">Проверяем источники…</p> :
+          sourceHealth.length === 0 ? <p className="mt-3 text-sm text-ink/50">Нет доступных сведений о качестве источников.</p> :
+          <div className="mt-3 grid gap-3 md:grid-cols-2">
+            {sourceHealth.map(source => {
+              const yesNo = (value: boolean | null) => value === true ? "Да" : value === false ? "Нет" : "Неизвестно"
+              const status = source.status === "ok" ? "Запрос успешен" : source.status === "partial" ? "Частичные данные" : source.status === "empty" ? "Пустой ответ" : source.status === "error" ? "Ошибка" : source.status === "not-configured" ? "Не настроен" : source.status
+              return (
+                <article key={source.id} className="rounded-sm border border-pine/10 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-medium text-pine">{source.id}</h3>
+                    <span className="text-xs text-ink/55">{status}</span>
+                  </div>
+                  <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-ink/60">
+                    <span>Настроен: {yesNo(source.configured)}</span>
+                    <span>Запрос: {yesNo(source.requestSucceeded)}</span>
+                    <span>Данные получены: {yesNo(source.dataReceived)}</span>
+                    <span>Свежесть: {source.fresh === true ? "Подтверждена" : source.fresh === false ? "Не свежие" : "Неизвестна"}</span>
+                    <span>Полнота: {source.complete === true ? "Подтверждена" : source.complete === false ? "Неполные / не подтверждены" : "Неизвестна"}</span>
+                  </div>
+                  {source.details?.length > 0 && <p className="mt-2 text-xs leading-relaxed text-ink/50">{source.details.join(" ")}</p>}
+                </article>
+              )
+            })}
+          </div>
+        }
+      </section>
 
       {error && <div role="alert" className="mb-4 rounded-sm border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
       {notice && <div role="status" className="mb-4 rounded-sm border border-sage bg-sage/20 p-3 text-sm text-pine">{notice}</div>}
