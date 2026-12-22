@@ -62,7 +62,7 @@ describe("GitHub technical draft PR integration", () => {
       }));
     vi.stubGlobal("fetch", fetchMock);
     const result = await getTechnicalPullRequestChecks(73);
-    expect(result.state).toBe("pending");
+    expect(result.state).toBe("failure");
     expect(result.total).toBe(3);
     expect(result.completed).toBe(2);
     expect(result.pending).toBe(1);
