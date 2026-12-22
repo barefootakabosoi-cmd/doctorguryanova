@@ -186,6 +186,7 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
     // bookingId → { source, landingPage, createdAt } (all records, not just period)
     const srcMap = new Map<string, AttrInfo>();
     const requestOnlyIds = new Set<string>();
+    const requestIds = new Set<string>();
     const bookingIds = new Set<string>();
     // aggregated rows keyed by "source|||landingPage"
     const aggMap = new Map<string, { source: string; landingPage: string; requests: number; bookings: number; paid: number; revenueRub: number; revenueComplete: boolean }>();
@@ -259,7 +260,10 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
           for (let i = 0; i < requestKeys.length; i++) {
             const id = requestKeys[i].slice("request:details:".length);
             const info = extractAttr(values[i]);
-            if (info) srcMap.set(id, info);
+            if (info) {
+              srcMap.set(id, info);
+              requestIds.add(id);
+            }
             const state = extractRequestState(values[i], id);
             if (state) requestRecords.push(state);
           }
@@ -282,8 +286,8 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
       }
 
       // Request-only IDs are separated from actual bookings for truthful channel attribution.
-      for (const record of requestRecords) {
-        if (!bookingIds.has(record.id)) requestOnlyIds.add(record.id);
+      for (const id of requestIds) {
+        if (!bookingIds.has(id)) requestOnlyIds.add(id);
       }
 
       // ---- period CRM funnel from request records (no patient fields are retained) ----
