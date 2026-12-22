@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createTechnicalDraftPullRequest, isGitHubCodeIntegrationConfigured, readTechnicalTargetFile } from "./github-pr";
+import { createTechnicalDraftPullRequest, getTechnicalPullRequestChecks, isGitHubCodeIntegrationConfigured, readTechnicalTargetFile } from "./github-pr";
 import type { AgentTask } from "./types";
 
 const task: AgentTask = {
@@ -47,6 +47,27 @@ describe("GitHub technical draft PR integration", () => {
     expect(result.content).toBe("export const seo = true;\\n");
     expect(fetchMock.mock.calls[0][0]).toContain("ref=main");
     await expect(readTechnicalTargetFile("src/app/api/booking/route.ts", "technical_seo")).rejects.toThrow();
+  });
+
+  it("summarizes GitHub Actions checks without treating pending jobs as success", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ head: { sha: "a".repeat(40) } }))
+      .mockResolvedValueOnce(jsonResponse({
+        total_count: 3,
+        check_runs: [
+          { name: "lint", status: "completed", conclusion: "success", html_url: "https://github.com/checks/1" },
+          { name: "tests", status: "completed", conclusion: "failure", html_url: "https://github.com/checks/2" },
+          { name: "build", status: "in_progress", conclusion: null, html_url: "https://github.com/checks/3" },
+        ],
+      }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await getTechnicalPullRequestChecks(73);
+    expect(result.state).toBe("pending");
+    expect(result.total).toBe(3);
+    expect(result.completed).toBe(2);
+    expect(result.pending).toBe(1);
+    expect(result.failed).toBe(1);
+    expect(fetchMock.mock.calls[1][0]).toContain("/check-runs?per_page=100");
   });
 
   it("recovers an existing draft PR from an earlier retry branch", async () => {
