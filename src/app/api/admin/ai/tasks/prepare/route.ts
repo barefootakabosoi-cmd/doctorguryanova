@@ -3,7 +3,7 @@ import { z } from "zod";
 import { isAdminAuthorized } from "@/lib/admin-auth";
 import { getAgentTask, transitionAgentTask } from "@/lib/ai-agent/storage";
 import { isAllowedTechnicalTargetPath, parseGeneratedFileContent } from "@/lib/ai-agent/code-revision";
-import { createTechnicalDraftPullRequest, isGitHubCodeIntegrationConfigured, readTechnicalTargetFile } from "@/lib/ai-agent/github-pr";
+import { createTechnicalDraftPullRequest, isGitHubCodeIntegrationConfigured, readTechnicalTargetFile, type TechnicalPullRequestResult } from "@/lib/ai-agent/github-pr";
 import { generateTechnicalFileRevision } from "@/lib/ai-providers";
 import { checkMedicalContent } from "@/lib/ai-providers/medical-filter";
 
@@ -36,9 +36,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Целевой файл не входит в разрешённую область технических изменений." }, { status: 403 });
   }
 
-  let running;
   try {
-    running = await transitionAgentTask({
+    await transitionAgentTask({
       taskId: task.id,
       to: "running",
       actor: "system",
@@ -48,7 +47,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Не удалось запустить подготовку PR." }, { status: 409 });
   }
 
-  let pullRequest;
+  let pullRequest: TechnicalPullRequestResult;
   try {
     const source = await readTechnicalTargetFile(task.proposal.targetPath, task.proposal.category);
     const generated = await generateTechnicalFileRevision({
