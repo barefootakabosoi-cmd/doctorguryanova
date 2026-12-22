@@ -233,7 +233,7 @@ async function getGoalIds(signal?: AbortSignal): Promise<{
   paymentSucceededId: number | null;
   error?: string;
 }> {
-  const cfg = getConfig();
+  const cfg = await getConfig();
   if (!cfg) return { phoneClickId: null, bookingSubmitId: null, bookingAttemptId: null, bookingCreatedId: null, paymentSucceededId: null };
 
   const cacheKey = "metrika:goalIds";
@@ -273,7 +273,7 @@ export async function getGoalConversions(
   sourceState?: SourceState;
 }> {
   const pi = getPeriodInfo(period);
-  const cfg = getConfig();
+  const cfg = await getConfig();
   if (!cfg) return { phoneClicks: emptyMetric(), formSubmits: emptyMetric(), bookingsCreated: emptyMetric(), paymentsSucceeded: emptyMetric() };
 
   const goals = await getGoalIds(signal);
