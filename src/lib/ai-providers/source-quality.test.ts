@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getSourceQuality } from "./source-quality";
-import type { SourceState } from "@/lib/marketing/types";
+import type { SourceState } from "../marketing/types";
 
 const source = (status: SourceState["status"]): SourceState => ({
   id: "test-source",
