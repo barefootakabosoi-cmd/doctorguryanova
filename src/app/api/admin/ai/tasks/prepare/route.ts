@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { isAdminAuthorized } from "@/lib/admin-auth";
 import { getAgentTask, transitionAgentTask } from "@/lib/ai-agent/storage";
-import type { AgentTask } from "@/lib/ai-agent/types";
+import { MAX_AGENT_TASK_ATTEMPTS, type AgentTask } from "@/lib/ai-agent/types";
 import { isAllowedTechnicalTargetPath, parseGeneratedFileContent } from "@/lib/ai-agent/code-revision";
 import { createTechnicalDraftPullRequest, getTechnicalPullRequestChecks, isGitHubCodeIntegrationConfigured, readTechnicalTargetFile, type TechnicalPullRequestResult } from "@/lib/ai-agent/github-pr";
 import { generateTechnicalFileRevision } from "@/lib/ai-providers";
@@ -55,7 +55,7 @@ export async function POST(req: NextRequest) {
   if (task.status !== "approved" && task.status !== "failed") {
     return NextResponse.json({ error: "Задача должна иметь статус «Согласована» или «Ошибка» для безопасного повтора." }, { status: 409 });
   }
-  if ((task.attempts || 0) >= 3) return NextResponse.json({ error: "Исчерпан лимит в три попытки подготовки PR." }, { status: 409 });
+  if ((task.attempts || 0) >= MAX_AGENT_TASK_ATTEMPTS) return NextResponse.json({ error: `Исчерпан лимит в ${MAX_AGENT_TASK_ATTEMPTS} попытки подготовки PR.` }, { status: 409 });
   if (!isAllowedTechnicalTargetPath(task.proposal.category, task.proposal.targetPath)) {
     return NextResponse.json({ error: "Целевой файл не входит в разрешённую область технических изменений." }, { status: 403 });
   }
