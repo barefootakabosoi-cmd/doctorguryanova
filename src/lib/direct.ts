@@ -3,17 +3,23 @@
 // 200 = immediate TSV, 201/202 = report not ready → repeat POST with same body/headers
 // НИКАКОГО GET-поллинга — только повторный POST согласно официальной документации
 import type { CampaignRow, SourceState } from "./marketing/types";
+import { getIntegrationCredentials } from "@/lib/marketing/integration-vault";
 
 export interface DirectConfig { token: string; login?: string }
 
-export function getDirectConfig(): DirectConfig | null {
-  const token = process.env.YANDEX_DIRECT_TOKEN;
-  if (!token) return null;
-  return { token, login: process.env.YANDEX_DIRECT_LOGIN };
+let directConfigCache: { value: DirectConfig | null; expiresAt: number } | null = null;
+
+export async function getDirectConfig(): Promise<DirectConfig | null> {
+  if (directConfigCache && directConfigCache.expiresAt > Date.now()) return directConfigCache.value;
+  const stored = await getIntegrationCredentials("yandex-direct").catch(() => null);
+  const token = stored?.token || process.env.YANDEX_DIRECT_TOKEN;
+  const value = token ? { token, login: stored?.login || process.env.YANDEX_DIRECT_LOGIN } : null;
+  directConfigCache = { value, expiresAt: Date.now() + 30_000 };
+  return value;
 }
 
-export function directSourceState(): SourceState {
-  const cfg = getDirectConfig();
+export async function directSourceState(): Promise<SourceState> {
+  const cfg = await getDirectConfig();
   if (!cfg) {
     return {
       id: "yandex-direct",
@@ -72,7 +78,7 @@ async function directReportRequest(
   dateTo: string,
   signal?: AbortSignal
 ): Promise<{ tsv: string; error?: string }> {
-  const cfg = getDirectConfig();
+  const cfg = await getDirectConfig();
   if (!cfg) return { tsv: "", error: "not-configured" };
 
   const body = buildRequestBody(dateFrom, dateTo);
