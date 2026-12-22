@@ -58,7 +58,7 @@ describe("GitHub technical draft PR integration", () => {
     vi.stubGlobal("fetch", fetchMock);
     const result = await createTechnicalDraftPullRequest({ task, fileSha: "file-sha", fileContent: "export const seo = false;\\n" });
     expect(result.number).toBe(73);
-    expect(result.branch).toBe(task.id + "-attempt-1" ? "ai-agent/" + task.id + "-attempt-1" : "");
+    expect(result.branch).toBe("ai-agent/" + task.id + "-attempt-1");
     const createPrCall = fetchMock.mock.calls[4];
     expect(createPrCall[0]).toContain("/pulls");
     expect(JSON.parse(String(createPrCall[1]?.body))).toMatchObject({ draft: true, base: "main" });
