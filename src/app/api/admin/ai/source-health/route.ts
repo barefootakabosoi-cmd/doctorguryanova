@@ -15,10 +15,24 @@ export async function GET(req: NextRequest) {
 
   try {
     const context = await buildMarketingContext("30d");
+    const labels: Record<string, string> = {
+      metrika: "Яндекс.Метрика — посещаемость",
+      "metrika-top-pages": "Яндекс.Метрика — статистика страниц",
+      "seo-crawl": "Технический SEO-обход",
+      "google-search-console": "Google Search Console",
+      "yandex-webmaster": "Яндекс.Вебмастер",
+      content: "Каталог статей",
+      "content-editorial": "Редакционный план",
+      "redis-booking": "Бронирования",
+      "redis-request": "Заявки",
+      "redis-paid": "Оплаты",
+      recommendations: "Маркетинговые рекомендации",
+    };
     return NextResponse.json({
       generatedAt: context.generatedAt,
       sources: Object.entries(context.sourceQuality).map(([id, quality]) => ({
         id,
+        label: labels[id] || id.replace(/^integration:/, "Интеграция: "),
         ...quality,
       })),
     }, {
