@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Не удалось определить номер Draft PR из результата задачи." }, { status: 409 });
   }
   try {
-    const checks = await getTechnicalPullRequestChecks(pullRequestNumber);
+    const checks = await getTechnicalPullRequestChecks(pullRequestNumber, task.id);
     return NextResponse.json({ taskId, pullRequestNumber, checks, checkedAt: new Date().toISOString() });
   } catch {
     return NextResponse.json({ error: "Не удалось получить состояние CI из GitHub." }, { status: 502 });
