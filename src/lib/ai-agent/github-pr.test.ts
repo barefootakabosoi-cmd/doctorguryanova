@@ -51,7 +51,7 @@ describe("GitHub technical draft PR integration", () => {
 
   it("summarizes GitHub Actions checks without treating pending jobs as success", async () => {
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce(jsonResponse({ head: { sha: "a".repeat(40) } }))
+      .mockResolvedValueOnce(jsonResponse({ draft: true, head: { sha: "a".repeat(40) } }))
       .mockResolvedValueOnce(jsonResponse({
         total_count: 3,
         check_runs: [
