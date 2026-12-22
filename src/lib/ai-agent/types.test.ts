@@ -7,6 +7,7 @@ describe("AI agent task lifecycle", () => {
     expect(isAgentTaskTransitionAllowed("proposed", "running")).toBe(true);
     expect(isAgentTaskTransitionAllowed("awaiting_approval", "approved")).toBe(true);
     expect(isAgentTaskTransitionAllowed("approved", "running")).toBe(true);
+    expect(isAgentTaskTransitionAllowed("failed", "running")).toBe(true);
     expect(isAgentTaskTransitionAllowed("running", "completed")).toBe(true);
     expect(isAgentTaskTransitionAllowed("running", "failed")).toBe(true);
     expect(isAgentTaskTransitionAllowed("failed", "running")).toBe(true);
