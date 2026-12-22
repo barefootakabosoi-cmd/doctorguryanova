@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual, randomUUID } from "node:crypto";
 import { Redis } from "@upstash/redis";
-import { executeReadOnlyAgentTool } from "@/lib/ai-agent/executor";
-import { createAgentTask } from "@/lib/ai-agent/storage";
+import { executeReadOnlyAgentTask, executeReadOnlyAgentTool } from "@/lib/ai-agent/executor";
+import { createAgentTask, getAgentTask } from "@/lib/ai-agent/storage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -53,32 +53,69 @@ function getProblemSources(result: unknown): Array<{ id: string; label: string; 
   });
 }
 
-async function createSourceAlert(
+async function processSourceIssue(
   redis: Redis,
   source: { id: string; label: string; status: string },
   runId: string,
-): Promise<boolean> {
+  toolName: typeof DAILY_TOOLS[number],
+): Promise<{
+  taskId?: string;
+  outcome: "created_and_verified" | "created_unresolved" | "retried_verified" | "retried_unresolved" | "skipped" | "failed";
+  attempt?: number;
+  sourceStatus?: string;
+}> {
   const safeId = source.id.replace(/[^a-z0-9_-]/gi, "_");
   const key = `ai:agent:alert:source:${safeId}`;
-  const claimed = await redis.set(key, runId, { nx: true, ex: SOURCE_ALERT_TTL_SECONDS });
-  if (!claimed) return false;
+  const existingId = await redis.get<string>(key);
+
+  if (existingId) {
+    if (typeof existingId !== "string" || !/^agent-task-[a-f0-9-]{36}$/i.test(existingId)) {
+      return { outcome: "skipped" };
+    }
+    const existing = await getAgentTask(existingId);
+    if (!existing) {
+      await redis.del(key);
+      return processSourceIssue(redis, source, runId, toolName);
+    }
+    if (existing.status === "failed" && (existing.attempts || 0) < 3) {
+      const verification = await executeReadOnlyAgentTask(existing.id);
+      return {
+        taskId: existing.id,
+        outcome: verification.status === "verified" ? "retried_verified" : "retried_unresolved",
+        attempt: verification.attempt,
+        sourceStatus: verification.sourceStatus,
+      };
+    }
+    return { taskId: existing.id, outcome: "skipped", attempt: existing.attempts || 0 };
+  }
+
+  const claimed = await redis.set(key, `creating:${runId}`, { nx: true, ex: SOURCE_ALERT_TTL_SECONDS });
+  if (!claimed) return { outcome: "skipped" };
 
   try {
-    await createAgentTask({
+    const task = await createAgentTask({
       title: `Проверить источник данных: ${source.label}`.slice(0, 160),
-      description: `Регулярная read-only проверка обнаружила статус «${source.status}» у источника «${source.label}». Проверьте доступность и полноту данных в маркетинговом кабинете.`,
-      rationale: "Автоматический мониторинг выявил проблему качества данных. Это внутренняя задача; сайт, реклама и внешние сервисы не изменяются.",
-      risk: "internal",
+      description: `Мониторинг обнаружил статус «${source.status}» у источника «${source.label}». Разрешённое действие: повторно запросить данные и проверить, восстановился ли источник.`,
+      rationale: "Задача автоматически создана по результатам мониторинга. Выполняется только повторная read-only диагностика; сайт, реклама и внешние сервисы не изменяются.",
+      risk: "read_only",
       createdBy: "system",
-      status: "proposed",
+      tool: { name: toolName, input: { period: "30d" } },
+      verificationSourceId: source.id,
     });
-    return true;
-  } catch (error) {
+
+    await redis.set(key, task.id, { ex: SOURCE_ALERT_TTL_SECONDS });
+    const verification = await executeReadOnlyAgentTask(task.id);
+    return {
+      taskId: task.id,
+      outcome: verification.status === "verified" ? "created_and_verified" : "created_unresolved",
+      attempt: verification.attempt,
+      sourceStatus: verification.sourceStatus,
+    };
+  } catch {
     await redis.del(key).catch(() => {});
-    throw error;
+    return { outcome: "failed" };
   }
 }
-
 /**
  * Protected daily read-only scan.
  * This route is intentionally not scheduled in vercel.json until CRON_SECRET
@@ -124,6 +161,7 @@ export async function GET(req: NextRequest) {
 
   const results: Array<{ tool: string; status: "completed" | "failed"; taskId?: string }> = [];
   let alertsCreated = 0;
+  const sourceTasks: Array<{ sourceId: string; taskId?: string; outcome: string; attempt?: number; sourceStatus?: string }> = [];
 
   for (const tool of DAILY_TOOLS) {
     try {
@@ -132,9 +170,12 @@ export async function GET(req: NextRequest) {
 
       for (const source of getProblemSources(result.result)) {
         try {
-          if (await createSourceAlert(redis, source, runId)) alertsCreated++;
+          const outcome = await processSourceIssue(redis, source, runId, tool);
+          if (outcome.outcome === "created_and_verified" || outcome.outcome === "created_unresolved") alertsCreated++;
+          sourceTasks.push({ sourceId: source.id, ...outcome });
         } catch {
-          // A failed alert write must not expose source payloads or stop other checks.
+          // A failed alert/recheck must not expose source payloads or stop other checks.
+          sourceTasks.push({ sourceId: source.id, outcome: "failed" });
         }
       }
     } catch {
@@ -149,6 +190,8 @@ export async function GET(req: NextRequest) {
     runId,
     results,
     alertsCreated,
+    sourceTasks,
+    maxVerificationAttempts: 3,
     alertDeduplicationDays: 7,
     executionScope: "read_only",
     externalActionsEnabled: false,
