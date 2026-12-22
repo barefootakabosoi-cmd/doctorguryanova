@@ -6,6 +6,8 @@ describe("AI code revision safety", () => {
     expect(isAllowedTechnicalTargetPath("technical_seo", "src/lib/marketing/seo.ts")).toBe(true);
     expect(isAllowedTechnicalTargetPath("analytics", "src/lib/marketing/conversions.ts")).toBe(true);
     expect(isAllowedTechnicalTargetPath("technical_seo", "src/app/robots.ts")).toBe(true);
+    expect(isAllowedTechnicalTargetPath("technical_seo", "src/lib/marketing/conversions.ts")).toBe(false);
+    expect(isAllowedTechnicalTargetPath("analytics", "src/lib/marketing/seo.ts")).toBe(false);
     expect(isAllowedTechnicalTargetPath("accessibility", "src/components/button.tsx")).toBe(true);
     expect(isAllowedTechnicalTargetPath("performance", "src/components/card.tsx")).toBe(true);
   });
