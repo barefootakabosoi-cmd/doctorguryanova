@@ -162,6 +162,18 @@ export default function RequestsPage() {
                     <QuestionnaireBlock item={item} />
 
                     <p className="mt-4 text-xs text-ink/45">Создана: {new Date(item.createdAt).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" })} · {item.id}</p>
+                    {item.statusHistory && item.statusHistory.length > 1 && (
+                      <details className="mt-2">
+                        <summary className="cursor-pointer text-xs text-pine">История статусов</summary>
+                        <ol className="mt-2 space-y-1 text-xs text-ink/50">
+                          {item.statusHistory.map((event, index) => (
+                            <li key={`${event.timestamp}-${index}`}>
+                              {statusLabels[event.status]} · {new Date(event.timestamp).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" })}
+                            </li>
+                          ))}
+                        </ol>
+                      </details>
+                    )}
                   </div>
                   <label className="text-sm font-medium text-pine">
                     Статус обработки
