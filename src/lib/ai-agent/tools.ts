@@ -12,6 +12,7 @@ import { getConversionsData } from "@/lib/marketing/conversions";
 import type { MarketingPeriod } from "@/lib/marketing/types";
 import { createAgentTask } from "./storage";
 import { checkMedicalContent } from "@/lib/ai-providers/medical-filter";
+import { isAllowedTechnicalTargetPath } from "./code-revision";
 
 const periodSchema = z.enum(["7d", "30d", "90d"]).default("30d");
 
@@ -32,7 +33,10 @@ const technicalProposalInput = z.object({
   changeSummary: z.string().trim().min(1).max(2000),
   expectedImpact: z.string().trim().min(1).max(500),
   evidence: z.array(z.string().trim().min(1).max(300)).max(5),
-}).strict();
+}).strict().refine(
+  value => isAllowedTechnicalTargetPath(value.category, value.targetPath),
+  { path: ["targetPath"], message: "Целевой файл не входит в разрешённую область технических изменений." },
+);
 
 export const AI_AGENT_TOOLS = [
   {
