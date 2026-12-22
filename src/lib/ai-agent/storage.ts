@@ -124,6 +124,7 @@ export async function createAgentTask(input: {
     updatedAt: now,
     createdBy: input.createdBy,
     ...(input.tool ? { tool: input.tool, attempts: 0 } : {}),
+    ...(proposal ? { attempts: 0 } : {}),
     ...(proposal ? { proposal } : {}),
     ...(input.verificationSourceId ? { verificationSourceId: input.verificationSourceId } : {}),
     ...(status === "awaiting_approval" ? { approval: { requestedAt: now } } : {}),
@@ -219,11 +220,18 @@ export async function transitionAgentTask(input: {
     throw new Error(`Недопустимый переход задачи: ${task.status} → ${input.to}.`);
   }
 
-  if (input.to === "running" && (task.risk !== "read_only" || !task.tool)) {
-    throw new Error("Автоматически запускать можно только задачи с разрешённым read-only инструментом.");
-  }
-  if (input.to === "running" && task.status === "failed" && (task.attempts || 0) >= MAX_AGENT_TASK_ATTEMPTS) {
-    throw new Error("Исчерпан лимит автоматических повторных проверок этой задачи.");
+  if (input.to === "running") {
+    const isReadOnlyTask = task.risk === "read_only" && Boolean(task.tool);
+    const isApprovedTechnicalProposal = task.risk === "internal"
+      && Boolean(task.proposal)
+      && Boolean(task.approval?.approvedAt)
+      && (task.status === "approved" || task.status === "failed");
+    if (!isReadOnlyTask && !isApprovedTechnicalProposal) {
+      throw new Error("Запуск разрешён только для read-only задач или отдельно согласованного технического предложения.");
+    }
+    if ((task.attempts || 0) >= MAX_AGENT_TASK_ATTEMPTS) {
+      throw new Error("Исчерпан лимит автоматических попыток этой задачи.");
+    }
   }
   if (input.to === "approved" && task.risk === "medical_content") {
     throw new Error("Задачи медицинского контента запрещены.");
