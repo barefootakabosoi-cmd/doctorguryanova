@@ -6,6 +6,7 @@ import { executeAgentTool } from "@/lib/ai-agent/tools";
 import { createAgentTask, getAgentTask, transitionAgentTask } from "@/lib/ai-agent/storage";
 import { MAX_AGENT_TASK_ATTEMPTS } from "@/lib/ai-agent/types";
 import { isAdminAuthorized } from "@/lib/admin-auth";
+import { selectCriticalSeoIssues } from "@/lib/ai-agent/seo-issue-selection";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,7 +16,6 @@ const SOURCE_ALERT_TTL_SECONDS = 60 * 60 * 24 * 90;
 const RUN_HISTORY_KEY = "ai:agent:runs";
 const RUN_HISTORY_LIMIT = 50;
 const SEO_ISSUE_TTL_SECONDS = 60 * 60 * 24 * 90;
-const MAX_SEO_ISSUE_TASKS_PER_RUN = 10;
 const DAILY_TOOLS = [
   "get_marketing_overview",
   "run_seo_audit",
@@ -61,25 +61,7 @@ function getProblemSources(result: unknown): Array<{ id: string; label: string; 
 }
 
 async function createSeoIssueTasks(redis: Redis, result: unknown, runId: string): Promise<number> {
-  if (!result || typeof result !== "object" || !Array.isArray((result as { issues?: unknown }).issues)) return 0;
-  const issues = ((result as { issues: unknown[] }).issues).flatMap((raw) => {
-    if (!raw || typeof raw !== "object") return [];
-    const issue = raw as Record<string, unknown>;
-    if (
-      typeof issue.id !== "string" || !issue.id || issue.id.length > 200 ||
-      typeof issue.title !== "string" || typeof issue.url !== "string" ||
-      typeof issue.description !== "string" || typeof issue.recommendation !== "string" ||
-      (issue.severity !== "critical" && issue.severity !== "high")
-    ) return [];
-    return [{
-      id: issue.id,
-      title: issue.title.slice(0, 140),
-      url: issue.url.slice(0, 500),
-      description: issue.description.slice(0, 1200),
-      recommendation: issue.recommendation.slice(0, 800),
-      severity: issue.severity,
-    }];
-  }).slice(0, MAX_SEO_ISSUE_TASKS_PER_RUN);
+  const issues = selectCriticalSeoIssues(result);
 
   let createdCount = 0;
   for (const issue of issues) {
