@@ -151,15 +151,46 @@ async function runDailyCycle(trigger: "manual" | "cron") {
 
   const day = new Date().toISOString().slice(0, 10);
   const runId = randomUUID();
+  const startedAt = new Date().toISOString();
   const dedupeKey = `ai:agent:cron:daily:${day}`;
+  const lockValue = JSON.stringify({ runId, startedAt });
 
   try {
-    // Claim the UTC-day slot before any analytics call. Repeated Vercel
-    // invocations cannot create duplicate runs or duplicate task records.
-    const claimed = await redis.set(dedupeKey, runId, {
+    // Claim the UTC-day slot before any analytics call. If a previous process
+    // died while holding the slot, recover it after two hours using compare-delete.
+    let claimed = await redis.set(dedupeKey, lockValue, {
       nx: true,
       ex: DAILY_RUN_TTL_SECONDS,
     });
+
+    if (!claimed) {
+      const existingValue = await redis.get<string>(dedupeKey);
+      let staleLock = false;
+      if (typeof existingValue === "string") {
+        try {
+          const parsed = JSON.parse(existingValue) as { runId?: unknown; startedAt?: unknown };
+          const timestamp = typeof parsed.startedAt === "string" ? Date.parse(parsed.startedAt) : NaN;
+          staleLock = typeof parsed.runId === "string" && Number.isFinite(timestamp)
+            && Date.now() - timestamp > 2 * 60 * 60 * 1000;
+        } catch {
+          // Legacy UUID-only locks are left to expire; do not guess their age.
+        }
+      }
+
+      if (staleLock) {
+        const deleted = Number(await redis.eval(
+          'if redis.call("GET", KEYS[1]) == ARGV[1] then return redis.call("DEL", KEYS[1]) else return 0 end',
+          [dedupeKey],
+          [existingValue as string],
+        ));
+        if (deleted === 1) {
+          claimed = await redis.set(dedupeKey, lockValue, {
+            nx: true,
+            ex: DAILY_RUN_TTL_SECONDS,
+          });
+        }
+      }
+    }
 
     if (!claimed) {
       return NextResponse.json({
@@ -173,8 +204,6 @@ async function runDailyCycle(trigger: "manual" | "cron") {
     // Fail closed: never run analytics if the deduplication claim cannot persist.
     return NextResponse.json({ error: "Could not claim the daily run safely." }, { status: 503 });
   }
-
-  const startedAt = new Date().toISOString();
   const results: Array<{ tool: string; status: "completed" | "failed"; taskId?: string }> = [];
   let alertsCreated = 0;
   const sourceTasks: Array<{ sourceId: string; taskId?: string; outcome: string; attempt?: number; sourceStatus?: string }> = [];
