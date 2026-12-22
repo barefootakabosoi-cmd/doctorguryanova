@@ -1,8 +1,7 @@
 /**
  * AI Marketing Director task lifecycle.
- *
- * This module deliberately models planning and approvals only. It does not
- * grant tasks the ability to execute external or production-changing actions.
+ * Only allowlisted read-only analytics may run automatically.
+ * External and production-changing operations remain disabled.
  */
 
 export type AgentTaskStatus =
@@ -16,6 +15,16 @@ export type AgentTaskStatus =
 
 export type AgentTaskRisk = "read_only" | "internal" | "external" | "financial" | "medical_content";
 
+export type AgentToolName =
+  | "get_marketing_overview"
+  | "run_seo_audit"
+  | "get_conversion_summary";
+
+export interface AgentTaskToolCall {
+  name: AgentToolName;
+  input: { period: "7d" | "30d" | "90d" };
+}
+
 export interface AgentTask {
   id: string;
   title: string;
@@ -26,6 +35,7 @@ export interface AgentTask {
   createdAt: string;
   updatedAt: string;
   createdBy: "ai" | "admin";
+  tool?: AgentTaskToolCall;
   approval?: {
     requestedAt: string;
     approvedAt?: string;
@@ -46,7 +56,7 @@ export interface AgentTaskAuditEntry {
 }
 
 export const AGENT_TASK_TRANSITIONS: Record<AgentTaskStatus, AgentTaskStatus[]> = {
-  proposed: ["awaiting_approval", "cancelled"],
+  proposed: ["awaiting_approval", "running", "cancelled"],
   awaiting_approval: ["approved", "cancelled"],
   approved: ["running", "cancelled"],
   running: ["completed", "failed"],
