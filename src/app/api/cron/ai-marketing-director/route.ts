@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual, randomUUID } from "node:crypto";
 import { Redis } from "@upstash/redis";
 import { executeReadOnlyAgentTask, executeReadOnlyAgentTool } from "@/lib/ai-agent/executor";
+import { executeAgentTool } from "@/lib/ai-agent/tools";
 import { createAgentTask, getAgentTask, transitionAgentTask } from "@/lib/ai-agent/storage";
 import { MAX_AGENT_TASK_ATTEMPTS } from "@/lib/ai-agent/types";
 import { isAdminAuthorized } from "@/lib/admin-auth";
@@ -11,6 +12,8 @@ export const dynamic = "force-dynamic";
 
 const DAILY_RUN_TTL_SECONDS = 60 * 60 * 36;
 const SOURCE_ALERT_TTL_SECONDS = 60 * 60 * 24 * 90;
+const RUN_HISTORY_KEY = "ai:agent:runs";
+const RUN_HISTORY_LIMIT = 50;
 const DAILY_TOOLS = [
   "get_marketing_overview",
   "run_seo_audit",
@@ -60,6 +63,7 @@ async function processSourceIssue(
   source: { id: string; label: string; status: string },
   runId: string,
   toolName: typeof DAILY_TOOLS[number],
+  verificationResult: unknown,
 ): Promise<{
   taskId?: string;
   outcome: "created_and_verified" | "created_unresolved" | "retried_verified" | "retried_unresolved" | "manual_review" | "skipped" | "failed";
@@ -91,7 +95,7 @@ async function processSourceIssue(
       return { taskId: current.id, outcome: "manual_review", attempt: current.attempts || 0 };
     }
     if ((current.status === "failed" || current.status === "proposed") && (current.attempts || 0) < MAX_AGENT_TASK_ATTEMPTS) {
-      const verification = await executeReadOnlyAgentTask(current.id);
+      const verification = await executeReadOnlyAgentTask(current.id, verificationResult);
       return {
         taskId: current.id,
         outcome: verification.status === "verified" ? "retried_verified" : "retried_unresolved",
@@ -120,7 +124,7 @@ async function processSourceIssue(
     });
 
     await redis.set(key, task.id, { ex: SOURCE_ALERT_TTL_SECONDS });
-    const verification = await executeReadOnlyAgentTask(task.id);
+    const verification = await executeReadOnlyAgentTask(task.id, verificationResult);
     return {
       taskId: task.id,
       outcome: verification.status === "verified" ? "created_and_verified" : "created_unresolved",
@@ -138,7 +142,7 @@ async function processSourceIssue(
  * This route is intentionally not scheduled in vercel.json until CRON_SECRET
  * and the production schedule have been explicitly configured.
  */
-async function runDailyCycle() {
+async function runDailyCycle(trigger: "manual" | "cron") {
 
   const redis = getRedis();
   if (!redis) {
@@ -179,9 +183,22 @@ async function runDailyCycle() {
       const result = await executeReadOnlyAgentTool(tool, { period: "30d" });
       results.push({ tool, status: "completed", taskId: result.taskId });
 
-      for (const source of getProblemSources(result.result)) {
+      const problemSources = getProblemSources(result.result);
+      let verificationResult: unknown = { sources: [] };
+      if (problemSources.length > 0) {
         try {
-          const outcome = await processSourceIssue(redis, source, runId, tool);
+          // One second read-only request per tool is shared by every affected source ID.
+          // This avoids repeating identical conversion/overview/SEO requests for each source.
+          verificationResult = await executeAgentTool(tool, { period: "30d" });
+        } catch {
+          // Keep a deterministic failed result; do not fan out duplicate retries.
+          verificationResult = { sources: [] };
+        }
+      }
+
+      for (const source of problemSources) {
+        try {
+          const outcome = await processSourceIssue(redis, source, runId, tool, verificationResult);
           if (outcome.outcome === "created_and_verified" || outcome.outcome === "created_unresolved") alertsCreated++;
           sourceTasks.push({ sourceId: source.id, ...outcome });
         } catch {
@@ -202,13 +219,42 @@ async function runDailyCycle() {
     item.outcome === "failed"
   );
 
+  const verifiedSourceCount = sourceTasks.filter(item =>
+    item.outcome === "created_and_verified" || item.outcome === "retried_verified"
+  ).length;
+  const runRecord = {
+    id: runId,
+    date: day,
+    finishedAt: new Date().toISOString(),
+    trigger,
+    status: results.every(result => result.status === "completed") && unresolvedSourceTasks.length === 0
+      ? "completed" as const
+      : "attention_required" as const,
+    checks: results.map(item => ({ tool: item.tool, status: item.status })),
+    alertsCreated,
+    verifiedSourceCount,
+    unresolvedSourceTaskCount: unresolvedSourceTasks.length,
+    executionScope: "read_only" as const,
+  };
+  let historySaved = false;
+  try {
+    await redis.lpush(RUN_HISTORY_KEY, JSON.stringify(runRecord));
+    await redis.ltrim(RUN_HISTORY_KEY, 0, RUN_HISTORY_LIMIT - 1);
+    await redis.expire(RUN_HISTORY_KEY, SOURCE_ALERT_TTL_SECONDS);
+    historySaved = true;
+  } catch {
+    // Surface missing run history instead of silently reporting a fully successful cycle.
+  }
+
   return NextResponse.json({
-    ok: results.every(result => result.status === "completed") && unresolvedSourceTasks.length === 0,
+    ok: runRecord.status === "completed" && historySaved,
+    historySaved,
     unresolvedSourceTaskCount: unresolvedSourceTasks.length,
     date: day,
     runId,
     results,
     alertsCreated,
+    verifiedSourceCount,
     sourceTasks,
     maxVerificationAttempts: MAX_AGENT_TASK_ATTEMPTS,
     sourceIncidentRetentionDays: 90,
@@ -224,7 +270,7 @@ export async function GET(req: NextRequest) {
   if (!isAuthorized(req)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  return runDailyCycle();
+  return runDailyCycle("cron");
 }
 
 // Authenticated admin trigger for safe preview testing before any production schedule is enabled.
@@ -232,5 +278,5 @@ export async function POST(req: NextRequest) {
   if (!isAdminAuthorized(req)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  return runDailyCycle();
+  return runDailyCycle("manual");
 }
