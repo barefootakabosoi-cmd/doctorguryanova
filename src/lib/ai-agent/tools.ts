@@ -51,6 +51,26 @@ export const AI_AGENT_TOOLS = [
   },
 ] as const;
 
+
+const toolDecisionSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("final"), content: z.string().max(12000) }).strict(),
+  z.object({
+    type: z.literal("tool_call"),
+    toolName: z.string().min(1).max(80),
+    arguments: z.unknown(),
+  }).strict(),
+]);
+
+export function parseAgentToolDecision(content: string) {
+  try {
+    const raw = JSON.parse(content.trim());
+    const parsed = toolDecisionSchema.safeParse(raw);
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
 export function getAgentToolManifest() {
   return AI_AGENT_TOOLS.map(({ name, description, risk, inputSchema }) => ({
     name,
