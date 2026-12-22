@@ -3,16 +3,23 @@
 // it means "partial" until a real API response confirms connectivity.
 import type { IntegrationsData, IntegrationState, SourceState } from "./types";
 import { memo } from "./cache";
+import { getIntegrationCredentials } from "./integration-vault";
 
 const INT_CACHE_TTL = 60_000;
 
 export async function getIntegrationsData(): Promise<IntegrationsData> {
   return memo("integrations:data", INT_CACHE_TTL, async () => {
     const integrations: IntegrationState[] = [];
+    const [storedMetrika, storedDirect, storedGoogle, storedWebmaster] = await Promise.all([
+      getIntegrationCredentials("yandex-metrika").catch(() => null),
+      getIntegrationCredentials("yandex-direct").catch(() => null),
+      getIntegrationCredentials("google-search-console").catch(() => null),
+      getIntegrationCredentials("yandex-webmaster").catch(() => null),
+    ]);
 
     // Yandex Metrika — needs both token and counter
-    const metrikaToken = process.env.YANDEX_METRIKA_TOKEN;
-    const metrikaCounter = process.env.YANDEX_METRIKA_COUNTER_ID;
+    const metrikaToken = storedMetrika?.token || process.env.YANDEX_METRIKA_TOKEN;
+    const metrikaCounter = storedMetrika?.counterId || process.env.YANDEX_METRIKA_COUNTER_ID;
     if (metrikaToken && metrikaCounter) {
       integrations.push({
         id: "yandex-metrika",
@@ -32,7 +39,7 @@ export async function getIntegrationsData(): Promise<IntegrationsData> {
     }
 
     // Yandex Direct
-    const directToken = process.env.YANDEX_DIRECT_TOKEN;
+    const directToken = storedDirect?.token || process.env.YANDEX_DIRECT_TOKEN;
     if (directToken) {
       integrations.push({
         id: "yandex-direct",
@@ -74,9 +81,9 @@ export async function getIntegrationsData(): Promise<IntegrationsData> {
 
     // Google Search Console — OAuth refresh token is required for server-side read-only access.
     const gscConfigured = Boolean(
-      process.env.GOOGLE_SEARCH_CONSOLE_CLIENT_ID &&
-      process.env.GOOGLE_SEARCH_CONSOLE_CLIENT_SECRET &&
-      process.env.GOOGLE_SEARCH_CONSOLE_REFRESH_TOKEN
+      (storedGoogle?.clientId || process.env.GOOGLE_SEARCH_CONSOLE_CLIENT_ID) &&
+      (storedGoogle?.clientSecret || process.env.GOOGLE_SEARCH_CONSOLE_CLIENT_SECRET) &&
+      (storedGoogle?.refreshToken || process.env.GOOGLE_SEARCH_CONSOLE_REFRESH_TOKEN)
     );
     integrations.push({
       id: "google-search-console",
@@ -84,19 +91,19 @@ export async function getIntegrationsData(): Promise<IntegrationsData> {
       status: gscConfigured ? "partial" : "not-configured",
       message: gscConfigured
         ? "OAuth credentials заданы; доступ и свойство проверяются при фактическом запросе"
-        : "Google Search Console не подключён — требуются GOOGLE_SEARCH_CONSOLE_CLIENT_ID, CLIENT_SECRET и REFRESH_TOKEN",
+        : "Google Search Console не подключён — настройте OAuth в админке интеграций",
       capabilities: gscConfigured ? ["search-queries", "impressions", "clicks", "ctr", "position"] : [],
     });
 
     // Yandex Webmaster — OAuth token; user and host can be discovered automatically.
-    const yandexWebmasterToken = process.env.YANDEX_WEBMASTER_TOKEN;
+    const yandexWebmasterToken = storedWebmaster?.token || process.env.YANDEX_WEBMASTER_TOKEN;
     integrations.push({
       id: "yandex-webmaster",
       label: "Яндекс.Вебмастер",
       status: yandexWebmasterToken ? "partial" : "not-configured",
       message: yandexWebmasterToken
         ? "OAuth token задан; права на сайт проверяются при фактическом запросе"
-        : "Яндекс.Вебмастер не подключён — не задан YANDEX_WEBMASTER_TOKEN",
+        : "Яндекс.Вебмастер не подключён — добавьте OAuth-токен в админке интеграций",
       capabilities: yandexWebmasterToken ? ["search-queries", "impressions", "clicks", "average-position"] : [],
     });
 
