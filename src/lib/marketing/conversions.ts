@@ -148,6 +148,22 @@ function extractRequestState(raw: unknown, id: string): {
   return { id, createdAt: obj.createdAt, status: obj.status };
 }
 
+function extractRequestStatusEvents(raw: unknown, id: string): Array<{ id: string; timestamp: string; status: string }> {
+  const obj = parsePaymentRecord(raw);
+  if (!obj || typeof obj.status !== "string" || typeof obj.createdAt !== "string") return [];
+  const history = Array.isArray(obj.statusHistory) ? obj.statusHistory : [];
+  const events = history.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const event = item as Record<string, unknown>;
+    if (typeof event.status !== "string" || typeof event.timestamp !== "string") return [];
+    if (!Number.isFinite(Date.parse(event.timestamp))) return [];
+    return [{ id, timestamp: event.timestamp, status: event.status }];
+  });
+  if (events.length > 0) return events;
+  const timestamp = typeof obj.updatedAt === "string" ? obj.updatedAt : obj.createdAt;
+  return [{ id, timestamp, status: obj.status }];
+}
+
 function getOrderAmount(raw: unknown): number | null {
   const obj = parsePaymentRecord(raw);
   const amount = Number(obj?.amount);
@@ -191,6 +207,7 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
     // aggregated rows keyed by "source|||landingPage"
     const aggMap = new Map<string, { source: string; landingPage: string; requests: number; bookings: number; paid: number; revenueRub: number; revenueComplete: boolean }>();
     const requestRecords: Array<{ id: string; createdAt: string; status: string }> = [];
+    const requestStatusEvents: Array<{ id: string; timestamp: string; status: string }> = [];
     const bookingCreatedRecords: Array<{ id: string; createdAt: string }> = [];
     const moneyEvents = new Map<string, { paid: boolean; refunded: boolean }>();
     const funnel = {
@@ -266,6 +283,7 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
             }
             const state = extractRequestState(values[i], id);
             if (state) requestRecords.push(state);
+            requestStatusEvents.push(...extractRequestStatusEvents(values[i], id));
           }
         }
         sources.push({
@@ -300,18 +318,20 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
         const periodCreated = [...createdById.values()].filter(createdAt =>
           inMoscowPeriod(createdAt, pi.currentStart, pi.currentEnd)
         );
-        const periodRequestRecords = requestRecords.filter(record =>
-          inMoscowPeriod(record.createdAt, pi.currentStart, pi.currentEnd)
+        const periodStatusEvents = requestStatusEvents.filter(event =>
+          inMoscowPeriod(event.timestamp, pi.currentStart, pi.currentEnd)
         );
         funnel.requestsCreated = periodCreated.length;
         funnel.bookingsCreated = bookingCreatedRecords.filter(record =>
           inMoscowPeriod(record.createdAt, pi.currentStart, pi.currentEnd)
         ).length;
-        funnel.contacted = periodRequestRecords.filter(record => record.status === "contacted").length;
-        funnel.confirmed = periodRequestRecords.filter(record => record.status === "confirmed").length;
-        funnel.consultationsCompleted = periodRequestRecords.filter(record => record.status === "completed").length;
-        funnel.noShows = periodRequestRecords.filter(record => record.status === "no_show").length;
-        funnel.cancelled = periodRequestRecords.filter(record => record.status === "cancelled").length;
+        // Status metrics are counted by the date of the status transition,
+        // not by the original request creation date.
+        funnel.contacted = periodStatusEvents.filter(event => event.status === "contacted").length;
+        funnel.confirmed = periodStatusEvents.filter(event => event.status === "confirmed").length;
+        funnel.consultationsCompleted = periodStatusEvents.filter(event => event.status === "completed").length;
+        funnel.noShows = periodStatusEvents.filter(event => event.status === "no_show").length;
+        funnel.cancelled = periodStatusEvents.filter(event => event.status === "cancelled").length;
       }
 
       // ---- aggregate bookings by source (period-filtered) ----
