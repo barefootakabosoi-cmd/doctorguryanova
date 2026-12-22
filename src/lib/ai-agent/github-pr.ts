@@ -24,7 +24,7 @@ function getConfig() {
   if (!token || !repository || !baseBranch) throw new Error("Интеграция GitHub для технических PR не настроена.");
   if (!/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(repository)) throw new Error("Некорректная настройка репозитория GitHub.");
   if (!/^[a-zA-Z0-9._/-]{1,100}$/.test(baseBranch) || baseBranch.includes("..")) throw new Error("Некорректная базовая ветка GitHub.");
-  return { token, repository, owner: repository.split("/")[0], baseBranch };
+  return { token, repository, baseBranch };
 }
 
 async function githubRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -72,7 +72,7 @@ export async function createTechnicalDraftPullRequest(input: { task: AgentTask; 
   if (!task.proposal || task.risk !== "internal" || !task.approval?.approvedAt) throw new Error("Для создания PR требуется согласованное техническое предложение.");
   if (!isAllowedTechnicalTargetPath(task.proposal.category, task.proposal.targetPath)) throw new Error("Целевой файл не входит в разрешённую область технических изменений.");
   validateSourceFileContent(input.fileContent);
-  const { repository, owner, baseBranch } = getConfig();
+  const { repository, baseBranch } = getConfig();
   const branchName = "ai-agent/" + task.id + "-attempt-" + Math.max(1, task.attempts || 1);
   const existingPulls = await githubRequest<GitHubPullResponse[]>(`/repos/${repository}/pulls?state=open&per_page=100`);
   const existing = existingPulls.find((item) => item?.body?.includes("AI_AGENT_TASK_ID: " + task.id));
