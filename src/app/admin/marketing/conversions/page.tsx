@@ -115,8 +115,8 @@ export default function ConversionsPage() {
       <section>
         <h2 className="font-serif text-lg text-pine mb-3">Атрибуция каналов</h2>
         <p className="text-xs text-ink/50 mb-3">
-          Агрегация обращений и оплат по utm_source за выбранный период (Europe/Moscow).
-          Включает обращения без оплаты. Чистая выручка учитывает успешные оплаты и возвраты по bookingId.
+          Заявки, бронирования и оплаты сгруппированы по utm_source за выбранный период (Europe/Moscow).
+          Заявки без созданного бронирования показаны отдельно. Чистая выручка учитывает успешные оплаты и возвраты по bookingId.
         </p>
         {attribution.configured ? (
           attribution.rows.length > 0 ? (
