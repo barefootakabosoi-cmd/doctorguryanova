@@ -34,7 +34,7 @@ export interface AgentTask {
   status: AgentTaskStatus;
   createdAt: string;
   updatedAt: string;
-  createdBy: "ai" | "admin";
+  createdBy: "ai" | "admin" | "system";
   tool?: AgentTaskToolCall;
   approval?: {
     requestedAt: string;
