@@ -16,6 +16,17 @@ interface ChatSession {
   updatedAt: string
 }
 
+interface SourceHealth {
+  id: string
+  configured: boolean | null
+  requestSucceeded: boolean | null
+  dataReceived: boolean | null
+  fresh: boolean | null
+  complete: boolean | null
+  status: string
+  details: string[]
+}
+
 interface Recommendation {
   id: string
   title: string
@@ -53,6 +64,10 @@ export default function AIChatPage() {
   const [aiConfigured, setAiConfigured] = useState(false)
   const [recommendations, setRecommendations] = useState<Recommendation[]>([])
   const [showRecs, setShowRecs] = useState(false)
+  const [sourceHealth, setSourceHealth] = useState<SourceHealth[]>([])
+  const [sourceHealthAt, setSourceHealthAt] = useState<string | null>(null)
+  const [sourceHealthError, setSourceHealthError] = useState("")
+  const [sourceHealthLoading, setSourceHealthLoading] = useState(true)
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   const loadSessions = useCallback(async () => {
@@ -65,6 +80,21 @@ export default function AIChatPage() {
     } catch { /* ignore */ }
   }, [])
 
+  const loadSourceHealth = useCallback(async () => {
+    setSourceHealthError("")
+    try {
+      const res = await fetch("/api/admin/ai/source-health", { cache: "no-store" })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Не удалось загрузить состояние источников")
+      setSourceHealth(Array.isArray(data.sources) ? data.sources : [])
+      setSourceHealthAt(typeof data.generatedAt === "string" ? data.generatedAt : null)
+    } catch (e) {
+      setSourceHealthError(e instanceof Error ? e.message : "Состояние источников недоступно")
+    } finally {
+      setSourceHealthLoading(false)
+    }
+  }, [])
+
   const checkConfig = useCallback(async () => {
     try {
       const res = await fetch("/api/admin/ai")
@@ -75,7 +105,7 @@ export default function AIChatPage() {
     } catch { /* ignore */ }
   }, [])
 
-  useEffect(() => { checkConfig(); loadSessions(); loadRecommendations() }, [checkConfig, loadSessions])
+  useEffect(() => { checkConfig(); loadSessions(); loadRecommendations(); loadSourceHealth() }, [checkConfig, loadSessions, loadSourceHealth])
 
   useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: "smooth" }) }, [messages])
 
@@ -140,6 +170,13 @@ export default function AIChatPage() {
     } catch { /* ignore */ }
   }
 
+  const qualityLabel = (value: boolean | null) => value === true ? "Да" : value === false ? "Нет" : "Не подтверждено"
+
+  const sourceStatusLabel = (value: string) => ({
+    ok: "Запрос успешен", empty: "Пустой ответ", partial: "Частичные данные",
+    error: "Ошибка", "not-configured": "Не настроено", unknown: "Неизвестно",
+  }[value] || value)
+
   const priorityClass = (p: string) => {
     switch (p) {
       case "critical": return "text-red-600 bg-red-50 border-red-200"
@@ -177,6 +214,42 @@ export default function AIChatPage() {
           </button>
         </div>
       </div>
+
+      <section className="mb-6 rounded-sm border border-pine/10 bg-white p-4" aria-label="Состояние источников данных">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-serif text-xl text-pine">Состояние данных и интеграций</h2>
+            <p className="mt-1 text-xs text-ink/50">
+              {sourceHealthAt ? `Проверено: ${new Date(sourceHealthAt).toLocaleString("ru-RU")}` : "Проверка источников"}
+            </p>
+          </div>
+          <button onClick={() => void loadSourceHealth()} disabled={sourceHealthLoading}
+            className="border border-pine/20 px-3 py-2 text-xs text-pine hover:bg-sage/30 disabled:opacity-50">
+            {sourceHealthLoading ? "Проверяем…" : "Обновить состояние"}
+          </button>
+        </div>
+        {sourceHealthError && <p role="alert" className="mt-3 text-sm text-red-700">{sourceHealthError}</p>}
+        {!sourceHealthError && sourceHealth.length === 0 && sourceHealthLoading
+          ? <p className="mt-3 text-sm text-ink/50">Загружаем состояние источников…</p>
+          : <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {sourceHealth.map(source => (
+                <article key={source.id} className="rounded-sm border border-pine/10 bg-porcelain/50 p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="break-all text-sm font-medium text-pine">{source.id}</h3>
+                    <span className="shrink-0 text-[11px] text-ink/55">{sourceStatusLabel(source.status)}</span>
+                  </div>
+                  <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+                    <dt className="text-ink/50">Настроен</dt><dd>{qualityLabel(source.configured)}</dd>
+                    <dt className="text-ink/50">Запрос успешен</dt><dd>{qualityLabel(source.requestSucceeded)}</dd>
+                    <dt className="text-ink/50">Данные получены</dt><dd>{qualityLabel(source.dataReceived)}</dd>
+                    <dt className="text-ink/50">Свежесть</dt><dd>{qualityLabel(source.fresh)}</dd>
+                    <dt className="text-ink/50">Полнота</dt><dd>{qualityLabel(source.complete)}</dd>
+                  </dl>
+                  {source.details?.length > 0 && <p className="mt-2 text-xs leading-5 text-ink/55">{source.details.join(" ")}</p>}
+                </article>
+              ))}
+            </div>}
+      </section>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[280px_1fr]">
         <div className="rounded-sm border border-pine/10 bg-white">
