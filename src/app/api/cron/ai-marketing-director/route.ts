@@ -60,10 +60,11 @@ function getProblemSources(result: unknown): Array<{ id: string; label: string; 
   });
 }
 
-async function createSeoIssueTasks(redis: Redis, result: unknown, runId: string): Promise<number> {
+async function createSeoIssueTasks(redis: Redis, result: unknown, runId: string): Promise<{ created: number; failed: number }> {
   const issues = selectCriticalSeoIssues(result);
 
   let createdCount = 0;
+  let failedCount = 0;
   for (const issue of issues) {
     const fingerprint = createHash("sha256").update(issue.id).digest("hex");
     const key = "ai:agent:seo-issue:" + fingerprint;
@@ -95,7 +96,8 @@ async function createSeoIssueTasks(redis: Redis, result: unknown, runId: string)
       await redis.set(key, task.id, { ex: SEO_ISSUE_TTL_SECONDS });
       createdCount++;
     } catch {
-      // A malformed or policy-blocked issue must not stop the monitoring cycle.
+      // Keep processing other findings, but report incomplete task persistence.
+      failedCount++;
     } finally {
       await redis.eval(
         'if redis.call("GET", KEYS[1]) == ARGV[1] then return redis.call("DEL", KEYS[1]) else return 0 end',
@@ -104,7 +106,7 @@ async function createSeoIssueTasks(redis: Redis, result: unknown, runId: string)
       ).catch(() => {});
     }
   }
-  return createdCount;
+  return { created: createdCount, failed: failedCount };
 }
 
 async function processSourceIssue(
@@ -289,7 +291,9 @@ async function runDailyCycle(trigger: "manual" | "cron") {
 
       if (tool === "run_seo_audit") {
         try {
-          seoIssueTasksCreated += await createSeoIssueTasks(redis, result.result, runId);
+          const taskCreation = await createSeoIssueTasks(redis, result.result, runId);
+          seoIssueTasksCreated += taskCreation.created;
+          if (taskCreation.failed > 0) seoIssueTaskCreationFailed = true;
         } catch {
           // Preserve the successful audit but mark the cycle as requiring attention.
           seoIssueTaskCreationFailed = true;
