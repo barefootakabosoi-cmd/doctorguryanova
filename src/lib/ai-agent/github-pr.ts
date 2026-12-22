@@ -79,8 +79,9 @@ export interface TechnicalPullRequestChecks {
 export async function getTechnicalPullRequestChecks(pullRequestNumber: number): Promise<TechnicalPullRequestChecks> {
   if (!Number.isInteger(pullRequestNumber) || pullRequestNumber < 1) throw new Error("Некорректный номер Pull Request.");
   const { repository } = getConfig();
-  const pull = await githubRequest<{ head?: { sha?: string } }>(`/repos/${repository}/pulls/${pullRequestNumber}`);
+  const pull = await githubRequest<{ draft?: boolean; head?: { sha?: string } }>(`/repos/${repository}/pulls/${pullRequestNumber}`);
   const headSha = pull?.head?.sha;
+  if (pull?.draft !== true) throw new Error("Проверять через этот маршрут можно только Draft PR, созданный директором.");
   if (!headSha || !/^[a-f0-9]{40}$/i.test(headSha)) throw new Error("GitHub не вернул commit SHA для Pull Request.");
   const response = await githubRequest<{ total_count?: number; check_runs?: Array<{ name?: string; status?: string; conclusion?: string | null; html_url?: string }> }>(
     `/repos/${repository}/commits/${headSha}/check-runs?per_page=100`,
