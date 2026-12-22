@@ -99,10 +99,10 @@ export async function getTechnicalPullRequestChecks(pullRequestNumber: number): 
   const failed = checkRuns.filter((item) => item.status === "completed" && item.conclusion !== "success" && item.conclusion !== "skipped" && item.conclusion !== "neutral").length;
   const state: TechnicalPullRequestChecks["state"] = total === 0
     ? "no_checks"
-    : pending > 0
-      ? "pending"
-      : failed > 0
-        ? "failure"
+    : failed > 0
+      ? "failure"
+      : pending > 0
+        ? "pending"
         : "success";
   return { state, total, completed, pending, failed, checks };
 }
