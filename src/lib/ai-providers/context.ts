@@ -139,7 +139,7 @@ export async function buildMarketingContext(period: string = "30d"): Promise<Mar
     ctx.contentAvailable = hasContent;
     addSourceQuality(ctx.sourceQuality, content.sources, source => {
       if (source.id === "content") return hasContent;
-      if (source.id === "metrika") return source.status === "ok" ? true : source.status === "empty" ? false : null;
+      if (source.id === "metrika-top-pages") return source.status === "ok" ? true : source.status === "empty" ? false : null;
       return null;
     });
     if (ctx.sourceQuality.content) {
