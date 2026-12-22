@@ -70,6 +70,7 @@ export async function createAgentTask(input: {
     throw new Error("ИИ не может создавать задачи на написание, редактирование или публикацию медицинского контента.");
   }
 
+  let proposal: AgentTaskProposal | undefined;
   if (input.proposal) {
     if (!["technical_seo", "performance", "accessibility", "analytics"].includes(input.proposal.category)) {
       throw new Error("Недопустимая категория технического предложения.");
@@ -80,10 +81,13 @@ export async function createAgentTask(input: {
     if (!Array.isArray(input.proposal.evidence) || input.proposal.evidence.length > 5) {
       throw new Error("В предложении допускается не более пяти ссылок на основания.");
     }
-    const proposalText = [input.proposal.changeSummary, input.proposal.expectedImpact, ...input.proposal.evidence].join("\n");
-    if (checkMedicalContent(proposalText).blocked) {
-      throw new Error("Предложение содержит потенциальные персональные медицинские данные.");
-    }
+    proposal = {
+      category: input.proposal.category,
+      targetPath: input.proposal.targetPath,
+      changeSummary: boundedText(input.proposal.changeSummary, "changeSummary", 2000),
+      expectedImpact: boundedText(input.proposal.expectedImpact, "expectedImpact", 500),
+      evidence: input.proposal.evidence.map((item, index) => boundedText(item, `evidence[${index}]`, 300)),
+    };
   }
 
   if (input.verificationSourceId && !/^[a-z0-9:_-]{1,80}$/i.test(input.verificationSourceId)) {
@@ -120,7 +124,7 @@ export async function createAgentTask(input: {
     updatedAt: now,
     createdBy: input.createdBy,
     ...(input.tool ? { tool: input.tool, attempts: 0 } : {}),
-    ...(input.proposal ? { proposal: input.proposal } : {}),
+    ...(proposal ? { proposal } : {}),
     ...(input.verificationSourceId ? { verificationSourceId: input.verificationSourceId } : {}),
     ...(status === "awaiting_approval" ? { approval: { requestedAt: now } } : {}),
   };
