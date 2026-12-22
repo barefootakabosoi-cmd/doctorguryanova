@@ -412,7 +412,7 @@ describe("getConversionsData — UTM attribution", () => {
     expect(result.attribution.configured).toBe(true);
     expect(result.attribution.rows).toHaveLength(1);
     const row = result.attribution.rows[0];
-    expect(Object.keys(row)).toEqual(["source", "landingPage", "bookings", "paid"]);
+    expect(Object.keys(row)).toEqual(["source", "landingPage", "bookings", "paid", "revenueRub"]);
     const json = JSON.stringify(result);
     expect(json).not.toContain("Иван Иванов");
     expect(json).not.toContain("+7-900");
