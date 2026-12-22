@@ -2,7 +2,7 @@
 import type { ContentRow, ContentOpportunity, EditorialItem, ContentData, SourceState } from "./types";
 import type { MarketingPeriod } from "./types";
 import { getAllPosts } from "@/lib/blog-data";
-import { getTopPages } from "./metrika";
+import { getTopPagesWithSourceState } from "./metrika";
 import { memo, invalidateCache } from "./cache";
 import { getPeriodInfo } from "./period";
 import { SITE_URL } from "@/lib/site";
@@ -70,13 +70,14 @@ export async function getContentData(
 ): Promise<ContentData> {
   const cacheKey = `content:data:${period}`;
   return memo(cacheKey, CONTENT_CACHE_TTL, async () => {
-    const sources: SourceState[] = [sourceState()];
+    const sources: SourceState[] = [sourceState(), pageStatsResult.sourceState];
 
-    const [posts, pageStats, editorialItems] = await Promise.all([
+    const [posts, pageStatsResult, editorialItems] = await Promise.all([
       getAllPosts(),
-      getTopPages(period, 100),
+      getTopPagesWithSourceState(period, 100),
       getEditorialPlan(),
     ]);
+    const pageStats = pageStatsResult.pages;
 
     const base = SITE_URL.replace(/\/$/, "");
     const pageMap = new Map<string, { visits: number }>();
