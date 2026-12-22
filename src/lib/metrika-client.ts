@@ -6,11 +6,22 @@ interface MetrikaConfig {
   counterId: string;
 }
 
-function getConfig(): MetrikaConfig | null {
-  const token = process.env.YANDEX_METRIKA_TOKEN;
-  const counterId = process.env.YANDEX_METRIKA_COUNTER_ID;
-  if (!token || !counterId) return null;
-  return { token, counterId };
+import { getIntegrationCredentials } from "@/lib/marketing/integration-vault";
+
+let configCache: { value: MetrikaConfig | null; expiresAt: number } | null = null;
+
+async function getConfig(): Promise<MetrikaConfig | null> {
+  if (configCache && configCache.expiresAt > Date.now()) return configCache.value;
+  const stored = await getIntegrationCredentials("yandex-metrika").catch(() => null);
+  const token = stored?.token || process.env.YANDEX_METRIKA_TOKEN;
+  const counterId = stored?.counterId || process.env.YANDEX_METRIKA_COUNTER_ID;
+  const value = token && counterId ? { token, counterId } : null;
+  configCache = { value, expiresAt: Date.now() + 30_000 };
+  return value;
+}
+
+function hasConfig(): boolean {
+  return Boolean(configCache?.value || (process.env.YANDEX_METRIKA_TOKEN && process.env.YANDEX_METRIKA_COUNTER_ID));
 }
 
 function combineSignals(...signals: AbortSignal[]): AbortSignal {
