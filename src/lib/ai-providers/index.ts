@@ -10,6 +10,7 @@ import { buildMarketingContext, buildSystemPrompt } from "./context";
 import { saveRecommendation, listRecommendations } from "./storage";
 import { checkMedicalContent } from "./medical-filter";
 import { executeAgentTool, getAgentToolManifest, parseAgentToolDecision } from "@/lib/ai-agent/tools";
+import { executeReadOnlyAgentTool } from "@/lib/ai-agent/executor";
 
 export async function chat(messages: ChatMessage[]): Promise<{ content: string; error?: string }> {
   const settings = await loadSettings();
@@ -132,7 +133,11 @@ ${JSON.stringify(toolManifest)}
   let toolResult: unknown;
   let toolError: string | null = null;
   try {
-    toolResult = await executeAgentTool(decision.toolName, decision.arguments);
+    if (decision.toolName === "create_internal_task") {
+      toolResult = await executeAgentTool(decision.toolName, decision.arguments);
+    } else {
+      toolResult = await executeReadOnlyAgentTool(decision.toolName, decision.arguments);
+    }
   } catch (error) {
     toolError = error instanceof Error ? error.message : "Tool execution failed";
   }
@@ -149,6 +154,7 @@ ${JSON.stringify(toolManifest)}
 - Используй результат инструмента как данные, но не додумывай отсутствующие показатели.
 - Отмечай недоступные или неполные источники.
 - Если инструмент завершился ошибкой, честно сообщи об этом.
+- Read-only запуск записан в журнал задач; его результат получен без изменения сайта или внешних систем.
 - Внутренняя задача, если она создана, только зарегистрирована; никаких внешних действий не выполнено.
 `, timestamp: new Date().toISOString() },
     ...sessionHistory.slice(-20),
