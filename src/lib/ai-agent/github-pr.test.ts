@@ -49,6 +49,26 @@ describe("GitHub technical draft PR integration", () => {
     await expect(readTechnicalTargetFile("src/app/api/booking/route.ts", "technical_seo")).rejects.toThrow();
   });
 
+  it("recovers an existing draft PR from an earlier retry branch", async () => {
+    const earlierBranch = "ai-agent/" + task.id + "-attempt-1";
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse([{
+      number: 72,
+      html_url: "https://github.com/example/repo/pull/72",
+      draft: true,
+      body: "AI_AGENT_TASK_ID: " + task.id,
+      head: { ref: earlierBranch },
+    }]));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await createTechnicalDraftPullRequest({
+      task: { ...task, attempts: 2 },
+      fileSha: "file-sha",
+      fileContent: "export const seo = false;",
+    });
+    expect(result.number).toBe(72);
+    expect(result.branch).toBe(earlierBranch);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("creates a single-file draft PR on an isolated attempt branch", async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse([]))
