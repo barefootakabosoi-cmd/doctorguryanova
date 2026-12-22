@@ -40,7 +40,7 @@ export interface MarketingContext {
 
 function sourceQuality(
   source: SourceState,
-  dataReceived: boolean,
+  dataReceived: boolean | null,
 ): SourceQuality {
   const configured = source.status !== "not-configured";
   const requestSucceeded = source.status === "ok" || source.status === "empty" || source.status === "partial";
@@ -66,7 +66,7 @@ function sourceQuality(
 function addSourceQuality(
   target: Record<string, SourceQuality>,
   sources: SourceState[],
-  hasData: (source: SourceState) => boolean = () => true,
+  hasData: (source: SourceState) => boolean | null = () => null,
 ): void {
   for (const source of sources) {
     target[source.id] = sourceQuality(source, hasData(source));
@@ -219,11 +219,23 @@ export async function buildMarketingContext(period: string = "30d"): Promise<Mar
       if (source.id === "metrika") {
         return Object.values(conv.conversions).some(hasMetricValue);
       }
-      if (source.status === "partial") return true;
-      if (source.id === "redis-booking") return (conv.storedRecords.bookings ?? 0) > 0;
-      if (source.id === "redis-paid") return (conv.storedRecords.paid ?? 0) > 0;
-      if (source.id === "redis-request") return source.status === "ok" && conv.attribution.rows.length > 0;
-      return source.status === "ok";
+      if (source.id === "redis-booking") {
+        return source.status === "partial" || (conv.storedRecords.bookings ?? 0) > 0
+          ? true
+          : source.status === "empty" ? false : null;
+      }
+      if (source.id === "redis-paid") {
+        return source.status === "partial" || (conv.storedRecords.paid ?? 0) > 0
+          ? true
+          : source.status === "empty" ? false : null;
+      }
+      if (source.id === "redis-request") {
+        return source.status === "partial" || conv.attribution.rows.length > 0
+          ? true
+          : source.status === "empty" ? false : null;
+      }
+      if (source.id === "metrika") return Object.values(conv.conversions).some(hasMetricValue);
+      return source.status === "empty" ? false : null;
     });
     ctx.conversions = JSON.stringify({
       periodConversions: {
@@ -289,7 +301,7 @@ export async function buildMarketingContext(period: string = "30d"): Promise<Mar
   } catch {
     ctx.integrations = "Интеграции недоступны";
     ctx.sourceQuality.integrations = {
-      configured: false, requestSucceeded: false, dataReceived: false,
+      configured: null, requestSucceeded: false, dataReceived: false,
       fresh: null, complete: false, status: "error",
       details: ["Не удалось получить состояние интеграций."],
     };
