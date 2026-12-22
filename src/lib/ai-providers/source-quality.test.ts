@@ -32,6 +32,12 @@ describe("source quality semantics", () => {
     expect(quality.fresh).toBeNull();
   });
 
+  it("does not infer configuration from a generic request error", () => {
+    const quality = getSourceQuality(source("error"));
+    expect(quality.configured).toBeNull();
+    expect(quality.requestSucceeded).toBe(false);
+  });
+
   it("marks unconfigured sources as not configured and not complete", () => {
     const quality = getSourceQuality(source("not-configured"));
     expect(quality.configured).toBe(false);
