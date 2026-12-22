@@ -14,6 +14,7 @@ import {
   transitionAgentTask,
 } from "@/lib/ai-agent/storage";
 import { checkMedicalContent } from "@/lib/ai-providers/medical-filter";
+import { isGitHubCodeIntegrationConfigured } from "@/lib/ai-agent/github-pr";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -73,11 +74,11 @@ export async function GET(req: NextRequest) {
       const task = await getAgentTask(taskId);
       if (!task) return NextResponse.json({ error: "Task not found" }, { status: 404 });
       const audit = await listAgentTaskAudit(taskId);
-      return NextResponse.json({ task, audit, executionEnabled: false });
+      return NextResponse.json({ task, audit, executionEnabled: false, technicalPrConfigured: isGitHubCodeIntegrationConfigured() });
     }
 
     const tasks = await listAgentTasks();
-    return NextResponse.json({ tasks, executionEnabled: false });
+    return NextResponse.json({ tasks, executionEnabled: false, technicalPrConfigured: isGitHubCodeIntegrationConfigured() });
   } catch {
     return NextResponse.json({ error: "Task storage is temporarily unavailable." }, { status: 503 });
   }
