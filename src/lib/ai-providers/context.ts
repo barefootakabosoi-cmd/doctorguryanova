@@ -198,8 +198,9 @@ export async function buildMarketingContext(period: string = "30d"): Promise<Mar
         return Object.values(conv.conversions).some(hasMetricValue);
       }
       if (source.status === "partial") return true;
-      if (source.id === "redis-booking") return conv.storedRecords.bookings != null;
-      if (source.id === "redis-paid") return conv.storedRecords.paid != null;
+      if (source.id === "redis-booking") return (conv.storedRecords.bookings ?? 0) > 0;
+      if (source.id === "redis-paid") return (conv.storedRecords.paid ?? 0) > 0;
+      if (source.id === "redis-request") return source.status === "ok" && conv.attribution.rows.length > 0;
       return source.status === "ok";
     });
     ctx.conversions = JSON.stringify({
