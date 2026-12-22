@@ -19,6 +19,7 @@ interface AgentTask {
   approval?: { requestedAt: string; approvedAt?: string; approvedBy?: string; note?: string }
   resultSummary?: string
   errorCode?: string
+  tool?: { name: string; input: { period: "7d" | "30d" | "90d" } }
 }
 interface AuditEntry {
   id: string
@@ -198,6 +199,7 @@ export default function AITasksPage() {
                     <div><dt className="text-xs text-ink/45">Основание</dt><dd className="mt-1 whitespace-pre-wrap text-ink/80">{active.rationale}</dd></div>
                     <div><dt className="text-xs text-ink/45">Создана</dt><dd className="mt-1 text-ink/80">{date(active.createdAt)}</dd></div>
                     {active.approval?.approvedAt && <div><dt className="text-xs text-ink/45">Согласована</dt><dd className="mt-1 text-ink/80">{date(active.approval.approvedAt)}</dd></div>}
+                    {active.tool && <div><dt className="text-xs text-ink/45">Инструмент</dt><dd className="mt-1 text-ink/80">{active.tool.name} · период {active.tool.input.period}</dd></div>}
                     {active.resultSummary && <div><dt className="text-xs text-ink/45">Результат</dt><dd className="mt-1 text-ink/80">{active.resultSummary}</dd></div>}
                   </dl>
 
