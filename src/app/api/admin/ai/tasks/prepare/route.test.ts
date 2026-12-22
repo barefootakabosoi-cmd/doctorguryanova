@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   isGitHubCodeIntegrationConfigured: vi.fn(),
   readTechnicalTargetFile: vi.fn(),
   createTechnicalDraftPullRequest: vi.fn(),
+  getTechnicalPullRequestChecks: vi.fn(),
   generateTechnicalFileRevision: vi.fn(),
 }));
 
@@ -17,11 +18,12 @@ vi.mock("@/lib/ai-agent/github-pr", () => ({
   isGitHubCodeIntegrationConfigured: mocks.isGitHubCodeIntegrationConfigured,
   readTechnicalTargetFile: mocks.readTechnicalTargetFile,
   createTechnicalDraftPullRequest: mocks.createTechnicalDraftPullRequest,
+  getTechnicalPullRequestChecks: mocks.getTechnicalPullRequestChecks,
 }));
 vi.mock("@/lib/ai-providers", () => ({ generateTechnicalFileRevision: mocks.generateTechnicalFileRevision }));
 vi.mock("@/lib/ai-providers/medical-filter", () => ({ checkMedicalContent: vi.fn(() => ({ blocked: false })) }));
 
-import { POST } from "./route";
+import { GET, POST } from "./route";
 
 const request = (taskId = "agent-task-123e4567-e89b-12d3-a456-426614174000") => new NextRequest("https://preview.example.com/api/admin/ai/tasks/prepare", {
   method: "POST",
@@ -54,6 +56,7 @@ describe("approved technical proposal PR endpoint", () => {
     mocks.readTechnicalTargetFile.mockResolvedValue({ sha: "file-sha", content: "export const seo = true;\\n" });
     mocks.generateTechnicalFileRevision.mockResolvedValue({ content: JSON.stringify({ fileContent: "export const seo = false;\\n" }) });
     mocks.createTechnicalDraftPullRequest.mockResolvedValue({ number: 42, url: "https://github.com/example/repo/pull/42", branch: "ai-agent/task", commitSha: "commit-sha", baseBranch: "main" });
+    mocks.getTechnicalPullRequestChecks.mockResolvedValue({ state: "success", total: 3, completed: 3, pending: 0, failed: 0, checks: [] });
   });
 
   it("requires admin authentication", async () => {
@@ -96,6 +99,26 @@ describe("approved technical proposal PR endpoint", () => {
     expect(body.merged).toBe(false);
     expect(mocks.transitionAgentTask.mock.calls.map(call => call[0].to).filter(Boolean)).toEqual(["running", "completed"]);
     expect(mocks.createTechnicalDraftPullRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns GitHub Actions checks for a completed technical PR task", async () => {
+    mocks.getAgentTask.mockResolvedValue({
+      ...approvedTask,
+      status: "completed",
+      resultSummary: "Draft PR #42: https://github.com/example/repo/pull/42 · ветка ai-agent/task",
+    });
+    const response = await GET(new NextRequest("https://preview.example.com/api/admin/ai/tasks/prepare?taskId=" + approvedTask.id));
+    const body = await response.json();
+    expect(response.status).toBe(200);
+    expect(body.pullRequestNumber).toBe(42);
+    expect(body.checks.state).toBe("success");
+    expect(mocks.getTechnicalPullRequestChecks).toHaveBeenCalledWith(42);
+  });
+
+  it("does not look up CI for a task without a created PR", async () => {
+    const response = await GET(new NextRequest("https://preview.example.com/api/admin/ai/tasks/prepare?taskId=" + approvedTask.id));
+    expect(response.status).toBe(409);
+    expect(mocks.getTechnicalPullRequestChecks).not.toHaveBeenCalled();
   });
 
   it("marks the task failed when code generation fails", async () => {
