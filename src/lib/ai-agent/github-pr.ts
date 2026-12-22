@@ -67,6 +67,45 @@ export async function readTechnicalTargetFile(targetPath: string, category: NonN
   return { sha: file.sha, content };
 }
 
+export interface TechnicalPullRequestChecks {
+  state: "pending" | "success" | "failure" | "no_checks";
+  total: number;
+  completed: number;
+  pending: number;
+  failed: number;
+  checks: Array<{ name: string; status: string; conclusion: string | null; url: string | null }>;
+}
+
+export async function getTechnicalPullRequestChecks(pullRequestNumber: number): Promise<TechnicalPullRequestChecks> {
+  if (!Number.isInteger(pullRequestNumber) || pullRequestNumber < 1) throw new Error("Некорректный номер Pull Request.");
+  const { repository } = getConfig();
+  const pull = await githubRequest<{ head?: { sha?: string } }>(`/repos/${repository}/pulls/${pullRequestNumber}`);
+  const headSha = pull?.head?.sha;
+  if (!headSha || !/^[a-f0-9]{40}$/i.test(headSha)) throw new Error("GitHub не вернул commit SHA для Pull Request.");
+  const response = await githubRequest<{ total_count?: number; check_runs?: Array<{ name?: string; status?: string; conclusion?: string | null; html_url?: string }> }>(
+    `/repos/${repository}/commits/${headSha}/check-runs?per_page=100`,
+  );
+  const checkRuns = Array.isArray(response?.check_runs) ? response.check_runs : [];
+  const checks = checkRuns.slice(0, 30).map((item) => ({
+    name: typeof item.name === "string" ? item.name.slice(0, 120) : "Unnamed check",
+    status: typeof item.status === "string" ? item.status : "unknown",
+    conclusion: typeof item.conclusion === "string" ? item.conclusion : null,
+    url: typeof item.html_url === "string" ? item.html_url : null,
+  }));
+  const total = Number.isFinite(response?.total_count) ? Number(response.total_count) : checks.length;
+  const completed = checks.filter((item) => item.status === "completed").length;
+  const pending = Math.max(0, total - completed);
+  const failed = checks.filter((item) => item.status === "completed" && item.conclusion !== "success" && item.conclusion !== "skipped" && item.conclusion !== "neutral").length;
+  const state: TechnicalPullRequestChecks["state"] = total === 0
+    ? "no_checks"
+    : pending > 0
+      ? "pending"
+      : failed > 0
+        ? "failure"
+        : "success";
+  return { state, total, completed, pending, failed, checks };
+}
+
 export async function createTechnicalDraftPullRequest(input: { task: AgentTask; fileSha: string; fileContent: string }): Promise<TechnicalPullRequestResult> {
   const { task } = input;
   if (!task.proposal || task.risk !== "internal" || !task.approval?.approvedAt) throw new Error("Для создания PR требуется согласованное техническое предложение.");
