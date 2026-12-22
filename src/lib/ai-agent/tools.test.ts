@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AI_AGENT_TOOLS, parseAgentToolDecision } from "./tools";
+import { AI_AGENT_TOOLS, parseAgentToolDecision, validateAgentToolInput } from "./tools";
 
 describe("AI Marketing Director tool registry", () => {
   it("exposes only the explicitly allowlisted tools", () => {
@@ -60,6 +60,8 @@ describe("AI Marketing Director tool registry", () => {
     expect(proposal.inputSchema.safeParse(valid).success).toBe(true);
     expect(proposal.inputSchema.safeParse({ ...valid, targetPath: "../../package.json" }).success).toBe(false);
     expect(proposal.inputSchema.safeParse({ ...valid, category: "medical_copy" }).success).toBe(false);
+    expect(() => validateAgentToolInput("create_technical_proposal", { ...valid, targetPath: "src/app/page.tsx" })).toThrow();
+    expect(() => validateAgentToolInput("create_technical_proposal", { ...valid, targetPath: "src/lib/marketing/" })).toThrow();
   });
 
   it("accepts only a strict final answer or registered-tool decision envelope", () => {
