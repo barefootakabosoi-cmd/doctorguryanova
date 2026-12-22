@@ -28,9 +28,9 @@ const physicianJsonLd = {
   description: "Невролог, рефлексотерапевт. 49 лет практики. Онлайн-консультации.",
   url: SITE_URL,
   telephone: "+7 (995) 920-40-53",
-  medicalSpecialty: ["Неврология", "Рефлексотерапия", "Иглорефлексотерапия", "Гирудотерапия", "Остеопатия"],
+  medicalSpecialty: ["Неврология", "Рефлексотерапия", "Интегративная медицина", "Нутрициология"],
   address: { "@type": "PostalAddress", addressCountry: "RU", addressLocality: "Москва" },
-  priceRange: "3200-5000 RUB",
+  priceRange: "3500-5000 RUB",
 }
 
 export default async function Home() {

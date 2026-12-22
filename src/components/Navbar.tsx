@@ -6,9 +6,7 @@ import { useState, useEffect, useCallback } from "react";
 const NAV_LINKS = [
   { href: "/nevrologiya", label: "Неврология" },
   { href: "/refleksoterapiya", label: "Рефлексотерапия" },
-  { href: "/girudoterapiya", label: "Гирудотерапия" },
-  { href: "/osteopatiya", label: "Остеопатия" },
-  { href: "/manualnaya-terapiya", label: "Мануальная терапия" },
+  { href: "/integrativnaya-meditsina", label: "Интегративная медицина" },
   { href: "/blog", label: "Блог" },
 ];
 

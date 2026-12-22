@@ -1,6 +1,6 @@
 import Image from "next/image";
 
-const facts = ["Врач высшей категории", "49 лет клинической практики", "Онлайн-приём и расшифровка МРТ", "1-й МГМУ им. И. М. Сеченова"];
+const facts = ["Врач высшей категории", "49 лет клинической практики", "Интерпретация анализов и обследований", "1-й МГМУ им. И. М. Сеченова"];
 
 export default function About() {
   return (
@@ -9,7 +9,7 @@ export default function About() {
         <div>
           <p className="mb-4 text-sm font-semibold text-spruce">Личный подход, а не конвейер</p>
           <h2 className="font-serif text-4xl leading-tight text-pine">О враче</h2>
-          <p className="mt-6 max-w-2xl text-lg leading-8 text-ink/75"><strong>Гурьянова Валентина Андреевна</strong> — врач-невролог высшей категории, рефлексотерапевт и гирудотерапевт. Окончила 1-й МГМУ им. И. М. Сеченова в 1977 году.</p>
+          <p className="mt-6 max-w-2xl text-lg leading-8 text-ink/75"><strong>Гурьянова Валентина Андреевна</strong> — врач-невролог высшей категории, рефлексотерапевт. Окончила 1-й МГМУ им. И. М. Сеченова в 1977 году.</p>
           <p className="mt-4 max-w-2xl leading-7 text-ink/65">На консультации врач последовательно разбирает жалобы, историю заболевания и результаты обследований — без спешки и непонятной терминологии.</p>
           <ul className="mt-8 grid gap-x-8 gap-y-4 sm:grid-cols-2">
             {facts.map((fact) => <li key={fact} className="border-t border-pine/15 pt-3 text-sm font-medium leading-6 text-pine">{fact}</li>)}

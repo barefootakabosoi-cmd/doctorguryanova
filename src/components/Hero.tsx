@@ -16,7 +16,7 @@ export default function Hero() {
           <div className="max-w-2xl">
             <p className="mb-5 text-base text-spruce">Валентина Андреевна Гурьянова</p>
             <h1 className="font-serif text-4xl leading-[1.08] tracking-tight text-pine sm:text-5xl lg:text-6xl">Валентина Андреевна Гурьянова — невролог</h1>
-            <p className="mt-6 max-w-xl text-lg leading-8 text-ink/70">Разберём симптомы, результаты обследований и медицинские заключения. Вы получите понятное объяснение ситуации и план дальнейших действий.</p>
+            <p className="mt-6 max-w-xl text-lg leading-8 text-ink/70">Онлайн-консультация опытного врача-невролога. Разберём симптомы, результаты обследований и медицинские заключения. Вы получите понятное объяснение ситуации и план дальнейших действий.</p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Link href="/#booking" className="inline-flex items-center justify-center bg-pine px-7 py-4 text-base font-semibold text-white transition-colors hover:bg-spruce">Выбрать время приёма</Link>
               <a href="#about" className="inline-flex items-center justify-center border border-pine/25 px-7 py-4 text-base font-medium text-pine transition-colors hover:border-pine hover:bg-white/60">Познакомиться с врачом</a>

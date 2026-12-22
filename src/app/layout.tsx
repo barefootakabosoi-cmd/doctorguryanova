@@ -11,7 +11,7 @@ export const metadata: Metadata = {
     template: "%s | Доктор Гурьянова",
   },
   description:
-    "Онлайн-консультации невролога и рефлексотерапевта. 49 лет практики. Неврология, иглоукалывание, гирудотерапия, остеопатия.",
+    "Онлайн-консультации невролога и рефлексотерапевта. 49 лет практики. Неврология, иглоукалывание, интегративная медицина, нутрициология.",
   verification: {
     google: process.env.GOOGLE_VERIFICATION_CODE || undefined,
     yandex: process.env.YANDEX_VERIFICATION_CODE || undefined,

@@ -6,16 +6,14 @@ export default function Footer() {
       <div className="max-w-6xl mx-auto px-6 py-12 grid md:grid-cols-3 gap-8">
         <div>
           <h3 className="font-serif text-xl text-white mb-2">Гурьянова В.А.</h3>
-          <p className="text-sm">Врач-невролог, рефлексотерапевт, гирудотерапевт. 49 лет практики.</p>
+          <p className="text-sm">Врач-невролог, рефлексотерапевт. 49 лет практики. Онлайн-консультации.</p>
         </div>
         <div>
           <h4 className="font-serif text-lg text-gold mb-3">Навигация</h4>
           <ul className="space-y-2 text-sm">
             <li><Link href="/nevrologiya" className="hover:text-gold transition-colors">Неврология</Link></li>
             <li><Link href="/refleksoterapiya" className="hover:text-gold transition-colors">Рефлексотерапия</Link></li>
-            <li><Link href="/girudoterapiya" className="hover:text-gold transition-colors">Гирудотерапия</Link></li>
-            <li><Link href="/osteopatiya" className="hover:text-gold transition-colors">Остеопатия</Link></li>
-            <li><Link href="/manualnaya-terapiya" className="hover:text-gold transition-colors">Мануальная терапия</Link></li>
+            <li><Link href="/integrativnaya-meditsina" className="hover:text-gold transition-colors">Интегративная медицина</Link></li>
             <li><Link href="/blog" className="hover:text-gold transition-colors">Блог</Link></li>
           </ul>
         </div>

@@ -8,12 +8,11 @@ export interface Service {
 }
 
 export const SERVICES: Service[] = [
-  { id: "nevro",    name: "Консультация невролога",   price: 3500 },
-  { id: "reflex",   name: "Рефлексотерапия",          price: 4000 },
-  { id: "girudo",   name: "Гирудотерапия",            price: 3800 },
-  { id: "manual",   name: "Мануальная терапия",       price: 3200 },
-  { id: "osteopat", name: "Остеопатия",               price: 4200 },
-  { id: "complex",  name: "Комплексная консультация", price: 5000 },
+  { id: "nevro",      name: "Консультация невролога",               price: 3500 },
+  { id: "reflex",     name: "Рефлексотерапия",                      price: 4000 },
+  { id: "integrative", name: "Интегративная и превентивная медицина", price: 4000 },
+  { id: "nutritio",   name: "Нутрициология",                        price: 3500 },
+  { id: "complex",    name: "Комплексная консультация",             price: 5000 },
 ];
 
 export function getService(id: string): Service | undefined {
