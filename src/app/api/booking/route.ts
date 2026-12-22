@@ -100,19 +100,12 @@ export async function POST(request: NextRequest) {
       });
 
       const tgOk = await sendTelegramMessage(
-        `📝 Новая заявка (не подтверждена)\n\n👤 ${name}\n📞 ${phone}\n📧 ${email || "не указан"}\n📋 ${direction}\n📅 ${date} в ${time}\n🆔 ${requestId}\n\n📋 Анкета пациента доступна в админке: https://doctorguryanova.ru/admin/requests`
+        `📝 Новая заявка (не подтверждена)\n🆔 ${requestId}\n\nОткройте защищённую админку, чтобы просмотреть заявку: https://doctorguryanova.ru/admin/requests`,
+        { disablePreview: true }
       );
       const emailOk = await sendEmail({
-        subject: `Заявка: ${name} — ${direction} (не подтверждена)`,
-        html: `<h2>Новая заявка на консультацию (не подтверждена)</h2>
-<p><b>Пациент:</b> ${name}</p>
-<p><b>Телефон:</b> ${phone}</p>
-<p><b>Email:</b> ${email || "не указан"}</p>
-<p><b>Направление:</b> ${direction}</p>
-<p><b>Дата и время:</b> ${date} в ${time}</p>
-<p><b>ID заявки:</b> ${requestId}</p>
-<p><i>Пациент не оплатил — свяжитесь с ним для подтверждения.</i></p>
-<p>📋 <a href="https://doctorguryanova.ru/admin/requests">Анкета пациента в админке</a></p>`,
+        subject: "Новая заявка ожидает проверки",
+        html: `<h2>Новая заявка (не подтверждена)</h2><p><b>ID заявки:</b> ${requestId}</p><p><a href="https://doctorguryanova.ru/admin/requests">Открыть защищённые заявки в админке</a></p>`,
       });
 
       if (!tgOk && !emailOk) {
@@ -174,19 +167,12 @@ export async function POST(request: NextRequest) {
       });
 
       const tgOk = await sendTelegramMessage(
-        `🩺 Новая запись (ожидает оплаты)\n\n👤 ${name}\n📞 ${phone}\n📧 ${email}\n📋 ${direction}\n📅 ${date} в ${time}\n🆔 ${bookingId}\n\n📋 Анкета пациента доступна в админке: https://doctorguryanova.ru/admin/requests`
+        `🩺 Новая запись ожидает оплаты\n🆔 ${bookingId}\n\nОткройте защищённую админку, чтобы просмотреть запись: https://doctorguryanova.ru/admin/requests`,
+        { disablePreview: true }
       );
       const emailOk = await sendEmail({
-        subject: `Запись ожидает оплаты: ${name} — ${direction}`,
-        html: `<h2>Новая запись на консультацию (ожидает оплаты)</h2>
-<p><b>Пациент:</b> ${name}</p>
-<p><b>Телефон:</b> ${phone}</p>
-<p><b>Email:</b> ${email || "не указан"}</p>
-<p><b>Направление:</b> ${direction}</p>
-<p><b>Дата и время:</b> ${date} в ${time}</p>
-<p><b>ID брони:</b> ${bookingId}</p>
-<p><i>Запись будет подтверждена только после успешной оплаты.</i></p>
-<p>📋 <a href="https://doctorguryanova.ru/admin/requests">Анкета пациента в админке</a></p>`,
+        subject: "Новая запись ожидает оплаты",
+        html: `<h2>Новая запись ожидает оплаты</h2><p><b>ID записи:</b> ${bookingId}</p><p><a href="https://doctorguryanova.ru/admin/requests">Открыть защищённые заявки в админке</a></p>`,
       });
 
       if (!tgOk && !emailOk) {

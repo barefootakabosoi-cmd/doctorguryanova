@@ -8,7 +8,8 @@ export async function chatCompletion(
   messages: ChatMessage[],
   model: string,
   apiKey: string,
-  baseUrl: string
+  baseUrl: string,
+  maxTokens: number = 2048
 ): Promise<{ content: string }> {
   // Validate the base URL before making any request
   const validation = await validateBaseUrl(baseUrl);
@@ -27,7 +28,7 @@ export async function chatCompletion(
       model,
       messages: messages.map(m => ({ role: m.role, content: m.content })),
       temperature: 0.3,
-      max_tokens: 2048,
+      max_tokens: Math.max(256, Math.min(8192, Math.floor(maxTokens))),
     }),
     // Limit redirects to prevent SSRF bypass
     redirect: "error",

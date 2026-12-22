@@ -197,10 +197,22 @@ export interface StoredConversionData {
     paid: number | null;
     paymentStates: number | null;
   };
+  funnel: {
+    requestsCreated: number | null;
+    bookingsCreated: number | null;
+    contacted: number | null;
+    confirmed: number | null;
+    consultationsCompleted: number | null;
+    noShows: number | null;
+    cancelled: number | null;
+    paymentsSucceeded: number | null;
+    refunds: number | null;
+    revenueRub: number | null;
+  };
   attribution: {
     configured: boolean;
     message: string;
-    rows: Array<{ source: string; landingPage: string; bookings: number; paid: number }>;
+    rows: Array<{ source: string; landingPage: string; requests: number; bookings: number; paid: number; revenueRub: number | null }>;
   };
   notes: string[];
 }

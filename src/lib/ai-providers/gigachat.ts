@@ -6,10 +6,15 @@ import type { ChatMessage } from "./types";
 
 function buildRequestOptions(base: https.RequestOptions): https.RequestOptions {
   const caCert = process.env.GIGACHAT_CA_CERT;
-  if (caCert) return { ...base, ca: caCert };
-  // GigaChat uses self-signed certificates — fall back to skipping validation
-  // when no CA cert is provided. This is standard for GigaChat integrations.
-  return { ...base, rejectUnauthorized: false };
+
+  // Always verify the server certificate. If GigaChat requires a private CA,
+  // provide its PEM certificate through GIGACHAT_CA_CERT; otherwise Node.js
+  // uses the system trust store. Never disable TLS verification.
+  return {
+    ...base,
+    ...(caCert ? { ca: caCert } : {}),
+    rejectUnauthorized: true,
+  };
 }
 
 function httpsRequest(options: https.RequestOptions, body?: string): Promise<{ status: number; data: any }> {
@@ -84,14 +89,15 @@ export async function chatCompletion(
   messages: ChatMessage[],
   model: string,
   clientId: string,
-  clientSecret: string
+  clientSecret: string,
+  maxTokens: number = 2048
 ): Promise<{ content: string }> {
   const token = await getAccessToken(clientId, clientSecret);
   const result = await chatRequest(token, {
     model,
     messages: messages.map(m => ({ role: m.role, content: m.content })),
     temperature: 0.3,
-    max_tokens: 2048,
+    max_tokens: Math.max(256, Math.min(8192, Math.floor(maxTokens))),
   });
   const content = result.choices?.[0]?.message?.content || "";
   return { content };

@@ -7,8 +7,9 @@ export async function GET() {
   const configured = !!(process.env.GIGACHAT_CLIENT_ID && process.env.GIGACHAT_CLIENT_SECRET);
   return NextResponse.json({
     configured,
+    generationEnabled: false,
     message: configured
-      ? "GigaChat настроен. Используйте POST /api/ai/generate"
-      : "GigaChat не настроен. Добавьте GIGACHAT_CLIENT_ID и GIGACHAT_CLIENT_SECRET",
+      ? "GigaChat credentials настроены. Генерация медицинского контента отключена."
+      : "GigaChat не настроен. Генерация медицинского контента отключена.",
   });
 }

@@ -176,6 +176,7 @@ describe("getConversionsData with mocked Redis", () => {
     expect(result.storedRecords.paymentStates).toBeNull();
     expect(result.storedRecords.paid).toBeNull();
     expect(result.storedRecords.bookings).toBeNull();
+    expect(result.funnel.bookingsCreated).toBeNull();
 
     const paidSource = result.sources.find((s: any) => s.id === "redis-paid");
     expect(paidSource?.status).toBe("partial");
@@ -412,7 +413,7 @@ describe("getConversionsData — UTM attribution", () => {
     expect(result.attribution.configured).toBe(true);
     expect(result.attribution.rows).toHaveLength(1);
     const row = result.attribution.rows[0];
-    expect(Object.keys(row)).toEqual(["source", "landingPage", "bookings", "paid"]);
+    expect(Object.keys(row)).toEqual(["source", "landingPage", "requests", "bookings", "paid", "revenueRub"]);
     const json = JSON.stringify(result);
     expect(json).not.toContain("Иван Иванов");
     expect(json).not.toContain("+7-900");
@@ -420,7 +421,7 @@ describe("getConversionsData — UTM attribution", () => {
     expect(json).not.toContain("болит голова");
   });
 
-  it("includes request-only records in bookings count", async () => {
+  it("separates request-only leads from actual bookings in attribution", async () => {
     const now = new Date().toISOString();
     const bookingKeys = ["booking:details:b1"];
     const bookingValues = [
@@ -451,11 +452,52 @@ describe("getConversionsData — UTM attribution", () => {
 
     const yandexRow = result.attribution.rows.find((r) => r.source === "yandex");
     expect(yandexRow).toBeDefined();
-    expect(yandexRow!.bookings).toBe(2); // b1 + rq2
+    expect(yandexRow!.bookings).toBe(1); // b1
+    expect(yandexRow!.requests).toBe(1); // rq2
 
     const googleRow = result.attribution.rows.find((r) => r.source === "google");
     expect(googleRow).toBeDefined();
-    expect(googleRow!.bookings).toBe(1); // rq1
+    expect(googleRow!.bookings).toBe(0);
+    expect(googleRow!.requests).toBe(1); // rq1
+  });
+
+  it("counts CRM status transitions by transition timestamp", async () => {
+    const now = new Date().toISOString();
+    const createdAt = new Date(Date.now() - 45 * 86400_000).toISOString();
+    const requestKeys = ["request:details:rq-old"];
+    const requestValues = [JSON.stringify({
+      id: "rq-old",
+      createdAt,
+      updatedAt: now,
+      status: "completed",
+      statusHistory: [
+        { status: "new", timestamp: createdAt },
+        { status: "contacted", timestamp: now },
+        { status: "contacted", timestamp: now }, // duplicate status event for the same request
+        { status: "completed", timestamp: now },
+      ],
+      attribution: { utm_source: "yandex", landingPage: "/" },
+    })];
+
+    redisMock.scan
+      .mockResolvedValueOnce(["0", []]) // booking:details
+      .mockResolvedValueOnce(["0", requestKeys])
+      .mockResolvedValueOnce(["0", []]); // paid
+    redisMock.mget
+      .mockResolvedValueOnce(requestValues)
+      .mockResolvedValueOnce([]);
+
+    await mockGoalConversions({
+      phoneClicks: { current: null, previous: null, changePct: null },
+      formSubmits: { current: null, previous: null, changePct: null },
+    });
+
+    const { getConversionsData } = await import("../src/lib/marketing/conversions");
+    const result = await getConversionsData("30d");
+
+    expect(result.funnel.requestsCreated).toBe(0);
+    expect(result.funnel.contacted).toBe(1);
+    expect(result.funnel.consultationsCompleted).toBe(1);
   });
 
   it("paidAt outside period is not counted in attribution", async () => {

@@ -5,9 +5,20 @@ vi.mock("@/lib/blog-data", () => ({
   getAllPosts: vi.fn(),
 }));
 
-vi.mock("@/lib/marketing/metrika", () => ({
-  getTopPages: vi.fn(),
-}));
+vi.mock("@/lib/marketing/metrika", () => {
+  const getTopPages = vi.fn();
+  return {
+    getTopPages,
+    getTopPagesWithSourceState: vi.fn(async (...args: unknown[]) => ({
+      pages: await getTopPages(...args),
+      sourceState: {
+        id: "metrika-top-pages",
+        label: "Яндекс.Метрика — статистика страниц",
+        status: "ok",
+      },
+    })),
+  };
+});
 
 vi.mock("@/lib/marketing/cache", () => ({
   memo: (_key: string, _ttl: number, fn: () => Promise<unknown>) => fn(),

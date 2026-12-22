@@ -120,15 +120,55 @@ function extractAttr(raw: unknown): AttrInfo | null {
 }
 
 /** Извлекает paidAt из paid-записи (JSON-объект webhook) */
+function parsePaymentRecord(raw: unknown): Record<string, unknown> | null {
+  if (typeof raw === "string" && raw !== "true" && raw !== "false") {
+    try {
+      const value = JSON.parse(raw);
+      return value && typeof value === "object" ? value as Record<string, unknown> : null;
+    } catch { return null; }
+  }
+  return raw && typeof raw === "object" ? raw as Record<string, unknown> : null;
+}
+
 function extractPaidAt(raw: unknown): string | null {
-  if (typeof raw !== "string" || raw === "true" || raw === "false") return null;
-  try {
-    const obj = JSON.parse(raw);
-    if (obj && typeof obj === "object" && typeof obj.paidAt === "string") {
-      return obj.paidAt;
-    }
-  } catch { /* не JSON — нет paidAt */ }
-  return null;
+  const obj = parsePaymentRecord(raw);
+  return typeof obj?.paidAt === "string" ? obj.paidAt : null;
+}
+
+function extractRefundedAt(raw: unknown): string | null {
+  const obj = parsePaymentRecord(raw);
+  return typeof obj?.refundedAt === "string" ? obj.refundedAt : null;
+}
+
+function extractRequestState(raw: unknown, id: string): {
+  id: string; createdAt: string; status: string;
+} | null {
+  const obj = parsePaymentRecord(raw);
+  if (!obj || typeof obj.createdAt !== "string" || typeof obj.status !== "string") return null;
+  return { id, createdAt: obj.createdAt, status: obj.status };
+}
+
+function extractRequestStatusEvents(raw: unknown, id: string): Array<{ id: string; timestamp: string; status: string }> {
+  const obj = parsePaymentRecord(raw);
+  if (!obj || typeof obj.status !== "string" || typeof obj.createdAt !== "string") return [];
+  const history = Array.isArray(obj.statusHistory) ? obj.statusHistory : [];
+  const events = history.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const event = item as Record<string, unknown>;
+    if (typeof event.status !== "string" || typeof event.timestamp !== "string") return [];
+    if (!Number.isFinite(Date.parse(event.timestamp))) return [];
+    return [{ id, timestamp: event.timestamp, status: event.status }];
+  });
+  if (events.length > 0) return events;
+  const timestamp = typeof obj.updatedAt === "string" ? obj.updatedAt : obj.createdAt;
+  return [{ id, timestamp, status: obj.status }];
+}
+
+function getOrderAmount(raw: unknown): number | null {
+  const obj = parsePaymentRecord(raw);
+  const amount = Number(obj?.amount);
+  if (!obj || obj.currency !== "RUB" || !Number.isFinite(amount) || amount < 0) return null;
+  return amount;
 }
 
 // ---------------------------------------------------------------------------
@@ -161,8 +201,32 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
     let paidError = false;
     // bookingId → { source, landingPage, createdAt } (all records, not just period)
     const srcMap = new Map<string, AttrInfo>();
+    const requestOnlyIds = new Set<string>();
+    const requestIds = new Set<string>();
+    const bookingIds = new Set<string>();
     // aggregated rows keyed by "source|||landingPage"
-    const aggMap = new Map<string, { source: string; landingPage: string; bookings: number; paid: number }>();
+    const aggMap = new Map<string, { source: string; landingPage: string; requests: number; bookings: number; paid: number; revenueRub: number; revenueComplete: boolean }>();
+    const requestRecords: Array<{ id: string; createdAt: string; status: string }> = [];
+    const requestStatusEvents: Array<{ id: string; timestamp: string; status: string }> = [];
+    const bookingCreatedRecords: Array<{ id: string; createdAt: string }> = [];
+    const moneyEvents = new Map<string, { paid: boolean; refunded: boolean }>();
+    const funnel = {
+      requestsCreated: null as number | null,
+      bookingsCreated: null as number | null,
+      contacted: null as number | null,
+      confirmed: null as number | null,
+      consultationsCompleted: null as number | null,
+      noShows: null as number | null,
+      cancelled: null as number | null,
+      paymentsSucceeded: null as number | null,
+      refunds: null as number | null,
+      revenueRub: null as number | null,
+    };
+    let periodPaidCount = 0;
+    let periodRefundCount = 0;
+    let periodRevenueRub = 0;
+    let revenueComplete = true;
+
 
     const redis = getRedis();
 
@@ -182,14 +246,18 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
           });
         } else {
           bookingsCount = bookingKeys.length;
-          sources.push({ id: "redis-booking", label: "Бронирования (Redis)", status: "ok" });
+          sources.push({ id: "redis-booking", label: "Бронирования (Redis)", status: bookingKeys.length > 0 ? "ok" : "empty" });
 
           if (bookingKeys.length > 0) {
             const values = await redis.mget(...bookingKeys);
             for (let i = 0; i < bookingKeys.length; i++) {
               const id = bookingKeys[i].slice("booking:details:".length);
               const info = extractAttr(values[i]);
-              if (info) srcMap.set(id, info);
+              if (info) {
+                srcMap.set(id, info);
+                bookingCreatedRecords.push({ id, createdAt: info.createdAt });
+                bookingIds.add(id);
+              }
             }
           }
         }
@@ -209,9 +277,21 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
           for (let i = 0; i < requestKeys.length; i++) {
             const id = requestKeys[i].slice("request:details:".length);
             const info = extractAttr(values[i]);
-            if (info) srcMap.set(id, info);
+            if (info) {
+              srcMap.set(id, info);
+              requestIds.add(id);
+            }
+            const state = extractRequestState(values[i], id);
+            if (state) requestRecords.push(state);
+            requestStatusEvents.push(...extractRequestStatusEvents(values[i], id));
           }
         }
+        sources.push({
+          id: "redis-request",
+          label: "Заявки (Redis)",
+          status: requestTruncated ? "partial" : requestKeys.length > 0 ? "ok" : "empty",
+          ...(requestTruncated ? { message: `превышен лимит SCAN (${SCAN_CAP}) — атрибуция обращений неполная` } : {}),
+        });
       } catch {
         requestError = true;
         requestTruncated = true;
@@ -223,12 +303,55 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
         });
       }
 
+      // Request-only IDs are separated from actual bookings for truthful channel attribution.
+      for (const id of requestIds) {
+        if (!bookingIds.has(id)) requestOnlyIds.add(id);
+      }
+
+      // ---- period CRM funnel from request records (no patient fields are retained) ----
+      if (!requestTruncated && !requestError) {
+        const createdById = new Map<string, string>();
+        for (const record of requestRecords) createdById.set(record.id, record.createdAt);
+        // Use booking records as a compatibility fallback only when that scan
+        // is complete. A truncated booking scan must not leak a partial count
+        // into the request-created total.
+        if (!bookingTruncated && !bookingError) {
+          for (const record of bookingCreatedRecords) {
+            if (!createdById.has(record.id)) createdById.set(record.id, record.createdAt);
+          }
+        }
+        const periodCreated = [...createdById.values()].filter(createdAt =>
+          inMoscowPeriod(createdAt, pi.currentStart, pi.currentEnd)
+        );
+        const periodStatusEvents = requestStatusEvents.filter(event =>
+          inMoscowPeriod(event.timestamp, pi.currentStart, pi.currentEnd)
+        );
+        funnel.requestsCreated = periodCreated.length;
+        funnel.bookingsCreated = !bookingTruncated && !bookingError
+          ? bookingCreatedRecords.filter(record =>
+              inMoscowPeriod(record.createdAt, pi.currentStart, pi.currentEnd)
+            ).length
+          : null;
+        // Status metrics are counted by the date of the status transition,
+        // not by the original request creation date.
+        // Funnel stages count distinct requests reaching each stage during the
+        // period, not raw status-history events (which may repeat for one request).
+        const countDistinctRequestsAtStage = (status: string) =>
+          new Set(periodStatusEvents.filter(event => event.status === status).map(event => event.id)).size;
+        funnel.contacted = countDistinctRequestsAtStage("contacted");
+        funnel.confirmed = countDistinctRequestsAtStage("confirmed");
+        funnel.consultationsCompleted = countDistinctRequestsAtStage("completed");
+        funnel.noShows = countDistinctRequestsAtStage("no_show");
+        funnel.cancelled = countDistinctRequestsAtStage("cancelled");
+      }
+
       // ---- aggregate bookings by source (period-filtered) ----
-      for (const [, info] of srcMap) {
+      for (const [bookingId, info] of srcMap) {
         if (!inMoscowPeriod(info.createdAt, pi.currentStart, pi.currentEnd)) continue;
         const key = `${info.source}|||${info.landingPage}`;
-        const row = aggMap.get(key) ?? { source: info.source, landingPage: info.landingPage, bookings: 0, paid: 0 };
-        row.bookings++;
+        const row = aggMap.get(key) ?? { source: info.source, landingPage: info.landingPage, requests: 0, bookings: 0, paid: 0, revenueRub: 0, revenueComplete: true };
+        if (bookingIds.has(bookingId)) row.bookings++;
+        else if (requestOnlyIds.has(bookingId)) row.requests++;
         aggMap.set(key, row);
       }
 
@@ -256,26 +379,79 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
               const completed = parsePaidValue(v).completed;
               if (completed) successCount++;
 
+              const bookingId = paidKeys[i].slice("paid:".length);
               const paidAt = extractPaidAt(v);
-              if (completed && paidAt && inMoscowPeriod(paidAt, pi.currentStart, pi.currentEnd)) {
-                const bookingId = paidKeys[i].slice("paid:".length);
+              const refundedAt = extractRefundedAt(v);
+              const paidInPeriod = Boolean(paidAt && inMoscowPeriod(paidAt, pi.currentStart, pi.currentEnd));
+              const refundInPeriod = Boolean(refundedAt && inMoscowPeriod(refundedAt, pi.currentStart, pi.currentEnd));
+              if (paidInPeriod) {
+                periodPaidCount++;
+                const eventState = moneyEvents.get(bookingId) || { paid: false, refunded: false };
+                eventState.paid = true;
+                moneyEvents.set(bookingId, eventState);
                 const srcInfo = srcMap.get(bookingId);
                 const source = srcInfo?.source ?? "Источник не указан";
                 const landingPage = srcInfo?.landingPage ?? "";
                 const key = `${source}|||${landingPage}`;
-                const row = aggMap.get(key) ?? { source, landingPage, bookings: 0, paid: 0 };
-                row.paid++;
+                const row = aggMap.get(key) ?? { source, landingPage, requests: 0, bookings: 0, paid: 0, revenueRub: 0, revenueComplete: true };
+                // Keep the existing "paid" count limited to non-refunded payments.
+                if (completed) row.paid++;
                 aggMap.set(key, row);
+              }
+              if (refundInPeriod) {
+                periodRefundCount++;
+                const eventState = moneyEvents.get(bookingId) || { paid: false, refunded: false };
+                eventState.refunded = true;
+                moneyEvents.set(bookingId, eventState);
               }
             }
           }
           paidSuccessful = successCount;
-          sources.push({ id: "redis-paid", label: "Оплаты (Redis)", status: "ok" });
+          sources.push({ id: "redis-paid", label: "Оплаты (Redis)", status: paidKeys.length > 0 ? "ok" : "empty" });
         }
       } catch {
         paidError = true;
         paidTruncated = true;
         sources.push({ id: "redis-paid", label: "Оплаты (Redis)", status: "error", message: "Ошибка SCAN/MGET paid:*" });
+      }
+
+      // ---- period payment and refund amounts (RUB only) ----
+      if (!paidTruncated && !paidError) {
+        funnel.paymentsSucceeded = periodPaidCount;
+        funnel.refunds = periodRefundCount;
+        try {
+          const moneyIds = [...moneyEvents.keys()];
+          const orderValues = moneyIds.length > 0
+            ? await redis.mget(...moneyIds.map(id => `booking:order:${id}`))
+            : [];
+          for (let i = 0; i < moneyIds.length; i++) {
+            const bookingId = moneyIds[i];
+            const eventState = moneyEvents.get(bookingId)!;
+            const amount = getOrderAmount(orderValues[i]);
+            const srcInfo = srcMap.get(bookingId);
+            const source = srcInfo?.source ?? "Источник не указан";
+            const landingPage = srcInfo?.landingPage ?? "";
+            const key = `${source}|||${landingPage}`;
+            const row = aggMap.get(key) ?? {
+              source, landingPage, requests: 0, bookings: 0, paid: 0, revenueRub: 0, revenueComplete: true,
+            };
+            if (amount === null) {
+              revenueComplete = false;
+              row.revenueComplete = false;
+              aggMap.set(key, row);
+              continue;
+            }
+            const delta = (eventState.paid ? amount : 0) - (eventState.refunded ? amount : 0);
+            periodRevenueRub += delta;
+            row.revenueRub += delta;
+            aggMap.set(key, row);
+          }
+          funnel.revenueRub = revenueComplete ? Math.round(periodRevenueRub * 100) / 100 : null;
+        } catch {
+          revenueComplete = false;
+          funnel.revenueRub = null;
+          notes.push("Не удалось получить суммы заказов из booking:order:* — выручка не рассчитывается.");
+        }
       }
 
       // ---- notes ----
@@ -303,17 +479,23 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
       if (!bookingTruncated && !requestTruncated && !paidTruncated && !bookingError && !requestError && !paidError) {
         notes.push(
           "Атрибуция каналов: данные агрегированы по utm_source из booking:details:* и request:details:* за выбранный период (Europe/Moscow)",
-          "bookings включает обращения без оплаты (request-only записи) — учитываются новые записи с createdAt",
+          "attribution.rows.requests — request-only обращения без bookingId; attribution.rows.bookings — только реальные booking:details записи",
           "paid привязаны к bookingId — источник оплаты определяется по utm_source из booking:details",
         );
       }
     } else {
-      sources.push({
-        id: "redis-booking",
-        label: "Бронирования (Redis)",
-        status: "not-configured",
-        message: "KV_REST_API_URL/KV_REST_API_TOKEN не заданы",
-      });
+      for (const [id, label] of [
+        ["redis-booking", "Бронирования (Redis)"],
+        ["redis-request", "Заявки (Redis)"],
+        ["redis-paid", "Оплаты (Redis)"],
+      ]) {
+        sources.push({
+          id,
+          label,
+          status: "not-configured",
+          message: "KV_REST_API_URL/KV_REST_API_TOKEN не заданы",
+        });
+      }
       notes.push("Redis не настроен — данные о бронированиях, оплатах и атрибуции недоступны");
     }
 
@@ -358,10 +540,14 @@ export async function getConversionsData(period: MarketingPeriod): Promise<Store
         paid: paidSuccessful,
         paymentStates: paidTotalKeys,
       },
+      funnel,
       attribution: {
         configured: attributionConfigured,
         message: attributionMessage,
-        rows: Array.from(aggMap.values()),
+        rows: Array.from(aggMap.values()).map(({ revenueComplete: _revenueComplete, ...row }) => ({
+          ...row,
+          revenueRub: _revenueComplete ? Math.round(row.revenueRub * 100) / 100 : null,
+        })),
       },
       notes,
     };

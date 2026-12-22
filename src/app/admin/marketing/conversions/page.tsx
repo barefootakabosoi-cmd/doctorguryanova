@@ -24,7 +24,7 @@ export default function ConversionsPage() {
   if (error) return <ErrorState message={error} onRetry={refresh} />
   if (!data) return <LoadingState />
 
-  const { conversions, storedRecords, attribution, sources, notes } = data
+  const { conversions, storedRecords, funnel, attribution, sources, notes } = data
 
   return (
     <div className="space-y-8">
@@ -48,6 +48,36 @@ export default function ConversionsPage() {
           <MetricCard label="Записи на приём" {...conversions.bookingsCreated} />
           <MetricCard label="Оплаты (создано)" {...conversions.paymentsCreated} />
           <MetricCard label="Оплаты (успешно)" {...conversions.paymentsSucceeded} />
+        </div>
+      </section>
+
+      <section>
+        <h2 className="font-serif text-lg text-pine mb-3">Воронка CRM за выбранный период</h2>
+        <p className="text-xs text-ink/50 mb-3">
+          Статусы обработки обновляются администратором в разделе «Обращения». Выручка считается по сумме заказа в RUB за вычетом возвратов; если платёжные данные неполны, показывается «—».
+        </p>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-6 gap-y-4">
+          {[
+            ["Обращения", funnel.requestsCreated],
+            ["Бронирования", funnel.bookingsCreated],
+            ["Связались", funnel.contacted],
+            ["Подтверждены", funnel.confirmed],
+            ["Консультации проведены", funnel.consultationsCompleted],
+            ["Неявки", funnel.noShows],
+            ["Отменены", funnel.cancelled],
+            ["Успешные оплаты", funnel.paymentsSucceeded],
+            ["Возвраты", funnel.refunds],
+            ["Чистая выручка, ₽", funnel.revenueRub],
+          ].map(([label, value]) => (
+            <div key={String(label)}>
+              <div className="text-xs text-ink/50">{label}</div>
+              <div className="text-lg font-serif text-ink tabular-nums">
+                {value === null ? "—" : Number(value).toLocaleString("ru-RU", {
+                  maximumFractionDigits: 2,
+                })}
+              </div>
+            </div>
+          ))}
         </div>
       </section>
 
@@ -85,8 +115,8 @@ export default function ConversionsPage() {
       <section>
         <h2 className="font-serif text-lg text-pine mb-3">Атрибуция каналов</h2>
         <p className="text-xs text-ink/50 mb-3">
-          Агрегация обращений и оплат по utm_source за выбранный период (Europe/Moscow).
-          Bookings включает обращения без оплаты (request-only записи). Не требует CRM.
+          Заявки, бронирования и оплаты сгруппированы по utm_source за выбранный период (Europe/Moscow).
+          Заявки без созданного бронирования показаны отдельно. Чистая выручка учитывает успешные оплаты и возвраты по bookingId.
         </p>
         {attribution.configured ? (
           attribution.rows.length > 0 ? (
@@ -106,8 +136,14 @@ export default function ConversionsPage() {
                     ),
                 },
                 {
+                  key: "requests",
+                  header: "Заявки",
+                  render: (r) => r.requests.toLocaleString("ru"),
+                  className: "text-right tabular-nums",
+                },
+                {
                   key: "bookings",
-                  header: "Обращения",
+                  header: "Бронирования",
                   render: (r) => r.bookings.toLocaleString("ru"),
                   className: "text-right tabular-nums",
                 },
@@ -115,6 +151,12 @@ export default function ConversionsPage() {
                   key: "paid",
                   header: "Оплачено",
                   render: (r) => r.paid.toLocaleString("ru"),
+                  className: "text-right tabular-nums",
+                },
+                {
+                  key: "revenue",
+                  header: "Чистая выручка, ₽",
+                  render: (r) => r.revenueRub === null ? "—" : r.revenueRub.toLocaleString("ru-RU", { maximumFractionDigits: 2 }),
                   className: "text-right tabular-nums",
                 },
               ]}
