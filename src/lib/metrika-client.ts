@@ -74,5 +74,5 @@ async function fetchMetrika<T>(
   }
 }
 
-export { getConfig, combineSignals, fetchMetrika };
+export { getConfig, hasConfig, combineSignals, fetchMetrika };
 export type { MetrikaConfig };
