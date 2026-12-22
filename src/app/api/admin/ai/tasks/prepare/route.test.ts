@@ -112,7 +112,7 @@ describe("approved technical proposal PR endpoint", () => {
     expect(response.status).toBe(200);
     expect(body.pullRequestNumber).toBe(42);
     expect(body.checks.state).toBe("success");
-    expect(mocks.getTechnicalPullRequestChecks).toHaveBeenCalledWith(42);
+    expect(mocks.getTechnicalPullRequestChecks).toHaveBeenCalledWith(42, approvedTask.id);
   });
 
   it("does not look up CI for a task without a created PR", async () => {
