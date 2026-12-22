@@ -56,6 +56,7 @@ export async function createAgentTask(input: {
   createdBy: "ai" | "admin" | "system";
   status?: "proposed" | "awaiting_approval";
   tool?: AgentTaskToolCall;
+  verificationSourceId?: string;
 }): Promise<AgentTask> {
   const title = boundedText(input.title, "title", 160);
   const description = boundedText(input.description, "description", 2000);
@@ -66,6 +67,13 @@ export async function createAgentTask(input: {
   }
   if (input.risk === "medical_content") {
     throw new Error("ИИ не может создавать задачи на написание, редактирование или публикацию медицинского контента.");
+  }
+
+  if (input.verificationSourceId && !/^[a-z0-9:_-]{1,80}$/i.test(input.verificationSourceId)) {
+    throw new Error("Недопустимый идентификатор источника для повторной проверки.");
+  }
+  if (input.verificationSourceId && (!input.tool || input.risk !== "read_only")) {
+    throw new Error("Повторная проверка источника требует разрешённого read-only инструмента.");
   }
 
   if (input.tool) {
@@ -94,7 +102,8 @@ export async function createAgentTask(input: {
     createdAt: now,
     updatedAt: now,
     createdBy: input.createdBy,
-    ...(input.tool ? { tool: input.tool } : {}),
+    ...(input.tool ? { tool: input.tool, attempts: 0 } : {}),
+    ...(input.verificationSourceId ? { verificationSourceId: input.verificationSourceId } : {}),
     ...(status === "awaiting_approval" ? { approval: { requestedAt: now } } : {}),
   };
 
@@ -191,6 +200,9 @@ export async function transitionAgentTask(input: {
   if (input.to === "running" && (task.risk !== "read_only" || !task.tool)) {
     throw new Error("Автоматически запускать можно только задачи с разрешённым read-only инструментом.");
   }
+  if (input.to === "running" && task.status === "failed" && (task.attempts || 0) >= 3) {
+    throw new Error("Исчерпан лимит автоматических повторных проверок этой задачи.");
+  }
   if (input.to === "approved" && task.risk === "medical_content") {
     throw new Error("Задачи медицинского контента запрещены.");
   }
@@ -211,7 +223,10 @@ export async function transitionAgentTask(input: {
       };
       event = "approved";
       break;
-    case "running": event = "started"; break;
+    case "running":
+      task.attempts = (task.attempts || 0) + 1;
+      event = "started";
+      break;
     case "completed":
       task.resultSummary = boundedText(input.summary || "Задача завершена.", "summary", 500);
       event = "completed";
