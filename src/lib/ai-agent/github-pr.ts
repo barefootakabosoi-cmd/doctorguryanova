@@ -3,7 +3,7 @@ import { isAllowedTechnicalTargetPath, validateSourceFileContent } from "./code-
 
 interface GitHubFileResponse { sha: string; content: string; encoding: string; size: number }
 interface GitHubRefResponse { object: { sha: string } }
-interface GitHubPullResponse { number: number; html_url: string; draft: boolean; body?: string | null }
+interface GitHubPullResponse { number: number; html_url: string; draft: boolean; body?: string | null; head?: { ref?: string } }
 
 export interface TechnicalPullRequestResult {
   number: number;
@@ -74,13 +74,13 @@ export async function createTechnicalDraftPullRequest(input: { task: AgentTask; 
   validateSourceFileContent(input.fileContent);
   const { repository, owner, baseBranch } = getConfig();
   const branchName = "ai-agent/" + task.id + "-attempt-" + Math.max(1, task.attempts || 1);
-  const existingPulls = await githubRequest<GitHubPullResponse[]>(`/repos/${repository}/pulls?state=open&head=${encodeURIComponent(owner + ":" + branchName)}`);
-  const existing = existingPulls.find((item) => item && typeof item.html_url === "string");
+  const existingPulls = await githubRequest<GitHubPullResponse[]>(`/repos/${repository}/pulls?state=open&per_page=100`);
+  const existing = existingPulls.find((item) => item?.body?.includes("AI_AGENT_TASK_ID: " + task.id));
   if (existing) {
-    if (!existing.body?.includes("AI_AGENT_TASK_ID: " + task.id) || !existing.draft) {
-      throw new Error("На технической ветке уже существует PR, который не соответствует ожидаемому черновику этой задачи.");
+    if (!existing.draft || typeof existing.html_url !== "string") {
+      throw new Error("Для этой задачи уже существует PR, который не является ожидаемым Draft PR.");
     }
-    return { number: existing.number, url: existing.html_url, branch: branchName, commitSha: "", baseBranch };
+    return { number: existing.number, url: existing.html_url, branch: existing.head?.ref || branchName, commitSha: "", baseBranch };
   }
 
   const baseRef = await githubRequest<GitHubRefResponse>(`/repos/${repository}/git/ref/heads/${encodeURIComponent(baseBranch)}`);
