@@ -3,7 +3,16 @@ import type { AgentTaskProposal } from "./types";
 const MAX_SOURCE_FILE_BYTES = 50_000;
 
 export function isAllowedTechnicalTargetPath(category: AgentTaskProposal["category"], targetPath: string): boolean {
-  if (typeof targetPath !== "string" || targetPath.length > 220 || targetPath.includes("..") || targetPath.startsWith("/") || targetPath.includes("\\") || /(?:admin|api|booking|payment|auth|medical|patient|doctor|service|price)/i.test(targetPath)) return false;
+  if (
+    typeof targetPath !== "string" ||
+    targetPath.length > 220 ||
+    targetPath.includes("..") ||
+    targetPath.startsWith("/") ||
+    targetPath.includes("\\\\") ||
+    targetPath.endsWith("/") ||
+    !/^src\\/[a-zA-Z0-9_./-]+\\.(?:ts|tsx|js|jsx)$/.test(targetPath) ||
+    /(?:admin|api|booking|payment|auth|medical|patient|doctor|service|price)/i.test(targetPath)
+  ) return false;
   if (category === "technical_seo" || category === "analytics") {
     return targetPath.startsWith("src/lib/marketing/") || targetPath === "src/app/robots.ts" || targetPath === "src/app/sitemap.ts";
   }
