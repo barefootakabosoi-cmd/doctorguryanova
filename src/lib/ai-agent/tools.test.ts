@@ -8,12 +8,14 @@ describe("AI Marketing Director tool registry", () => {
       "run_seo_audit",
       "get_conversion_summary",
       "create_internal_task",
+      "create_technical_proposal",
     ]);
   });
 
   it("classifies analytics as read-only and task creation as internal", () => {
     expect(AI_AGENT_TOOLS.slice(0, 3).every((tool) => tool.risk === "read_only")).toBe(true);
     expect(AI_AGENT_TOOLS[3].risk).toBe("internal");
+    expect(AI_AGENT_TOOLS[4].risk).toBe("internal");
   });
 
   it("rejects unexpected arguments for analytics tools", () => {
@@ -43,6 +45,23 @@ describe("AI Marketing Director tool registry", () => {
     }).success).toBe(false);
   });
   
+  it("accepts only scoped technical proposal drafts", () => {
+    const proposal = AI_AGENT_TOOLS.find((tool) => tool.name === "create_technical_proposal")!;
+    const valid = {
+      title: "Улучшить технические метаданные",
+      description: "Проверить техническую разметку страницы.",
+      rationale: "SEO-аудит обнаружил проблему.",
+      category: "technical_seo",
+      targetPath: "src/app/layout.tsx",
+      changeSummary: "Подготовить предложение по canonical и метаданным.",
+      expectedImpact: "Гипотеза: устранение технической неоднозначности.",
+      evidence: ["SEO audit: canonical issue"],
+    };
+    expect(proposal.inputSchema.safeParse(valid).success).toBe(true);
+    expect(proposal.inputSchema.safeParse({ ...valid, targetPath: "../../package.json" }).success).toBe(false);
+    expect(proposal.inputSchema.safeParse({ ...valid, category: "medical_copy" }).success).toBe(false);
+  });
+
   it("accepts only a strict final answer or registered-tool decision envelope", () => {
     expect(parseAgentToolDecision(JSON.stringify({
       type: "tool_call",
