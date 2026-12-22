@@ -10,7 +10,7 @@ describe("AI code revision safety", () => {
     expect(isAllowedTechnicalTargetPath("performance", "src/components/card.tsx")).toBe(true);
   });
   it("rejects paths outside the allowlist and sensitive areas", () => {
-    for (const path of ["../../package.json", "src/app/api/booking/route.ts", "src/app/admin/page.tsx", "src/lib/medical/content.ts", "src/lib/payment-webhook.ts", "src/app/page.tsx", "src/lib/marketing/../admin.ts"]) {
+    for (const path of ["../../package.json", "src/app/api/booking/route.ts", "src/app/admin/page.tsx", "src/lib/medical/content.ts", "src/lib/payment-webhook.ts", "src/app/page.tsx", "src/lib/marketing/integrations.ts", "src/lib/marketing/content.ts", "src/lib/marketing/../admin.ts"]) {
       expect(isAllowedTechnicalTargetPath("technical_seo", path)).toBe(false);
     }
     expect(isAllowedTechnicalTargetPath("accessibility", "src/lib/marketing/seo.ts")).toBe(false);
