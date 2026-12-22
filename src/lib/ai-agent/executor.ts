@@ -4,7 +4,7 @@
  * No external, financial, publishing, or website-mutating tool can enter here.
  */
 import type { AgentToolName } from "./types";
-import { createAgentTask, transitionAgentTask } from "./storage";
+import { createAgentTask, getAgentTask, transitionAgentTask } from "./storage";
 import { executeAgentTool, validateAgentToolInput } from "./tools";
 
 const TOOL_LABELS: Record<AgentToolName, string> = {
@@ -60,5 +60,87 @@ export async function executeReadOnlyAgentTool(name: string, rawInput: unknown):
       summary: "READ_ONLY_TOOL_FAILED",
     });
     throw error;
+  }
+}
+
+
+/**
+ * Executes and verifies an existing source-monitoring task.
+ * Only tasks carrying an allowlisted read-only tool and an explicit source ID
+ * can enter this path. A task is completed only when the source reports
+ * "ok" or "empty" on the second request.
+ */
+export async function executeReadOnlyAgentTask(taskId: string): Promise<{
+  taskId: string;
+  status: "verified" | "unresolved";
+  sourceStatus: string;
+  attempt: number;
+}> {
+  const task = await getAgentTask(taskId);
+  if (!task) throw new Error("Задача повторной проверки не найдена.");
+  if (
+    task.risk !== "read_only" ||
+    !task.tool ||
+    !task.verificationSourceId ||
+    !Object.prototype.hasOwnProperty.call(TOOL_LABELS, task.tool.name)
+  ) {
+    throw new Error("Задача не соответствует разрешённому профилю повторной проверки.");
+  }
+  if (task.status !== "proposed" && task.status !== "failed") {
+    throw new Error("Задача не ожидает повторной проверки.");
+  }
+  if ((task.attempts || 0) >= 3) {
+    throw new Error("Исчерпан лимит автоматических повторных проверок.");
+  }
+
+  const running = await transitionAgentTask({
+    taskId,
+    to: "running",
+    actor: "system",
+    summary: "Запущена повторная read-only проверка проблемного источника.",
+  });
+
+  try {
+    const result = await executeAgentTool(task.tool.name, task.tool.input);
+    const sources = result && typeof result === "object" && Array.isArray((result as { sources?: unknown }).sources)
+      ? (result as { sources: unknown[] }).sources
+      : [];
+    const source = sources.find((item) =>
+      item && typeof item === "object" &&
+      (item as Record<string, unknown>).id === task.verificationSourceId
+    ) as Record<string, unknown> | undefined;
+    const sourceStatus = typeof source?.status === "string" ? source.status : "missing";
+    const verified = sourceStatus === "ok" || sourceStatus === "empty";
+
+    if (verified) {
+      await transitionAgentTask({
+        taskId,
+        to: "completed",
+        actor: "system",
+        summary: `Повторная проверка подтвердила восстановление источника ${task.verificationSourceId}: статус ${sourceStatus}.`,
+      });
+      return { taskId, status: "verified", sourceStatus, attempt: running.attempts || 1 };
+    }
+
+    await transitionAgentTask({
+      taskId,
+      to: "failed",
+      actor: "system",
+      summary: `Повторная проверка не подтвердила восстановление источника ${task.verificationSourceId}: статус ${sourceStatus}.`,
+    });
+    return { taskId, status: "unresolved", sourceStatus, attempt: running.attempts || 1 };
+  } catch {
+    await transitionAgentTask({
+      taskId,
+      to: "failed",
+      actor: "system",
+      summary: "Повторная read-only проверка завершилась технической ошибкой.",
+    });
+    return {
+      taskId,
+      status: "unresolved",
+      sourceStatus: "check_failed",
+      attempt: running.attempts || 1,
+    };
   }
 }
