@@ -8,6 +8,7 @@ const sections = [
   { title: "Материалы", desc: "Статьи блога: черновики и опубликованные", href: "/admin/content", icon: "✍️" },
   { title: "Маркетинг", desc: "Аналитика, SEO и реклама", href: "/admin/marketing", icon: "📊" },
   { title: "ИИ-маркетолог", desc: "Интеллектуальный помощник по маркетингу", href: "/admin/ai/chat", icon: "🤖" },
+  { title: "Задачи ИИ", desc: "План задач, согласования и журнал решений", href: "/admin/ai/tasks", icon: "🗂️" },
   { title: "Настройки ИИ", desc: "Подключение AI-провайдера и управление ключами", href: "/admin/ai", icon: "⚙️" },
 ];
 
