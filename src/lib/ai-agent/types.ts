@@ -36,6 +36,8 @@ export interface AgentTask {
   updatedAt: string;
   createdBy: "ai" | "admin" | "system";
   tool?: AgentTaskToolCall;
+  verificationSourceId?: string;
+  attempts?: number;
   approval?: {
     requestedAt: string;
     approvedAt?: string;
@@ -61,7 +63,7 @@ export const AGENT_TASK_TRANSITIONS: Record<AgentTaskStatus, AgentTaskStatus[]> 
   approved: ["running", "cancelled"],
   running: ["completed", "failed"],
   completed: [],
-  failed: [],
+  failed: ["running"],
   cancelled: [],
 };
 
