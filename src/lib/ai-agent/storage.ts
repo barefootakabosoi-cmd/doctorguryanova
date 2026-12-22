@@ -1,8 +1,8 @@
 /**
  * Redis persistence for AI Marketing Director tasks and their audit trail.
  *
- * This is a workflow store, not an action executor. No task can trigger an
- * external operation through this module.
+ * This module persists task workflow state. Execution is handled separately
+ * and is restricted to allowlisted read-only analytics tools.
  */
 
 import { Redis } from "@upstash/redis";
