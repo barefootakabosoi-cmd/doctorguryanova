@@ -4,6 +4,7 @@ import { Redis } from "@upstash/redis";
 import { executeReadOnlyAgentTask, executeReadOnlyAgentTool } from "@/lib/ai-agent/executor";
 import { createAgentTask, getAgentTask, transitionAgentTask } from "@/lib/ai-agent/storage";
 import { MAX_AGENT_TASK_ATTEMPTS } from "@/lib/ai-agent/types";
+import { isAdminAuthorized } from "@/lib/admin-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -137,13 +138,7 @@ async function processSourceIssue(
  * This route is intentionally not scheduled in vercel.json until CRON_SECRET
  * and the production schedule have been explicitly configured.
  */
-export async function GET(req: NextRequest) {
-  if (!process.env.CRON_SECRET) {
-    return NextResponse.json({ error: "CRON_SECRET is not configured." }, { status: 503 });
-  }
-  if (!isAuthorized(req)) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+async function runDailyCycle() {
 
   const redis = getRedis();
   if (!redis) {
@@ -220,4 +215,22 @@ export async function GET(req: NextRequest) {
     executionScope: "read_only",
     externalActionsEnabled: false,
   });
+}
+
+export async function GET(req: NextRequest) {
+  if (!process.env.CRON_SECRET) {
+    return NextResponse.json({ error: "CRON_SECRET is not configured." }, { status: 503 });
+  }
+  if (!isAuthorized(req)) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  return runDailyCycle();
+}
+
+// Authenticated admin trigger for safe preview testing before any production schedule is enabled.
+export async function POST(req: NextRequest) {
+  if (!isAdminAuthorized(req)) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  return runDailyCycle();
 }
