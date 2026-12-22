@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
   if (!isGitHubCodeIntegrationConfigured()) return NextResponse.json({ error: "GitHub-интеграция для технических PR не настроена." }, { status: 503 });
   const task = await getAgentTask(taskId);
   if (!task) return NextResponse.json({ error: "Task not found" }, { status: 404 });
-  if (task.risk !== "internal" || !task.proposal || !task.resultSummary) {
+  if (task.status !== "completed" || task.risk !== "internal" || !task.proposal || !task.approval?.approvedAt || !task.resultSummary) {
     return NextResponse.json({ error: "У задачи нет созданного технического Draft PR." }, { status: 409 });
   }
   const match = task.resultSummary.match(/Draft PR #(\d+)/);
