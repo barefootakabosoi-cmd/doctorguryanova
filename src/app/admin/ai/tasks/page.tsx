@@ -16,6 +16,8 @@ interface AgentTask {
   createdAt: string
   updatedAt: string
   createdBy: "ai" | "admin" | "system"
+  attempts?: number
+  verificationSourceId?: string
   approval?: { requestedAt: string; approvedAt?: string; approvedBy?: string; note?: string }
   resultSummary?: string
   errorCode?: string
@@ -177,7 +179,7 @@ export default function AITasksPage() {
                   </div>
                   <p className="mt-2 line-clamp-2 text-sm text-ink/65">{task.description}</p>
                   <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink/45">
-                    <span>{RISK[task.risk]}</span><span>·</span><span>{task.createdBy === "ai" ? "ИИ-маркетолог" : "Администратор"}</span><span>·</span><span>{date(task.createdAt)}</span>
+                    <span>{RISK[task.risk]}</span><span>·</span><span>{task.createdBy === "ai" ? "ИИ-маркетолог" : task.createdBy === "system" ? "Автомониторинг" : "Администратор"}</span><span>·</span><span>{date(task.createdAt)}</span>
                   </div>
                 </button>
               ))}
@@ -200,6 +202,8 @@ export default function AITasksPage() {
                     <div><dt className="text-xs text-ink/45">Создана</dt><dd className="mt-1 text-ink/80">{date(active.createdAt)}</dd></div>
                     {active.approval?.approvedAt && <div><dt className="text-xs text-ink/45">Согласована</dt><dd className="mt-1 text-ink/80">{date(active.approval.approvedAt)}</dd></div>}
                     {active.tool && <div><dt className="text-xs text-ink/45">Инструмент</dt><dd className="mt-1 text-ink/80">{active.tool.name} · период {active.tool.input.period}</dd></div>}
+                    {active.verificationSourceId && <div><dt className="text-xs text-ink/45">Контрольный источник</dt><dd className="mt-1 text-ink/80">{active.verificationSourceId}</dd></div>}
+                    {active.attempts !== undefined && active.tool && <div><dt className="text-xs text-ink/45">Попытки выполнения</dt><dd className="mt-1 text-ink/80">{active.attempts} из 3</dd></div>}
                     {active.resultSummary && <div><dt className="text-xs text-ink/45">Результат</dt><dd className="mt-1 text-ink/80">{active.resultSummary}</dd></div>}
                   </dl>
 
