@@ -3,6 +3,7 @@ import { timingSafeEqual, randomUUID } from "node:crypto";
 import { Redis } from "@upstash/redis";
 import { executeReadOnlyAgentTask, executeReadOnlyAgentTool } from "@/lib/ai-agent/executor";
 import { createAgentTask, getAgentTask } from "@/lib/ai-agent/storage";
+import { MAX_AGENT_TASK_ATTEMPTS } from "@/lib/ai-agent/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -77,7 +78,7 @@ async function processSourceIssue(
       await redis.del(key);
       return processSourceIssue(redis, source, runId, toolName);
     }
-    if (existing.status === "failed" && (existing.attempts || 0) < 3) {
+    if (existing.status === "failed" && (existing.attempts || 0) < MAX_AGENT_TASK_ATTEMPTS) {
       const verification = await executeReadOnlyAgentTask(existing.id);
       return {
         taskId: existing.id,
@@ -191,7 +192,7 @@ export async function GET(req: NextRequest) {
     results,
     alertsCreated,
     sourceTasks,
-    maxVerificationAttempts: 3,
+    maxVerificationAttempts: MAX_AGENT_TASK_ATTEMPTS,
     alertDeduplicationDays: 7,
     executionScope: "read_only",
     externalActionsEnabled: false,
