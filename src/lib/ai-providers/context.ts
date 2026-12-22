@@ -113,8 +113,8 @@ export async function buildMarketingContext(period: string = "30d"): Promise<Mar
     }
     if (ctx.sourceQuality["seo-crawl"]) {
       const crawlQuality = ctx.sourceQuality["seo-crawl"];
-      crawlQuality.complete = crawl?.status === "ok" && seo.pages.length <= 25;
-      if (seo.pages.length > 25) {
+      crawlQuality.complete = seo.pages.length >= 25 ? false : null;
+      if (seo.pages.length >= 25) {
         crawlQuality.details.push("SEO-проверка ограничена выборкой до 25 страниц за один проход.");
       }
     }
