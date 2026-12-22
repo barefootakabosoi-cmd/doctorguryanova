@@ -176,6 +176,7 @@ describe("getConversionsData with mocked Redis", () => {
     expect(result.storedRecords.paymentStates).toBeNull();
     expect(result.storedRecords.paid).toBeNull();
     expect(result.storedRecords.bookings).toBeNull();
+    expect(result.funnel.bookingsCreated).toBeNull();
 
     const paidSource = result.sources.find((s: any) => s.id === "redis-paid");
     expect(paidSource?.status).toBe("partial");
