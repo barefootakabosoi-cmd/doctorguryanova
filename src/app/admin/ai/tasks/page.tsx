@@ -222,6 +222,28 @@ export default function AITasksPage() {
     }
   }
 
+  async function prepareTechnicalPR(task: AgentTask) {
+    if (!window.confirm("Подготовить изменение только целевого файла в отдельной ветке GitHub и открыть Draft PR? Слияния, деплоя и изменений production не будет.")) return
+    setBusy(true); setError(""); setNotice("")
+    try {
+      const res = await fetch("/api/admin/ai/tasks/prepare", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ taskId: task.id }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Не удалось подготовить Draft PR")
+      const url = typeof data.pullRequest?.url === "string" ? data.pullRequest.url : ""
+      setNotice(url ? `Draft PR создан: ${url}. Production не изменён.` : (data.warning || "Draft PR создан. Проверьте GitHub."))
+      await loadTasks()
+      if (selected) await loadAudit(selected)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Не удалось подготовить Draft PR")
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 md:px-8">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
@@ -243,7 +265,7 @@ export default function AITasksPage() {
       </div>
 
       <div className="mb-6 rounded-sm border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-        <strong>Границы автоматизации:</strong> ручной запуск выполняет только read-only проверки и повторные запросы к проблемным источникам. Он не меняет сайт, рекламу, публикации или внешние сервисы и не расходует бюджет. Согласование других задач само по себе ничего не запускает.
+        <strong>Границы автоматизации:</strong> мониторинг выполняет только read-only проверки. Для согласованного технического предложения отдельная кнопка может подготовить изменение одного разрешённого файла в новой GitHub-ветке и открыть Draft PR. ИИ не сливает PR, не запускает деплой и не меняет production. Медицинский контент, платежи, бронирования, авторизация и админ-разделы исключены.
       </div>
 
       <section className="mb-7 rounded-sm border border-pine/10 bg-white p-4" aria-label="Качество источников данных">
@@ -377,11 +399,21 @@ export default function AITasksPage() {
                       {active.proposal.evidence.length > 0 && <div><dt className="text-xs text-ink/45">Основания</dt><dd className="mt-1 whitespace-pre-wrap text-ink/80">{active.proposal.evidence.join("\n")}</dd></div>}
                     </>}
                     {active.verificationSourceId && <div><dt className="text-xs text-ink/45">Контрольный источник</dt><dd className="mt-1 text-ink/80">{active.verificationSourceId}</dd></div>}
-                    {active.attempts !== undefined && active.tool && <div><dt className="text-xs text-ink/45">Попытки выполнения</dt><dd className="mt-1 text-ink/80">{active.attempts} из 3</dd></div>}
-                    {active.resultSummary && <div><dt className="text-xs text-ink/45">Результат</dt><dd className="mt-1 text-ink/80">{active.resultSummary}</dd></div>}
+                    {active.attempts !== undefined && (active.tool || active.proposal) && <div><dt className="text-xs text-ink/45">Попытки выполнения</dt><dd className="mt-1 text-ink/80">{active.attempts} из 3</dd></div>}
+                    {active.resultSummary && <div><dt className="text-xs text-ink/45">Результат</dt><dd className="mt-1 break-words text-ink/80">{active.resultSummary.match(/https:\/\/github\.com\/[^\s]+/)?.[0] ? <a href={active.resultSummary.match(/https:\/\/github\.com\/[^\s]+/)![0]} target="_blank" rel="noreferrer" className="text-spruce underline">Открыть Draft PR на GitHub</a> : active.resultSummary}</dd></div>}
                     {active.status === "failed" && active.verificationSourceId && (active.attempts || 0) < 3 && <div className="rounded-sm bg-amber-50 p-3 text-xs text-amber-900">Проблема пока не устранена. Повторная read-only проверка будет предпринята в следующем ежедневном цикле, не более трёх попыток.</div>}
                     {active.status === "failed" && active.verificationSourceId && (active.attempts || 0) >= 3 && <div className="rounded-sm bg-red-50 p-3 text-xs text-red-800">Автоматические попытки исчерпаны. Требуется проверка администратором.</div>}
                   </dl>
+
+                  {(active.status === "approved" && active.proposal || active.status === "failed" && active.proposal && Boolean(active.approval?.approvedAt) && (active.attempts || 0) < 3) && (
+                    <div className="mt-6 border-t border-pine/10 pt-4">
+                      <button disabled={busy} onClick={() => void prepareTechnicalPR(active)}
+                        className="bg-pine px-4 py-2 text-sm font-medium text-white hover:bg-spruce disabled:opacity-50">
+                        {busy ? "Готовим Draft PR…" : active.status === "failed" ? "Повторить подготовку PR" : "Подготовить Draft PR"}
+                      </button>
+                      <p className="mt-2 text-xs text-ink/50">Будет изменён только один разрешённый файл. После создания PR его проверит GitHub Actions; слияние остаётся ручным.</p>
+                    </div>
+                  )}
 
                   {(active.status === "awaiting_approval" || active.status === "proposed") && (
                     <div className="mt-6 flex flex-wrap gap-2 border-t border-pine/10 pt-4">
