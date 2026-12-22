@@ -84,7 +84,7 @@ export async function getIntegrationsData(): Promise<IntegrationsData> {
       status: gscConfigured ? "partial" : "not-configured",
       message: gscConfigured
         ? "OAuth credentials заданы; доступ и свойство проверяются при фактическом запросе"
-        : "Требуются GOOGLE_SEARCH_CONSOLE_CLIENT_ID, CLIENT_SECRET и REFRESH_TOKEN",
+        : "Google Search Console не подключён — требуются GOOGLE_SEARCH_CONSOLE_CLIENT_ID, CLIENT_SECRET и REFRESH_TOKEN",
       capabilities: gscConfigured ? ["search-queries", "impressions", "clicks", "ctr", "position"] : [],
     });
 
@@ -96,7 +96,7 @@ export async function getIntegrationsData(): Promise<IntegrationsData> {
       status: yandexWebmasterToken ? "partial" : "not-configured",
       message: yandexWebmasterToken
         ? "OAuth token задан; права на сайт проверяются при фактическом запросе"
-        : "Не задан YANDEX_WEBMASTER_TOKEN",
+        : "Яндекс.Вебмастер не подключён — не задан YANDEX_WEBMASTER_TOKEN",
       capabilities: yandexWebmasterToken ? ["search-queries", "impressions", "clicks", "average-position"] : [],
     });
 
