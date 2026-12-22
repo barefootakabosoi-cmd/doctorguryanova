@@ -1,0 +1,204 @@
+/**
+ * Redis persistence for AI Marketing Director tasks and their audit trail.
+ *
+ * This is a workflow store, not an action executor. No task can trigger an
+ * external operation through this module.
+ */
+
+import { Redis } from "@upstash/redis";
+import { randomUUID } from "crypto";
+import type { AgentTask, AgentTaskAuditEntry, AgentTaskRisk, AgentTaskStatus } from "./types";
+import { isAgentTaskTransitionAllowed } from "./types";
+
+const TASK_PREFIX = "ai:agent:task:";
+const TASK_INDEX = "ai:agent:tasks";
+const AUDIT_PREFIX = "ai:agent:audit:";
+const TASK_TTL_SECONDS = 60 * 60 * 24 * 90;
+const MAX_TASKS = 200;
+const MAX_AUDIT_ENTRIES = 100;
+
+function getRedis(): Redis {
+  const url = process.env.KV_REST_API_URL;
+  const token = process.env.KV_REST_API_TOKEN;
+  if (!url || !token) throw new Error("Redis не настроен: отсутствуют KV_REST_API_URL или KV_REST_API_TOKEN.");
+  return new Redis({ url, token });
+}
+
+function boundedText(value: unknown, field: string, maxLength: number): string {
+  if (typeof value !== "string") throw new Error(`${field}: ожидается строка.`);
+  const normalized = value.trim();
+  if (!normalized || normalized.length > maxLength) {
+    throw new Error(`${field}: длина должна быть от 1 до ${maxLength} символов.`);
+  }
+  return normalized;
+}
+
+function parseTask(raw: unknown): AgentTask | null {
+  try {
+    const value = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (!value || typeof value !== "object" || typeof (value as AgentTask).id !== "string") return null;
+    return value as AgentTask;
+  } catch {
+    return null;
+  }
+}
+
+async function appendAudit(
+  redis: Redis,
+  taskId: string,
+  event: AgentTaskAuditEntry["event"],
+  actor: AgentTaskAuditEntry["actor"],
+  summary: string
+): Promise<void> {
+  const entry: AgentTaskAuditEntry = {
+    id: randomUUID(),
+    taskId,
+    event,
+    actor,
+    timestamp: new Date().toISOString(),
+    summary: boundedText(summary, "summary", 500),
+  };
+  const key = `${AUDIT_PREFIX}${taskId}`;
+  await redis.lpush(key, JSON.stringify(entry));
+  await redis.ltrim(key, 0, MAX_AUDIT_ENTRIES - 1);
+  await redis.expire(key, TASK_TTL_SECONDS);
+}
+
+export async function createAgentTask(input: {
+  title: string;
+  description: string;
+  rationale: string;
+  risk: AgentTaskRisk;
+  createdBy: "ai" | "admin";
+  status?: "proposed" | "awaiting_approval";
+}): Promise<AgentTask> {
+  const title = boundedText(input.title, "title", 160);
+  const description = boundedText(input.description, "description", 2000);
+  const rationale = boundedText(input.rationale, "rationale", 1000);
+
+  if (!["read_only", "internal", "external", "financial", "medical_content"].includes(input.risk)) {
+    throw new Error("Недопустимая категория риска.");
+  }
+  if (input.risk === "medical_content") {
+    throw new Error("ИИ не может создавать задачи на написание, редактирование или публикацию медицинского контента.");
+  }
+
+  const status = input.status || "proposed";
+  if (status !== "proposed" && status !== "awaiting_approval") {
+    throw new Error("Новая задача может иметь только статус proposed или awaiting_approval.");
+  }
+
+  const now = new Date().toISOString();
+  const task: AgentTask = {
+    id: `agent-task-${randomUUID()}`,
+    title,
+    description,
+    rationale,
+    risk: input.risk,
+    status,
+    createdAt: now,
+    updatedAt: now,
+    createdBy: input.createdBy,
+    ...(status === "awaiting_approval" ? { approval: { requestedAt: now } } : {}),
+  };
+
+  const redis = getRedis();
+  await redis.set(`${TASK_PREFIX}${task.id}`, JSON.stringify(task), { ex: TASK_TTL_SECONDS });
+  await redis.lpush(TASK_INDEX, task.id);
+  await redis.ltrim(TASK_INDEX, 0, MAX_TASKS - 1);
+  await appendAudit(redis, task.id, "created", input.createdBy, "Задача создана.");
+  if (status === "awaiting_approval") {
+    await appendAudit(redis, task.id, "approval_requested", input.createdBy, "Запрошено подтверждение администратора.");
+  }
+  return task;
+}
+
+export async function getAgentTask(taskId: string): Promise<AgentTask | null> {
+  if (!/^agent-task-[a-f0-9-]{36}$/i.test(taskId)) return null;
+  const redis = getRedis();
+  return parseTask(await redis.get(`${TASK_PREFIX}${taskId}`));
+}
+
+export async function listAgentTasks(): Promise<AgentTask[]> {
+  const redis = getRedis();
+  const ids = await redis.lrange(TASK_INDEX, 0, MAX_TASKS - 1);
+  if (!ids?.length) return [];
+  const tasks: AgentTask[] = [];
+  for (const id of ids) {
+    const task = await getAgentTask(String(id));
+    if (task) tasks.push(task);
+  }
+  return tasks.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export async function listAgentTaskAudit(taskId: string): Promise<AgentTaskAuditEntry[]> {
+  if (!/^agent-task-[a-f0-9-]{36}$/i.test(taskId)) return [];
+  const redis = getRedis();
+  const entries = await redis.lrange(`${AUDIT_PREFIX}${taskId}`, 0, MAX_AUDIT_ENTRIES - 1);
+  return (entries || []).flatMap((raw) => {
+    try {
+      const value = typeof raw === "string" ? JSON.parse(raw) : raw;
+      return value && typeof value.id === "string" ? [value as AgentTaskAuditEntry] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
+export async function transitionAgentTask(input: {
+  taskId: string;
+  to: AgentTaskStatus;
+  actor: "admin" | "system";
+  actorLabel?: string;
+  summary?: string;
+}): Promise<AgentTask> {
+  const redis = getRedis();
+  const key = `${TASK_PREFIX}${input.taskId}`;
+  const task = parseTask(await redis.get(key));
+  if (!task) throw new Error("Задача не найдена.");
+
+  if (!isAgentTaskTransitionAllowed(task.status, input.to)) {
+    throw new Error(`Недопустимый переход задачи: ${task.status} → ${input.to}.`);
+  }
+
+  if (input.to === "approved" && task.risk === "read_only") {
+    // Read-only tasks do not require approval; keeping this transition explicit
+    // avoids silently treating an approval as execution permission.
+  }
+  if (input.to === "approved" && task.risk === "medical_content") {
+    throw new Error("Задачи медицинского контента запрещены.");
+  }
+
+  const now = new Date().toISOString();
+  task.status = input.to;
+  task.updatedAt = now;
+
+  let event: AgentTaskAuditEntry["event"];
+  switch (input.to) {
+    case "approved":
+      task.approval = {
+        requestedAt: task.approval?.requestedAt || task.createdAt,
+        approvedAt: now,
+        approvedBy: boundedText(input.actorLabel || "admin", "actorLabel", 100),
+        ...(input.summary ? { note: boundedText(input.summary, "summary", 500) } : {}),
+      };
+      event = "approved";
+      break;
+    case "running": event = "started"; break;
+    case "completed":
+      task.resultSummary = boundedText(input.summary || "Задача завершена.", "summary", 500);
+      event = "completed";
+      break;
+    case "failed":
+      task.errorCode = boundedText(input.summary || "EXECUTION_FAILED", "summary", 120);
+      event = "failed";
+      break;
+    case "cancelled": event = "cancelled"; break;
+    case "awaiting_approval": event = "approval_requested"; break;
+    default: throw new Error("Недопустимый статус задачи.");
+  }
+
+  await redis.set(key, JSON.stringify(task), { ex: TASK_TTL_SECONDS });
+  await appendAudit(redis, task.id, event, input.actor, input.summary || `Статус изменён на ${input.to}.`);
+  return task;
+}
