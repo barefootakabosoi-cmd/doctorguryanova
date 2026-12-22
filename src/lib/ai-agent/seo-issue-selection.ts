@@ -27,7 +27,7 @@ export function selectCriticalSeoIssues(result: unknown): SeoIssueTaskCandidate[
       url: issue.url.slice(0, 500),
       description: issue.description.slice(0, 1200),
       recommendation: issue.recommendation.slice(0, 800),
-      severity: issue.severity,
+      severity: issue.severity as "critical" | "high",
     }];
   }).slice(0, MAX_SEO_ISSUE_TASKS_PER_RUN);
 }
