@@ -231,3 +231,65 @@ describe("getGoalConversions — error propagation", () => {
     expect(result.paymentsSucceeded.current).toBe(4);
   });
 });
+
+
+describe("getTopPagesWithSourceState — quality reporting", () => {
+  let fetchMetrika: ReturnType<typeof vi.fn>;
+  let getConfig: ReturnType<typeof vi.fn>;
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    process.env.YANDEX_METRIKA_TOKEN = "test-token";
+    process.env.YANDEX_METRIKA_COUNTER_ID = "12345";
+    await clearMetrikaCache();
+    const client = await import("@/lib/metrika-client");
+    fetchMetrika = client.fetchMetrika as ReturnType<typeof vi.fn>;
+    getConfig = client.getConfig as ReturnType<typeof vi.fn>;
+    getConfig.mockReturnValue({ token: "test-token", counterId: "12345" });
+  });
+
+  afterEach(() => {
+    delete process.env.YANDEX_METRIKA_TOKEN;
+    delete process.env.YANDEX_METRIKA_COUNTER_ID;
+  });
+
+  it("reports API errors instead of turning them into a successful empty result", async () => {
+    fetchMetrika
+      .mockResolvedValueOnce({ data: null, error: "Metrika timeout" })
+      .mockResolvedValueOnce({ data: { data: [], total_rows: 0 } });
+
+    const { getTopPagesWithSourceState } = await import("../src/lib/marketing/metrika");
+    const result = await getTopPagesWithSourceState("7d", 100);
+
+    expect(result.pages).toEqual([]);
+    expect(result.sourceState.id).toBe("metrika-top-pages");
+    expect(result.sourceState.status).toBe("error");
+    expect(result.sourceState.message).toContain("Metrika timeout");
+  });
+
+  it("distinguishes a successful empty response from an API failure", async () => {
+    const empty = { data: { data: [], totals: [], total_rows: 0 } };
+    fetchMetrika.mockResolvedValueOnce(empty).mockResolvedValueOnce(empty);
+
+    const { getTopPagesWithSourceState } = await import("../src/lib/marketing/metrika");
+    const result = await getTopPagesWithSourceState("7d", 100);
+
+    expect(result.pages).toEqual([]);
+    expect(result.sourceState.status).toBe("empty");
+    expect(result.sourceState.id).toBe("metrika-top-pages");
+  });
+
+  it("reports successful page data separately from the traffic overview source", async () => {
+    const pages = { data: { data: [
+      { dimensions: [{ name: "https://doctorguryanova.ru/" }], metrics: [12] },
+    ], total_rows: 1 } };
+    fetchMetrika.mockResolvedValueOnce(pages).mockResolvedValueOnce(pages);
+
+    const { getTopPagesWithSourceState } = await import("../src/lib/marketing/metrika");
+    const result = await getTopPagesWithSourceState("7d", 100);
+
+    expect(result.pages).toHaveLength(1);
+    expect(result.sourceState.status).toBe("ok");
+    expect(result.sourceState.id).toBe("metrika-top-pages");
+  });
+});
