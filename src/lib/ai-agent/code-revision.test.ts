@@ -25,6 +25,6 @@ describe("AI code revision safety", () => {
   it("rejects empty, oversized and binary source files", () => {
     expect(() => validateSourceFileContent("")).toThrow();
     expect(() => validateSourceFileContent("x".repeat(50_001))).toThrow();
-    expect(() => validateSourceFileContent("abc\\u0000def")).toThrow();
+    expect(() => validateSourceFileContent("abc" + String.fromCharCode(0) + "def")).toThrow();
   });
 });
