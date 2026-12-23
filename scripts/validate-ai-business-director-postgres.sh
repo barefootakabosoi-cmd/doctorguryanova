@@ -231,8 +231,8 @@ ROLLBACK;
 SELECT 'PostgreSQL migrations, financial constraints, immutable records, and tenant RLS passed.' AS result;
 SQL
 
--- Concurrent reservation simulation: two 60,000 requests compete for one
--- 100,000 tenant budget and an 80,000 policy ceiling. Exactly one may reserve.
+# Concurrent reservation simulation: two 60,000 requests compete for one
+# 100,000 tenant budget and an 80,000 policy ceiling. Exactly one may reserve.
 psql -v ON_ERROR_STOP=1 <<'SQL'
 INSERT INTO business_actions
   (tenant_id, integration_id, capability, resource_id, operation, parameters,
