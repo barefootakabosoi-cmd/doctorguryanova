@@ -21,10 +21,12 @@ without coupling the core to a framework or deployment platform.
   authorization inside the same transaction. The lock is held until commit so
   concurrent revocation cannot race a protected operation. It commits or rolls
   back and always releases the pooled connection.
-- `PostgresBudgetReservationRepository`: locks the persisted action and
-  budget, revalidates the policy and exact action idempotency key/amount/currency,
-  checks active reservations against the effective hard ceiling, then inserts
-  reservation and ledger entry in the same transaction.
+- `PostgresBudgetReservationRepository`: locks the persisted action, policy,
+  and budget; revalidates the policy and exact action idempotency key/amount/
+  currency; checks both the tenant-wide budget ceiling and the individual
+  policy's cumulative spend ceiling; then inserts the reservation and ledger
+  entry in the same transaction. Migration 006 adds policy attribution to
+  reservations and ledger entries so multiple policies can safely share a budget.
 - Settlement and release lock the reservation and budget, enforce legal state
   transitions, append immutable ledger records, and update actual spend in the
   same transaction. Partial settlement records actual spend and releases the
@@ -47,7 +49,7 @@ The host must:
    repository primitive; the remaining profile, integration, policy, approval,
    action, execution, proposal, audit, and execution-control repositories are
    not yet implemented.
-4. Apply migrations 001 through 005 in numeric order. A tenant without a row in `tenant_execution_controls` is fail-closed (execution disabled); enabling requires a separate trusted owner-authorized operation and audit event. Use a migration role for schema changes. Runtime roles must not own
+4. Apply migrations 001 through 006 in numeric order. A tenant without a row in `tenant_execution_controls` is fail-closed (execution disabled); enabling requires a separate trusted owner-authorized operation and audit event. Use a migration role for schema changes. Runtime roles must not own
    protected tables and must not have `BYPASSRLS`.
 5. Keep budget reserve, action state transition, execution record creation, and
    audit append in the same `TenantUnitOfWork` transaction.
