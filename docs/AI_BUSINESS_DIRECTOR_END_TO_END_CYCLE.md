@@ -23,3 +23,7 @@
 
 ## Host responsibilities
 The host must authenticate the owner, derive tenant context from trusted server-side membership, persist reports and audit events, provide current observations, enforce retention, and expose explicit approval commands. The in-memory audit trail is a returned report, not a durable audit ledger.
+
+
+## Persistence adapter
+The optional persistence adapter stores only the generated draft proposal using the host's tenant unit of work and appends a safe audit event. It rejects cross-tenant contexts, refuses non-draft proposals, detects ID conflicts and is idempotent for a matching existing draft. It does not persist approval, activate a workflow or dispatch actions.
