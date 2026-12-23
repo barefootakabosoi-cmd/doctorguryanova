@@ -118,7 +118,8 @@ describe("PostgresForecastRepository", () => {
       unit: forecast.unit, actualValue: 22, observedAt: "2026-12-19T10:00:00.000Z",
       sourceReference: "metrica:report-456",
     })).rejects.toThrow("eligible forecast");
-    expect(connection.query).not.toHaveBeenCalled();
+    expect(connection.query).toHaveBeenCalledTimes(1);
+    expect(connection.query).toHaveBeenCalledWith(expect.stringContaining("f.horizon_ends_at <= $6"), expect.any(Array));
   });
 
   it("loads completed forecasts and observations without crossing tenants", async () => {
