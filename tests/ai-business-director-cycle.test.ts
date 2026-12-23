@@ -28,7 +28,7 @@ const input: BusinessCycleInput = {
     weights: { impact: 0.3, speed: 0.1, cost: 0.1, confidence: 0.2, risk: 0.2, effort: 0.1 },
     constraints: { maxBudgetMinor: 20000, currency: "RUB", maxDurationDays: 30, minimumConfidence: 0.5, allowedCapabilities: ["seo.read", "seo.metadata.draft"] } },
   opportunityWeights: { impact: 0.35, urgency: 0.2, confidence: 0.3, effort: 0.15 },
-  opportunities: [opportunity], strategyBindings: [{ opportunityId: opportunity.id, candidate, workflow }],
+  opportunities: [opportunity], strategyBindings: [{ opportunityId: opportunity.id, candidate, workflow, successMetrics: [{ key: "search_ctr", baseline: 1.2, target: 1.8, unit: "percent" }], stopConditions: ["Stop if qualified enquiries decline."] }],
   planningContext: { availableCapabilities: ["seo.read", "seo.metadata.draft"], ownerApprovedTaskIds: [], budgetAvailableMinor: 20000 },
 };
 describe("end-to-end AI Business Director cycle", () => {
@@ -37,6 +37,9 @@ describe("end-to-end AI Business Director cycle", () => {
     expect(report.state).toBe("awaiting_owner_approval");
     expect(report.opportunityRanking[0].eligibleForStrategy).toBe(true);
     expect(report.selectedCandidateId).toBe("metadata-review");
+    expect(report.proposalDraft?.status).toBe("draft");
+    expect(report.proposalDraft?.successMetrics[0].target).toBe(1.8);
+    expect(report.auditTrail.map(x => x.event)).toContain("proposal.drafted");
     expect(report.workflowPlan?.orderedTasks.map(x => x.state)).toEqual(["ready", "awaiting_approval"]);
     expect(report.simulation).toHaveLength(2);
     expect(report.simulation[0].state).toBe("simulated");
@@ -64,13 +67,23 @@ describe("end-to-end AI Business Director cycle", () => {
     const incompleteWorkflow = { ...workflow, tasks: [{ ...workflow.tasks[0], requiredCapabilities: ["seo.read"] }] };
     await expect(runBusinessDirectorCycle({
       ...input,
-      strategyBindings: [{ opportunityId: opportunity.id, candidate, workflow: incompleteWorkflow }],
+      strategyBindings: [{ ...input.strategyBindings[0], workflow: incompleteWorkflow }],
     })).rejects.toThrow(/does not represent all strategy capabilities/);
     const wrongCurrency = { ...workflow, currency: "EUR" };
     await expect(runBusinessDirectorCycle({
       ...input,
-      strategyBindings: [{ opportunityId: opportunity.id, candidate, workflow: wrongCurrency }],
+      strategyBindings: [{ ...input.strategyBindings[0], workflow: wrongCurrency }],
     })).rejects.toThrow(/currencies must match/);
+  });
+  it("requires explicit success metrics and stop conditions before creating a proposal", async () => {
+    await expect(runBusinessDirectorCycle({
+      ...input,
+      strategyBindings: [{ ...input.strategyBindings[0], successMetrics: [] }],
+    })).rejects.toThrow(/success metrics/);
+    await expect(runBusinessDirectorCycle({
+      ...input,
+      strategyBindings: [{ ...input.strategyBindings[0], stopConditions: [" "] }],
+    })).rejects.toThrow(/stop conditions/);
   });
   it("evaluates forecast learning in the same tenant-scoped cycle", async () => {
     const forecast = { tenantId, id: "forecast-1", metricKey: "leads", unit: "count", predictedValue: 10, lowerBound: 8, upperBound: 12, confidence: 0.7,
