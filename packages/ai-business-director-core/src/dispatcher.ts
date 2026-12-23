@@ -181,6 +181,9 @@ export async function dispatchBusinessAction(
       if (reservation.outcome === "denied") {
         return { outcome: "denied", reason: "Budget reservation denied: " + reservation.reason } as const;
       }
+      if (reservation.outcome === "already_reserved") {
+        return { outcome: "denied", reason: "An idempotent reservation already exists; reconcile its prior execution before retrying." } as const;
+      }
       reservationId = reservation.reservationId;
     }
 
