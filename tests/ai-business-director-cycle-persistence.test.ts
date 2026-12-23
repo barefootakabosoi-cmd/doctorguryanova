@@ -6,7 +6,7 @@ import type { TenantContext, TenantRepositories, TenantUnitOfWork } from "../pac
 
 const tenantId = "tenant-persist" as TenantId;
 const proposal: BusinessProposal = {
-  id: "proposal-1" as BusinessProposal["id"], tenantId, title: "Improve qualified enquiries",
+  id: "550e8400-e29b-41d4-a716-446655440000" as BusinessProposal["id"], tenantId, title: "Improve qualified enquiries",
   problem: "Organic visits do not convert into enquiries.",
   evidence: [{ source: "analytics", observedAt: "2026-12-20T00:00:00.000Z", summary: "Conversion gap." }],
   recommendation: "Review page metadata and enquiry path.",
