@@ -47,7 +47,7 @@ The host must:
    repository primitive; the remaining profile, integration, policy, approval,
    action, execution, proposal, audit, and execution-control repositories are
    not yet implemented.
-4. Use a migration role for schema changes. Runtime roles must not own
+4. Apply migrations 001 through 005 in numeric order. A tenant without a row in `tenant_execution_controls` is fail-closed (execution disabled); enabling requires a separate trusted owner-authorized operation and audit event. Use a migration role for schema changes. Runtime roles must not own
    protected tables and must not have `BYPASSRLS`.
 5. Keep budget reserve, action state transition, execution record creation, and
    audit append in the same `TenantUnitOfWork` transaction.
@@ -64,3 +64,24 @@ A disposable PostgreSQL integration suite is still required to validate the
 actual SQL, RLS behavior, concurrent reservation contention, transaction
 rollback, and cross-tenant access denial. These migrations have not been
 applied to production and no live provider is connected.
+
+## Exact owner approval scope
+
+The approval repository accepts only the latest active-owner decision for the
+exact action. The `approvals.scope` JSON must contain all of these fields:
+
+```json
+{
+  "actionId": "<persisted action UUID>",
+  "actionFingerprint": "<trusted canonical SHA-256 fingerprint>",
+  "integrationId": "<tenant integration UUID>",
+  "capability": "<exact capability key>",
+  "resourceId": "<exact resource identifier>"
+}
+```
+
+The separate `action_fingerprint` column must equal
+`actionFingerprint`. The approver must still have an active `owner`
+membership when execution is checked. The newest decision wins; rejected,
+revoked, or expired decisions fail closed. Broader wildcard approval scopes
+are intentionally not accepted by this first implementation.
