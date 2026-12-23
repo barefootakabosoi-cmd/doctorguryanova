@@ -34,7 +34,11 @@ function assertRequest(request: SeoResearchRequest): void {
 function safeProvider(source: { provider: string }): string {
   return source.provider.replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 60) || "unknown";
 }
-function withinRequestRange(observedAt: string, request: SeoResearchRequest): boolean {\n  const date = observedAt.slice(0, 10);\n  return validDate(date) && date >= request.startDate && date <= request.endDate;\n}\nfunction validKeyword(row: KeywordRecord): boolean {
+function withinRequestRange(observedAt: string, request: SeoResearchRequest): boolean {
+  const date = observedAt.slice(0, 10);
+  return validDate(date) && date >= request.startDate && date <= request.endDate;
+}
+function validKeyword(row: KeywordRecord): boolean {
   return Boolean(row && typeof row.id === "string" && row.id.trim() &&
     typeof row.query === "string" && row.query.trim() &&
     typeof row.source === "string" && row.source.trim() &&
