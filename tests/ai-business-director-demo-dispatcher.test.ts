@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { dispatchBusinessAction } from "../packages/ai-business-director-core/src/dispatcher";
 import { DemoAdsAdapter } from "../packages/ai-business-director-demo-adapter/src";
-import type { BusinessAction, IntegrationInstance, PermissionPolicy, TenantId, CurrencyCode } from "../packages/ai-business-director-core/src/contracts";
+import type { BusinessAction, IntegrationInstance, PermissionPolicy, TenantId } from "../packages/ai-business-director-core/src/contracts";
 import type { TenantContext, TenantRepositories, TenantUnitOfWork } from "../packages/ai-business-director-core/src/ports";
 
 const tenantId = "tenant-demo" as TenantId;
