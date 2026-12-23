@@ -175,6 +175,26 @@ describe("PostgreSQL atomic budget reservation", () => {
     expect(calls.some((call) => call.sql.includes("FROM budgets b"))).toBe(false);
   });
 
+  it("rejects a changed immutable action fingerprint before touching the budget", async () => {
+    const { connection, calls } = sqlConnection((sql) => {
+      if (sql.includes("FROM business_actions") && sql.includes("FOR UPDATE")) {
+        return { rows: [{
+          idempotency_key: reservationRequest.idempotencyKey,
+          action_fingerprint: "sha256:changed-payload",
+          estimated_amount_minor: "20000",
+          currency: "RUB",
+        }] };
+      }
+      return { rows: [] };
+    });
+    const repository = new PostgresBudgetReservationRepository(connection);
+
+    const result = await repository.reserve(context, reservationRequest);
+
+    expect(result).toEqual({ outcome: "denied", reason: "idempotency_conflict" });
+    expect(calls.some((call) => call.sql.includes("FROM budgets b"))).toBe(false);
+  });
+
   it("denies a reservation that would exceed the smaller policy or budget ceiling", async () => {
     const { connection } = sqlConnection((sql) => {
       if (sql.includes("FROM business_actions")) return { rows: [{
