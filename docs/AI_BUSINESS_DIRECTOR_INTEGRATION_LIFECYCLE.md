@@ -20,7 +20,7 @@ The lifecycle layer governs whether a tenant may begin, maintain, or revoke a pr
 1. A provider must be present in the vetted catalog and marked `adapter_available`.
 2. Every requested capability must have a registered adapter implementation.
 3. The owner approves the exact declared scope set; extra, missing, or duplicate provider scopes are rejected.
-4. Only owner actions may approve or disconnect. Only owner or trusted system actors may record authorization and health results.
+4. Only owner actions may approve or disconnect. Only trusted system callbacks may record authorization and health results; an owner-facing route cannot forge provider outcomes.
 5. Provider error details are stored only as short redacted codes. Raw provider messages, tokens, secrets, and credentials are not lifecycle metadata.
 6. Credentials are not stored in this package. Credential vault access remains inside the Integration Hub callback boundary.
 7. Every state transition and audit append must occur in one tenant-scoped database transaction.
