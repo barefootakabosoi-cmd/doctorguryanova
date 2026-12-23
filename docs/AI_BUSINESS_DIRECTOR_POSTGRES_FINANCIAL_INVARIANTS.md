@@ -26,10 +26,11 @@ The PostgreSQL repository must reserve within one transaction:
 
 1. Lock the target budget row with `SELECT ... FOR UPDATE`.
 2. Verify tenant context, active status, period, and currency.
-3. Calculate committed spend plus all active reservations for that budget.
-4. Deny unless `spent_minor + active_reserved_minor + requested_minor <= limit_minor`.
-5. Insert the reservation and its `reserve` ledger posting.
-6. Commit before calling the external provider.
+3. Calculate tenant-wide committed spend plus all active reservations for the budget.
+4. Calculate settled spend plus active reservations attributed to the exact permission policy.
+5. Deny unless both the tenant budget ceiling and policy cumulative ceiling remain within limits.
+6. Insert the reservation and its `reserve` ledger posting with `policy_id`.
+7. Commit before calling the external provider.
 
 Settlement and release must also lock the reservation and budget, validate the
 current reservation state, update the reservation exactly once, append the
@@ -54,3 +55,16 @@ tables and must not have `BYPASSRLS`.
 
 These migrations are still drafts. They have not been applied to production;
 validate them against a disposable PostgreSQL database before adopting them.
+
+## Policy-level spend attribution
+
+Migration 006 adds `policy_id` to reservations and non-adjustment ledger
+entries. The repository enforces two independent ceilings:
+
+- Tenant budget: `budgets.spent_minor + all active reservations + requested`.
+- Permission policy: `settled ledger entries for policy + active reservations for policy + requested`.
+
+This prevents two policies that share one tenant budget from incorrectly
+sharing or consuming one another's cumulative policy allowance. All money
+remains integer minor units and all aggregate reads occur after locking the
+shared budget row.
