@@ -1,0 +1,62 @@
+# AI Business Director — PostgreSQL adapter foundation
+
+Status: infrastructure foundation; not yet a complete production persistence adapter.
+
+## Package boundary
+
+`packages/ai-business-director-core` remains dependency-free and contains the
+domain contracts, permission evaluator, and dispatcher.
+
+`packages/ai-business-director-postgres` contains PostgreSQL infrastructure
+primitives. It uses a small node-postgres-compatible interface rather than
+importing a driver, so a host can supply `pg.Pool` or another compatible pool
+without coupling the core to a framework or deployment platform.
+
+## Implemented
+
+- `PostgresTenantUnitOfWork`: verifies active membership through an injected
+  trusted server-side authorizer, opens a transaction, sets
+  `app.tenant_id` using transaction-local `set_config(..., true)`, commits or
+  rolls back, and always releases the pooled connection.
+- `PostgresBudgetReservationRepository`: locks the persisted action and
+  budget, revalidates the policy and exact action idempotency key/amount/currency,
+  checks active reservations against the effective hard ceiling, then inserts
+  reservation and ledger entry in the same transaction.
+- Settlement and release lock the reservation and budget, enforce legal state
+  transitions, append immutable ledger records, and update actual spend in the
+  same transaction. Partial settlement records actual spend and releases the
+  unused remainder. Conflicting settlement retries are rejected.
+- SQL interfaces are injected; no database driver, Next.js, Vercel, Redis, or
+  provider SDK is imported by the portable core.
+
+## Required host wiring
+
+The host must:
+
+1. Supply a real PostgreSQL pool and a trusted membership authorizer.
+2. Ensure membership authorization is performed against a trusted identity
+   source, for example a narrowly scoped security-definer function or a
+   dedicated authorization connection. The normal tenant RLS context must not
+   be fabricated from browser input.
+3. Build the full `TenantRepositories` factory on the transaction connection.
+   The current package implements the transaction boundary and budget
+   repository primitive; the remaining profile, integration, policy, approval,
+   action, execution, proposal, audit, and execution-control repositories are
+   not yet implemented.
+4. Use a migration role for schema changes. Runtime roles must not own
+   protected tables and must not have `BYPASSRLS`.
+5. Keep budget reserve, action state transition, execution record creation, and
+   audit append in the same `TenantUnitOfWork` transaction.
+6. Never automatically expire or release a reservation while provider outcome
+   is unknown. Reconciliation must precede an audited release.
+
+## Validation status
+
+Unit tests cover tenant transaction setup/rollback, reservation lock ordering,
+budget ceiling checks, persisted action binding, partial settlement, and
+idempotency conflicts.
+
+A disposable PostgreSQL integration suite is still required to validate the
+actual SQL, RLS behavior, concurrent reservation contention, transaction
+rollback, and cross-tenant access denial. These migrations have not been
+applied to production and no live provider is connected.
