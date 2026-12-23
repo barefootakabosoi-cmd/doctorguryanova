@@ -146,7 +146,7 @@ export function buildOwnerConsoleOverview(input: OwnerConsoleInput): OwnerConsol
 
   const warnings: string[] = [];
   for (const item of input.opportunities) {
-    if (!Number.isFinite(item.impact) || item.priority < 0 || item.priority > 1) throw new Error("Opportunity priority must be between 0 and 1.");
+    if (!Number.isFinite(item.impact) || item.impact < 0 || item.impact > 1) throw new Error("Opportunity impact must be between 0 and 1.");
     if (!Number.isFinite(item.confidence) || item.confidence < 0 || item.confidence > 1) throw new Error("Opportunity confidence must be between 0 and 1.");
     if (!isIsoDate(item.detectedAt)) warnings.push(`Opportunity ${item.id} has an invalid detectedAt timestamp.`);
   }
