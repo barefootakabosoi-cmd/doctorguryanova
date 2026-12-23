@@ -71,3 +71,5 @@ The portable domain foundation and local testable planning/simulation layers can
 - Added explicit simulation results and cycle audit events; approval-blocked tasks remain unexecuted.
 - The orchestrator is local-only and cannot call external providers or use credentials.
 - This is not a production worker, durable scheduler, real provider execution or persistent audit trail.
+
+- **Proposal generation**: the end-to-end cycle now creates a BusinessProposal draft from the selected opportunity and strategy, requiring owner-defined success metrics and stop conditions. It remains draft and is never auto-approved.
