@@ -1,0 +1,38 @@
+# ADR-001: Persistence and tenant boundary
+
+Status: Proposed for review  
+Date: 2026-12-23
+
+## Decision
+
+Use PostgreSQL as the authoritative transactional store for tenant-owned business state, approvals, permissions, budgets, actions, executions, forecasts, results, memory metadata, and audit events.
+
+Use Redis only for ephemeral coordination where appropriate: short-lived locks, rate limits, cache, and queue acceleration. Redis is not the source of truth for approvals, money, or execution state.
+
+The domain core remains framework- and provider-agnostic. Persistence is accessed through ports/interfaces; Next.js routes and Vercel are deployment adapters, not dependencies of the core.
+
+## Tenant isolation
+
+- Every tenant-owned row carries tenant_id.
+- Composite foreign keys include tenant_id to prevent cross-tenant references.
+- PostgreSQL Row Level Security is enabled and forced for tenant-owned tables.
+- A trusted server-side auth layer validates membership and sets transaction-local app.tenant_id.
+- Runtime database roles must not own protected tables and must not have BYPASSRLS.
+- Never trust tenant_id supplied by the browser without verifying membership.
+- Cross-tenant portfolio operations require explicit owner-to-tenant membership and are orchestrated through separately authorized tenant contexts.
+
+## Money and budgets
+
+Money is integer minor units plus ISO currency. Budget reservation and action authorization must be atomic in one database transaction, using row locks or a conditional update to prevent concurrent overspend. The illustrative policy evaluator is not a substitute for transactional budget reservation.
+
+## Execution
+
+An action is persisted before provider execution. Use tenant-scoped idempotency keys and unique constraints. Persist provider request identifiers and verification results. Retry only when the adapter declares retry safety. Irreversible actions require a separately defined compensation or explicit owner approval.
+
+## Audit
+
+Audit events are append-only for runtime roles. Never store access tokens, raw credential payloads, sensitive medical details, or full customer records in audit summaries.
+
+## Migration
+
+The current doctorguryanova pilot uses app-specific Redis and Next.js route handlers. Do not switch production persistence in this phase. First validate schema, contracts, RLS behavior, and adapter boundaries in an isolated environment. Extract to a standalone repository only after the pilot adapter can run against the same contracts.
