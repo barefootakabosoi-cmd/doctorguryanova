@@ -54,7 +54,11 @@ interface PreparedDispatch {
 }
 
 function safeSummary(value: string): string {
-  return value.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 500);
+  return value
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/(Bearer\\s+)[A-Za-z0-9._~+\\/-]+=*/gi, "$1[REDACTED]")
+    .replace(/(access_token|refresh_token|client_secret|api[_-]?key|password)\\s*[:=]\\s*[^,\\s;]+/gi, "$1=[REDACTED]")
+    .slice(0, 500);
 }
 
 function auditEvent(
@@ -67,7 +71,7 @@ function auditEvent(
   return {
     id: dependencies.createAuditEventId(),
     tenantId: ctx.tenantId,
-    actorType: ctx.actor.type === "member" ? "owner" : ctx.actor.type,
+    actorType: ctx.actor.type,
     actorId: ctx.actor.id,
     eventType,
     entityType: "business_action",
@@ -166,6 +170,9 @@ export async function dispatchBusinessAction(
     }
     if (policy.budgetLimit && !policy.budgetId) {
       return { outcome: "denied", reason: "Financial policy is not bound to a concrete budget." } as const;
+    }
+    if (capability.mode === "financial" && (!action.estimatedCost || !policy.budgetId || !policy.budgetLimit)) {
+      return { outcome: "denied", reason: "Financial capabilities require a cost estimate and an explicit tenant budget with a hard limit." } as const;
     }
 
     let reservationId: string | undefined;
