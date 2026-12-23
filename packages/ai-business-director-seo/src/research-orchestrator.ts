@@ -21,7 +21,9 @@ interface SourceResult<T> {
   safeMessage?: string;
 }
 function validDate(value: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value + "T00:00:00.000Z"));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(value + "T00:00:00.000Z");
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 function assertRequest(request: SeoResearchRequest): void {
   if (!request.tenantId || !request.property.trim()) throw new Error("SEO research requires a tenant and property.");
