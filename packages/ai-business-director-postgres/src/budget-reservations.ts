@@ -149,7 +149,7 @@ export class PostgresBudgetReservationRepository implements BudgetReservationRep
     }
 
     const existing = await this.connection.query<ReservationRow>(
-      `SELECT id, budget_id, action_id, amount_minor, currency, status
+      `SELECT id, budget_id, policy_id, action_id, amount_minor, currency, status
        FROM budget_reservations
        WHERE tenant_id = $1 AND idempotency_key = $2
        LIMIT 1`,
