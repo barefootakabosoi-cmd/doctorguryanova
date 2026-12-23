@@ -6,6 +6,15 @@ export interface PersistCycleProposalDependencies {
   unitOfWork: TenantUnitOfWork;
   createAuditEventId(): string;
 }
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
+  if (value !== null && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    return "{" + Object.keys(record).sort().map(key => JSON.stringify(key) + ":" + canonical(record[key])).join(",") + "}";
+  }
+  return JSON.stringify(value) ?? "undefined";
+}
+
 export type PersistCycleProposalResult =
   | { outcome: "no_proposal" }
   | { outcome: "persisted"; proposalId: string }
@@ -30,12 +39,7 @@ export async function persistBusinessCycleProposal(
   return dependencies.unitOfWork.run(context, async repositories => {
     const existing = await repositories.proposals.get(context, proposal.id);
     if (existing) {
-      const sameDraft = existing.tenantId === proposal.tenantId &&
-        existing.id === proposal.id &&
-        existing.status === "draft" &&
-        existing.createdAt === proposal.createdAt &&
-        existing.title === proposal.title &&
-        existing.recommendation === proposal.recommendation;
+      const sameDraft = canonical(existing) === canonical(proposal);
       if (!sameDraft) throw new Error("Proposal ID conflict: an existing record does not match this draft.");
       return { outcome: "already_persisted", proposalId: proposal.id } as const;
     }
