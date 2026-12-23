@@ -28,6 +28,7 @@ export class PostgresTenantUnitOfWork implements TenantUnitOfWork {
 
     const connection = await this.pool.connect();
     let transactionOpen = false;
+    let discardConnection = false;
     try {
       await connection.query("BEGIN");
       transactionOpen = true;
@@ -49,13 +50,14 @@ export class PostgresTenantUnitOfWork implements TenantUnitOfWork {
         try {
           await connection.query("ROLLBACK");
         } catch {
-          // Preserve the original failure; a broken connection is discarded by
-          // the pool implementation when release() is called.
+          // Preserve the original failure and force the pool to discard a
+          // connection whose transaction could not be rolled back.
+          discardConnection = true;
         }
       }
       throw error;
     } finally {
-      connection.release();
+      connection.release(discardConnection);
     }
   }
 }
