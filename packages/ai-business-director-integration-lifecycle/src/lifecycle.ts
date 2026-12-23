@@ -237,7 +237,8 @@ export class IntegrationLifecycleManager {
       if (current.state !== "authorization_pending") throw new IntegrationLifecycleError("invalid_transition", "Authorization result requires an owner-approved pending authorization.");
       const scopes = unique(result.grantedScopes ?? []);
       if (result.outcome === "connected" &&
-          (scopes.length !== current.requestedScopes.length || current.requestedScopes.some((scope) => !scopes.includes(scope)))) {
+          (scopes.length !== (result.grantedScopes ?? []).length || scopes.length !== current.requestedScopes.length ||
+           current.requestedScopes.some((scope) => !scopes.includes(scope)))) {
         throw new IntegrationLifecycleError("scope_mismatch", "Provider scopes must exactly match the owner-approved least-privilege set.");
       }
       if (result.outcome !== "connected" && scopes.length > 0) {
