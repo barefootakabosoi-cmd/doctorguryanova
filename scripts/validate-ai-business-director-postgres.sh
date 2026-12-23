@@ -88,51 +88,74 @@ VALUES
    'sha256:ci-action-2', 'ai', 'proposed')
 RETURNING id AS action_currency_mismatch \gset
 
-DO $$
+DO $
+DECLARE v_tenant uuid;
+DECLARE v_budget uuid;
+DECLARE v_policy uuid;
+DECLARE v_action uuid;
 BEGIN
+  SELECT id INTO v_tenant FROM tenants WHERE slug = 'ci-tenant-a';
+  SELECT id INTO v_budget FROM budgets WHERE tenant_id = v_tenant AND name = 'CI budget';
+  SELECT id INTO v_policy FROM permission_policies WHERE tenant_id = v_tenant AND capability = 'ads.campaign.update';
+  SELECT id INTO v_action FROM business_actions WHERE tenant_id = v_tenant AND idempotency_key = 'ci-tenant-a:action-2';
   BEGIN
     INSERT INTO budget_reservations
       (tenant_id, budget_id, policy_id, action_id, idempotency_key, amount_minor, currency, status)
     VALUES
-      (:'tenant_a'::uuid, :'budget_a'::uuid, :'policy_a'::uuid, :'action_currency_mismatch'::uuid,
-       'ci-tenant-a:action-2', 1000, 'USD', 'reserved');
+      (v_tenant, v_budget, v_policy, v_action, 'ci-tenant-a:action-2', 1000, 'USD', 'reserved');
     RAISE EXCEPTION 'currency mismatch was not rejected';
   EXCEPTION WHEN foreign_key_violation THEN
     NULL;
   END;
-END $$;
+END $;
 
 -- Reservation idempotency key must match the persisted action key.
-DO $$
+DO $
+DECLARE v_tenant uuid;
+DECLARE v_budget uuid;
+DECLARE v_policy uuid;
+DECLARE v_action uuid;
 BEGIN
+  SELECT id INTO v_tenant FROM tenants WHERE slug = 'ci-tenant-a';
+  SELECT id INTO v_budget FROM budgets WHERE tenant_id = v_tenant AND name = 'CI budget';
+  SELECT id INTO v_policy FROM permission_policies WHERE tenant_id = v_tenant AND capability = 'ads.campaign.update';
+  SELECT id INTO v_action FROM business_actions WHERE tenant_id = v_tenant AND idempotency_key = 'ci-tenant-a:action-1';
   BEGIN
     INSERT INTO budget_reservations
       (tenant_id, budget_id, policy_id, action_id, idempotency_key, amount_minor, currency, status)
     VALUES
-      (:'tenant_a'::uuid, :'budget_a'::uuid, :'policy_a'::uuid, :'action_a'::uuid,
-       'ci-wrong-idempotency-key', 1000, 'RUB', 'reserved');
+      (v_tenant, v_budget, v_policy, v_action, 'ci-wrong-idempotency-key', 1000, 'RUB', 'reserved');
     RAISE EXCEPTION 'action idempotency mismatch was not rejected';
   EXCEPTION WHEN foreign_key_violation THEN
     NULL;
   END;
-END $$;
+END $;
 
 -- One reservation cannot have two reserve ledger postings.
-DO $$
+DO $
+DECLARE v_tenant uuid;
+DECLARE v_budget uuid;
+DECLARE v_policy uuid;
+DECLARE v_action uuid;
+DECLARE v_reservation uuid;
 BEGIN
+  SELECT id INTO v_tenant FROM tenants WHERE slug = 'ci-tenant-a';
+  SELECT id INTO v_budget FROM budgets WHERE tenant_id = v_tenant AND name = 'CI budget';
+  SELECT id INTO v_policy FROM permission_policies WHERE tenant_id = v_tenant AND capability = 'ads.campaign.update';
+  SELECT id INTO v_action FROM business_actions WHERE tenant_id = v_tenant AND idempotency_key = 'ci-tenant-a:action-1';
+  SELECT id INTO v_reservation FROM budget_reservations WHERE tenant_id = v_tenant AND idempotency_key = 'ci-tenant-a:action-1';
   BEGIN
     INSERT INTO budget_ledger
       (tenant_id, budget_id, reservation_id, action_id, policy_id, entry_type,
        amount_minor, currency, idempotency_key, safe_description)
     VALUES
-      (:'tenant_a'::uuid, :'budget_a'::uuid, :'reservation_a'::uuid, :'action_a'::uuid,
-       :'policy_a'::uuid, 'reserve', 20000, 'RUB', 'ci-ledger-reserve-duplicate',
-       'must be rejected');
+      (v_tenant, v_budget, v_reservation, v_action, v_policy, 'reserve', 20000, 'RUB',
+       'ci-ledger-reserve-duplicate', 'must be rejected');
     RAISE EXCEPTION 'duplicate reserve ledger posting was not rejected';
   EXCEPTION WHEN unique_violation THEN
     NULL;
   END;
-END $$;
+END $;
 
 INSERT INTO audit_events
   (tenant_id, actor_type, actor_id, event_type, entity_type, entity_id, safe_summary, correlation_id)
@@ -144,14 +167,14 @@ DO $$
 BEGIN
   BEGIN
     UPDATE budget_ledger SET safe_description = 'tampered'
-    WHERE tenant_id = :'tenant_a'::uuid AND idempotency_key = 'ci-ledger-reserve-1';
+    WHERE idempotency_key = 'ci-ledger-reserve-1';
     RAISE EXCEPTION 'budget ledger mutation was not rejected';
   EXCEPTION WHEN SQLSTATE '55000' THEN
     NULL;
   END;
   BEGIN
     UPDATE audit_events SET safe_summary = 'tampered'
-    WHERE tenant_id = :'tenant_a'::uuid AND event_type = 'ci.test';
+    WHERE event_type = 'ci.test';
     RAISE EXCEPTION 'audit event mutation was not rejected';
   EXCEPTION WHEN SQLSTATE '55000' THEN
     NULL;
