@@ -99,6 +99,7 @@ export function rankStrategicOptions(input: {
   }
   const weights = input.objective.weights;
   const constraints = input.objective.constraints;
+  const maximumCandidateCost = Math.max(0, ...input.candidates.map((candidate) => candidate.estimatedCostMinor));
   const rankedOptions = input.candidates.map((candidate): RankedStrategyOption => {
     const disqualifiers: string[] = [];
     if (constraints.maxBudgetMinor !== undefined && candidate.estimatedCostMinor > constraints.maxBudgetMinor) disqualifiers.push("Exceeds owner-defined budget limit.");
@@ -109,9 +110,9 @@ export function rankStrategicOptions(input: {
     const breakdown = {
       impact: clamp(candidate.impactScore),
       speed: clamp(100 * (1 - Math.min(candidate.durationDays, 365) / 365)),
-      cost: constraints.maxBudgetMinor === undefined
-        ? clamp(100 / (1 + candidate.estimatedCostMinor / 10000))
-        : clamp(100 * (1 - candidate.estimatedCostMinor / Math.max(1, constraints.maxBudgetMinor))),
+      cost: constraints.maxBudgetMinor !== undefined
+        ? clamp(100 * (1 - candidate.estimatedCostMinor / Math.max(1, constraints.maxBudgetMinor)))
+        : maximumCandidateCost === 0 ? 100 : clamp(100 * (1 - candidate.estimatedCostMinor / maximumCandidateCost)),
       confidence: clamp(candidate.confidence * 100),
       risk: clamp(100 - candidate.riskScore),
       effort: clamp(100 - candidate.effortScore),
@@ -122,7 +123,7 @@ export function rankStrategicOptions(input: {
       breakdown.risk * weights.risk + breakdown.effort * weights.effort
     ).toFixed(2));
     const rationale = [
-      "Weighted score uses the objective weights supplied by the owner.",
+      "Weighted score uses the objective weights supplied by the owner; cost is normalized against the owner budget or the candidate set when no budget ceiling is set.",
       "Impact and confidence are estimates supplied with this candidate, not guaranteed outcomes.",
       "Cost, duration, capability and confidence constraints are evaluated as hard eligibility gates.",
     ];
