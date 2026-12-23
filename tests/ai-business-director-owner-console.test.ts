@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+import { buildOwnerConsoleOverview, type OwnerConsoleInput } from "../packages/ai-business-director-owner-console/src";
+
+const base: OwnerConsoleInput = {
+  tenantId: "tenant-a",
+  generatedAt: "2026-12-24T10:00:00.000Z",
+  opportunities: [
+    { tenantId: "tenant-a", id: "low", title: "Low", priority: 0.2, confidence: 0.8, status: "open", detectedAt: "2026-12-23T10:00:00.000Z" },
+    { tenantId: "tenant-a", id: "high", title: "High", priority: 0.9, confidence: 0.7, status: "open", detectedAt: "2026-12-22T10:00:00.000Z" },
+  ],
+  proposals: [{ tenantId: "tenant-a", id: "p1", title: "Review", status: "awaiting_approval", createdAt: "2026-12-23T10:00:00.000Z", estimatedCostMinor: 1200, currency: "RUB" }],
+  executions: [
+    { tenantId: "tenant-a", id: "e1", status: "running", createdAt: "2026-12-24T09:00:00.000Z", safeSummary: "Bearer abc123" },
+    { tenantId: "tenant-a", id: "e2", status: "verification_failed", createdAt: "2026-12-23T09:00:00.000Z" },
+  ],
+  integrations: [{ tenantId: "tenant-a", id: "i1", provider: "demo", status: "connected" }],
+  budgets: [{ tenantId: "tenant-a", id: "b1", currency: "RUB", limitMinor: 10000, committedMinor: 2000, spentMinor: 1000 }],
+  alerts: [],
+};
+
+describe("Owner Console overview", () => {
+  it("creates deterministic overview counts and sorts highest-priority opportunities first", () => {
+    const result = buildOwnerConsoleOverview(base);
+    expect(result.counts.openOpportunities).toBe(2);
+    expect(result.counts.proposalsAwaitingApproval).toBe(1);
+    expect(result.counts.activeExecutions).toBe(1);
+    expect(result.counts.failedExecutions).toBe(1);
+    expect(result.opportunities[0].id).toBe("high");
+    expect(result.budgets[0].remainingMinor).toBe(7000);
+    expect(result.status).toBe("attention");
+  });
+
+  it("redacts secrets from execution summaries", () => {
+    const result = buildOwnerConsoleOverview(base);
+    expect(result.recentExecutions[0].safeSummary).toContain("Bearer [REDACTED]");
+    expect(result.recentExecutions[0].safeSummary).not.toContain("abc123");
+  });
+
+  it("rejects cross-tenant records rather than silently filtering them", () => {
+    const input = { ...base, budgets: [{ ...base.budgets[0], tenantId: "tenant-b" }] };
+    expect(() => buildOwnerConsoleOverview(input)).toThrow(/Cross-tenant/);
+  });
+
+  it("marks budget overcommitment critical", () => {
+    const input = { ...base, budgets: [{ ...base.budgets[0], spentMinor: 9000 }] };
+    expect(buildOwnerConsoleOverview(input).status).toBe("critical");
+  });
+
+  it("rejects invalid money and confidence values", () => {
+    const badBudget = { ...base, budgets: [{ ...base.budgets[0], limitMinor: 1.5 }] };
+    expect(() => buildOwnerConsoleOverview(badBudget)).toThrow(/Invalid budget limit/);
+    const badOpportunity = { ...base, opportunities: [{ ...base.opportunities[0], confidence: 2 }] };
+    expect(() => buildOwnerConsoleOverview(badOpportunity)).toThrow(/confidence/);
+  });
+
+  it("does not imply a healthy state when timestamps are malformed", () => {
+    const input = { ...base, executions: [{ ...base.executions[0], createdAt: "yesterday" }] };
+    const result = buildOwnerConsoleOverview(input);
+    expect(result.status).toBe("unknown");
+    expect(result.dataQuality.complete).toBe(false);
+  });
+});
