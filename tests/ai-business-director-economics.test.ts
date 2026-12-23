@@ -7,7 +7,7 @@ describe("business economics", () => {
   it("calculates gross profit, margins, ROAS, CAC and incremental net impact", () => {
     const report = calculateBusinessEconomics({
       revenue: rub(100000), costOfGoods: rub(40000), operatingCosts: rub(20000),
-      advertisingSpend: rub(10000), newCustomers: 5, attributableConversions: 4,
+      advertisingSpend: rub(10000), attributedRevenue: rub(100000), newCustomers: 5, attributableConversions: 4,
       expectedIncrementalRevenue: rub(30000), expectedIncrementalCosts: rub(12000),
     });
     const value = (key: string) => report.metrics.find(x => x.key === key);
@@ -21,7 +21,7 @@ describe("business economics", () => {
   });
 
   it("does not turn missing inputs or zero denominators into fabricated values", () => {
-    const report = calculateBusinessEconomics({ revenue: rub(1000), advertisingSpend: rub(0), newCustomers: 0 });
+    const report = calculateBusinessEconomics({ revenue: rub(1000), advertisingSpend: rub(0), attributedRevenue: rub(500), newCustomers: 0 });
     expect(report.metrics.find(x => x.key === "gross_profit")?.available).toBe(false);
     expect(report.metrics.find(x => x.key === "roas")?.value).toBeNull();
     expect(report.metrics.find(x => x.key === "cac")?.value).toBeNull();
