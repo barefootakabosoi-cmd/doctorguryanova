@@ -3,6 +3,7 @@ import { rankOpportunities, type BusinessOpportunity, type OpportunityPriorityWe
 import { rankStrategicOptions, type StrategyCandidate, type StrategyObjective } from "../../ai-business-director-strategy/src/strategy-engine";
 import { planBusinessWorkflow, type WorkflowDefinition, type WorkflowPlanningContext, type WorkflowPlan } from "../../ai-business-director-workflows/src/workflow-planner";
 import { evaluateForecasts, type ForecastRecord, type ForecastObservation, type ForecastLearningReport } from "../../ai-business-director-learning/src/forecast-learning";
+import { LocalBusinessCycleSimulator } from "./local-simulator";
 
 export interface StrategyBinding { opportunityId: string; candidate: StrategyCandidate; workflow: WorkflowDefinition; }
 export interface SimulationTaskResult {
@@ -46,7 +47,8 @@ function validTimestamp(value: string): boolean {
 }
 
 /** Full tenant-scoped decision pipeline. It cannot perform real-world side effects. */
-export async function runBusinessDirectorCycle(input: BusinessCycleInput, simulator: BusinessCycleSimulator): Promise<BusinessCycleReport> {
+export async function runBusinessDirectorCycle(input: BusinessCycleInput): Promise<BusinessCycleReport> {
+  const simulator = new LocalBusinessCycleSimulator();
   if (!input.tenantId || !validTimestamp(input.generatedAt)) throw new Error("Cycle tenant and ISO generation timestamp are required.");
   const opportunityRanking = rankOpportunities({ tenantId: input.tenantId, opportunities: input.opportunities, weights: input.opportunityWeights });
   const eligibleIds = new Set(opportunityRanking.filter(x => x.eligibleForStrategy).map(x => x.opportunityId));
