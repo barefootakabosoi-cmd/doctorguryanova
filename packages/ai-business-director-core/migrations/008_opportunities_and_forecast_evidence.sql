@@ -38,8 +38,7 @@ SET issued_at = created_at,
 WHERE horizon_ends_at IS NULL;
 ALTER TABLE forecasts ALTER COLUMN horizon_ends_at SET NOT NULL;
 ALTER TABLE forecasts
-  ADD CONSTRAINT forecasts_valid_horizon CHECK (horizon_ends_at > issued_at),
-  ADD CONSTRAINT forecasts_assumptions_required CHECK (jsonb_array_length(assumptions) > 0);
+  ADD CONSTRAINT forecasts_valid_horizon CHECK (horizon_ends_at > issued_at);
 
 CREATE INDEX forecasts_tenant_horizon
   ON forecasts(tenant_id, horizon_ends_at, created_at DESC);
