@@ -33,7 +33,7 @@ const input: BusinessCycleInput = {
 };
 describe("end-to-end AI Business Director cycle", () => {
   it("runs discovery, strategy, workflow planning and local simulation with approval gates", async () => {
-    const report = await runBusinessDirectorCycle(input, new LocalBusinessCycleSimulator());
+    const report = await runBusinessDirectorCycle(input);
     expect(report.state).toBe("awaiting_owner_approval");
     expect(report.opportunityRanking[0].eligibleForStrategy).toBe(true);
     expect(report.selectedCandidateId).toBe("metadata-review");
@@ -46,25 +46,25 @@ describe("end-to-end AI Business Director cycle", () => {
     expect(report.auditTrail.map(x => x.event)).toContain("simulation.verified");
   });
   it("simulates gated tasks only after explicit owner approval", async () => {
-    const report = await runBusinessDirectorCycle({ ...input, planningContext: { ...input.planningContext, ownerApprovedTaskIds: ["draft"] } }, new LocalBusinessCycleSimulator());
+    const report = await runBusinessDirectorCycle({ ...input, planningContext: { ...input.planningContext, ownerApprovedTaskIds: ["draft"] } });
     expect(report.state).toBe("simulated");
     expect(report.simulation).toHaveLength(2);
     expect(report.simulation.every(x => x.verified)).toBe(true);
   });
   it("rejects strategy candidates from ineligible opportunities", async () => {
-    const report = await runBusinessDirectorCycle({ ...input, opportunities: [{ ...opportunity, evidence: [] }] }, new LocalBusinessCycleSimulator());
+    const report = await runBusinessDirectorCycle({ ...input, opportunities: [{ ...opportunity, evidence: [] }] });
     expect(report.state).toBe("no_viable_strategy");
     expect(report.strategyDecision?.decision).toBe("no_viable_option");
   });
   it("rejects cross-tenant bindings and unknown opportunity references", async () => {
-    await expect(runBusinessDirectorCycle({ ...input, strategyBindings: [{ ...input.strategyBindings[0], candidate: { ...candidate, tenantId: "tenant-b" as TenantId } }] }, new LocalBusinessCycleSimulator())).rejects.toThrow(/Cross-tenant/);
-    await expect(runBusinessDirectorCycle({ ...input, strategyBindings: [{ ...input.strategyBindings[0], opportunityId: "unknown" }] }, new LocalBusinessCycleSimulator())).rejects.toThrow(/unknown opportunity/);
+    await expect(runBusinessDirectorCycle({ ...input, strategyBindings: [{ ...input.strategyBindings[0], candidate: { ...candidate, tenantId: "tenant-b" as TenantId } }] })).rejects.toThrow(/Cross-tenant/);
+    await expect(runBusinessDirectorCycle({ ...input, strategyBindings: [{ ...input.strategyBindings[0], opportunityId: "unknown" }] })).rejects.toThrow(/unknown opportunity/);
   });
   it("evaluates forecast learning in the same tenant-scoped cycle", async () => {
     const forecast = { tenantId, id: "forecast-1", metricKey: "leads", unit: "count", predictedValue: 10, lowerBound: 8, upperBound: 12, confidence: 0.7,
       issuedAt: "2026-12-01T00:00:00.000Z", horizonEndsAt: "2026-12-10T00:00:00.000Z", evidenceReferences: ["analytics:source"], assumptions: ["traffic stable"] };
     const observation = { tenantId, forecastId: "forecast-1", metricKey: "leads", unit: "count", actualValue: 9, observedAt: "2026-12-11T00:00:00.000Z", sourceReference: "analytics:actual" };
-    const report = await runBusinessDirectorCycle({ ...input, forecasts: [forecast], observations: [observation] }, new LocalBusinessCycleSimulator());
+    const report = await runBusinessDirectorCycle({ ...input, forecasts: [forecast], observations: [observation] });
     expect(report.forecastLearning?.meanAbsoluteError).toBe(1);
     expect(report.auditTrail.map(x => x.event)).toContain("learning.forecasts_evaluated");
   });
