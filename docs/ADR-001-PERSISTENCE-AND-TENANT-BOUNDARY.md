@@ -29,7 +29,7 @@ Migration 002 adds tenant-scoped reservations and an append-only budget ledger. 
 
 ## Execution
 
-An action is persisted before provider execution. Use tenant-scoped idempotency keys and unique constraints. Persist provider request identifiers and verification results. Retry only when the adapter declares retry safety. Irreversible actions require a separately defined compensation or explicit owner approval.
+An action is persisted before provider execution. Use tenant-scoped idempotency keys and unique constraints. The trusted infrastructure layer computes and persists a SHA-256 fingerprint of the canonical action payload; owner approval must bind both the action ID and that exact fingerprint. Any parameter change creates a new fingerprint and invalidates the prior approval. Persist provider request identifiers and verification results. Retry only when the adapter declares retry safety. Irreversible actions require a separately defined compensation or explicit owner approval.
 
 ## Audit
 
