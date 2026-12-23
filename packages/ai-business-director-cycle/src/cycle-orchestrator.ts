@@ -1,11 +1,11 @@
-import type { TenantId } from "../../ai-business-director-core/src/contracts";
+import type { BusinessProposal, CurrencyCode, ProposalId, TenantId } from "../../ai-business-director-core/src/contracts";
 import { rankOpportunities, type BusinessOpportunity, type OpportunityPriorityWeights } from "../../ai-business-director-opportunities/src/opportunity-engine";
 import { rankStrategicOptions, type StrategyCandidate, type StrategyObjective } from "../../ai-business-director-strategy/src/strategy-engine";
 import { planBusinessWorkflow, type WorkflowDefinition, type WorkflowPlanningContext, type WorkflowPlan } from "../../ai-business-director-workflows/src/workflow-planner";
 import { evaluateForecasts, type ForecastRecord, type ForecastObservation, type ForecastLearningReport } from "../../ai-business-director-learning/src/forecast-learning";
 import { LocalBusinessCycleSimulator } from "./local-simulator";
 
-export interface StrategyBinding { opportunityId: string; candidate: StrategyCandidate; workflow: WorkflowDefinition; }
+export interface StrategyBinding { opportunityId: string; candidate: StrategyCandidate; workflow: WorkflowDefinition; successMetrics: BusinessProposal["successMetrics"]; stopConditions: string[]; }
 export interface SimulationTaskResult {
   taskId: string;
   state: "simulated" | "blocked" | "verification_failed";
@@ -35,12 +35,19 @@ export interface BusinessCycleReport {
   opportunityRanking: ReturnType<typeof rankOpportunities>;
   strategyDecision: ReturnType<typeof rankStrategicOptions> | null;
   selectedCandidateId?: string;
+  proposalDraft?: BusinessProposal;
   workflowPlan?: WorkflowPlan;
   simulation: SimulationTaskResult[];
   forecastLearning?: ForecastLearningReport;
   auditTrail: Array<{ event: string; entityId: string; summary: string; occurredAt: string }>;
   executionBoundary: "simulation_only_real_actions_require_central_dispatcher";
   limitations: string[];
+}
+function stableProposalId(tenantId: TenantId, candidateId: string, generatedAt: string): ProposalId {
+  const value = tenantId + ":" + candidateId + ":" + generatedAt;
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) { hash ^= value.charCodeAt(index); hash = Math.imul(hash, 16777619); }
+  return ("cycle-proposal-" + (hash >>> 0).toString(16)) as ProposalId;
 }
 function validTimestamp(value: string): boolean {
   return /^\d{4}-\d{2}-\d{2}T/.test(value) && Number.isFinite(Date.parse(value));
@@ -56,6 +63,8 @@ export async function runBusinessDirectorCycle(input: BusinessCycleInput): Promi
     if (binding.candidate.tenantId !== input.tenantId || binding.workflow.tenantId !== input.tenantId) throw new Error("Cross-tenant strategy binding or workflow rejected.");
     if (!input.opportunities.some(x => x.id === binding.opportunityId)) throw new Error("Strategy binding references an unknown opportunity.");
     if (!binding.candidate.evidence.length || !binding.candidate.assumptions.length || !binding.candidate.risks.length) throw new Error("Strategy binding must contain evidence, assumptions and risks.");
+    if (!binding.successMetrics.length || binding.successMetrics.some(metric => !metric.key.trim() || !metric.unit.trim() || !Number.isFinite(metric.target) || (metric.baseline !== undefined && !Number.isFinite(metric.baseline)))) throw new Error("A strategy proposal requires explicit, valid owner-defined success metrics.");
+    if (!binding.stopConditions.length || binding.stopConditions.some(condition => !condition.trim())) throw new Error("A strategy proposal requires explicit stop conditions.");
     if (binding.workflow.currency !== binding.candidate.currency) throw new Error("Strategy candidate and workflow currencies must match.");
     const workflowCapabilities = new Set(binding.workflow.tasks.flatMap(task => task.requiredCapabilities));
     const missingWorkflowCapabilities = binding.candidate.requiredCapabilities.filter(capability => !workflowCapabilities.has(capability));
@@ -88,8 +97,33 @@ export async function runBusinessDirectorCycle(input: BusinessCycleInput): Promi
   }
   const selected = bindings.find(x => x.candidate.id === strategyDecision.recommendedCandidateId);
   if (!selected) throw new Error("Recommended strategy binding could not be resolved.");
+  const sourceOpportunity = input.opportunities.find(opportunity => opportunity.id === selected.opportunityId);
+  if (!sourceOpportunity) throw new Error("Selected strategy source opportunity could not be resolved.");
+  const proposalDraft: BusinessProposal = {
+    id: stableProposalId(input.tenantId, selected.candidate.id, input.generatedAt),
+    tenantId: input.tenantId,
+    title: selected.candidate.title,
+    problem: sourceOpportunity.description,
+    evidence: sourceOpportunity.evidence.map(item => ({ source: item.source, observedAt: item.observedAt, summary: item.summary })),
+    recommendation: selected.candidate.summary,
+    scenarios: [{
+      name: "Owner-reviewed recommendation",
+      description: selected.candidate.summary,
+      estimatedCost: { amountMinor: selected.candidate.estimatedCostMinor, currency: selected.candidate.currency as CurrencyCode },
+      durationDays: selected.candidate.durationDays,
+      confidence: selected.candidate.confidence,
+      assumptions: [...selected.candidate.assumptions],
+      risks: [...selected.candidate.risks],
+    }],
+    requiredCapabilities: [...selected.candidate.requiredCapabilities],
+    successMetrics: selected.successMetrics.map(metric => ({ ...metric })),
+    stopConditions: [...selected.stopConditions],
+    status: "draft",
+    createdAt: input.generatedAt,
+  };
   const workflowPlan = planBusinessWorkflow(selected.workflow, { tenantId: input.tenantId, ...input.planningContext });
   auditTrail.push({ event: "strategy.selected", entityId: selected.candidate.id, summary: "Selected strategy using owner-defined weights, constraints and evidence.", occurredAt: input.generatedAt });
+  auditTrail.push({ event: "proposal.drafted", entityId: proposalDraft.id, summary: "Created a draft proposal with owner-defined success metrics and stop conditions; no approval was granted.", occurredAt: input.generatedAt });
   auditTrail.push({ event: "workflow.planned", entityId: selected.workflow.id, summary: "Workflow dependencies, capabilities, approvals and budget were evaluated; no task was executed.", occurredAt: input.generatedAt });
 
   const simulation: SimulationTaskResult[] = [];
@@ -131,5 +165,5 @@ export async function runBusinessDirectorCycle(input: BusinessCycleInput): Promi
   const blocked = workflowPlan.orderedTasks.some(x => x.state === "blocked") || !workflowPlan.budgetSufficient;
   const state = failed ? "simulation_verification_failed" : blocked ? "blocked" : pending ? "awaiting_owner_approval" : ready ? "simulated" : "blocked";
   auditTrail.push({ event: "cycle.completed", entityId: selected.workflow.id, summary: "Decision cycle completed in simulation mode; real actions remain behind the central dispatcher.", occurredAt: input.generatedAt });
-  return { ...base, state, selectedCandidateId: selected.candidate.id, workflowPlan, simulation, ...(forecastLearning ? { forecastLearning } : {}) };
+  return { ...base, state, selectedCandidateId: selected.candidate.id, proposalDraft, workflowPlan, simulation, ...(forecastLearning ? { forecastLearning } : {}) };
 }
