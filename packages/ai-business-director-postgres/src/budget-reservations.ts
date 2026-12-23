@@ -27,6 +27,7 @@ interface BudgetLockRow {
 interface ReservationRow {
   id: string;
   budget_id: string;
+  policy_id: string;
   action_id: string;
   amount_minor: string | number;
   currency: string;
@@ -158,6 +159,7 @@ export class PostgresBudgetReservationRepository implements BudgetReservationRep
       const row = existing.rows[0];
       if (
         row.budget_id !== request.budgetId ||
+        row.policy_id !== request.policyId ||
         row.action_id !== request.actionId ||
         row.currency !== request.currency ||
         integer(row.amount_minor) !== request.amountMinor
@@ -173,38 +175,60 @@ export class PostgresBudgetReservationRepository implements BudgetReservationRep
       : integer(budget.policy_budget_limit_minor);
     const effectiveLimit = Math.min(budgetLimit, policyLimit);
 
-    const active = await this.connection.query<{ reserved_minor: string | number }>(
-      `SELECT COALESCE(SUM(amount_minor), 0) AS reserved_minor
+    const active = await this.connection.query<{
+      total_reserved_minor: string | number;
+      policy_reserved_minor: string | number;
+    }>(
+      `SELECT
+         COALESCE(SUM(amount_minor), 0) AS total_reserved_minor,
+         COALESCE(SUM(amount_minor) FILTER (WHERE policy_id = $3), 0) AS policy_reserved_minor
        FROM budget_reservations
        WHERE tenant_id = $1 AND budget_id = $2 AND status = 'reserved'`,
-      [context.tenantId, request.budgetId],
+      [context.tenantId, request.budgetId, request.policyId],
+    );
+    const policySpend = await this.connection.query<{ policy_spent_minor: string | number }>(
+      `SELECT COALESCE(SUM(amount_minor), 0) AS policy_spent_minor
+       FROM budget_ledger
+       WHERE tenant_id = $1 AND budget_id = $2 AND policy_id = $3 AND entry_type = 'settle'`,
+      [context.tenantId, request.budgetId, request.policyId],
     );
 
-    const committed = integer(budget.spent_minor) + integer(active.rows[0]?.reserved_minor ?? 0);
+    const committed = integer(budget.spent_minor) + integer(active.rows[0]?.total_reserved_minor ?? 0);
     const projected = committed + request.amountMinor;
-    if (!Number.isSafeInteger(committed) || !Number.isSafeInteger(projected) || projected > effectiveLimit) {
+    const policyCommitted = integer(policySpend.rows[0]?.policy_spent_minor ?? 0) +
+      integer(active.rows[0]?.policy_reserved_minor ?? 0);
+    const policyProjected = policyCommitted + request.amountMinor;
+    if (
+      !Number.isSafeInteger(committed) ||
+      !Number.isSafeInteger(projected) ||
+      !Number.isSafeInteger(policyCommitted) ||
+      !Number.isSafeInteger(policyProjected) ||
+      projected > budgetLimit ||
+      policyProjected > policyLimit
+    ) {
       return { outcome: "denied", reason: "budget_exceeded" };
     }
 
     const inserted = await this.connection.query<{ id: string }>(
       `INSERT INTO budget_reservations
-         (tenant_id, budget_id, action_id, idempotency_key, amount_minor, currency, status)
-       VALUES ($1, $2, $3, $4, $5, $6, 'reserved')
+         (tenant_id, budget_id, policy_id, action_id, idempotency_key, amount_minor, currency, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'reserved')
        RETURNING id`,
-      [context.tenantId, request.budgetId, request.actionId, request.idempotencyKey, request.amountMinor, request.currency],
+      [context.tenantId, request.budgetId, request.policyId, request.actionId, request.idempotencyKey, request.amountMinor, request.currency],
     );
     const reservationId = inserted.rows[0]?.id;
     if (!reservationId) throw new Error("Reservation insert did not return an ID.");
 
     await this.connection.query(
       `INSERT INTO budget_ledger
-         (tenant_id, budget_id, reservation_id, action_id, entry_type, amount_minor, currency, idempotency_key, safe_description)
-       VALUES ($1, $2, $3, $4, 'reserve', $5, $6, $7, $8)`,
+         (tenant_id, budget_id, reservation_id, action_id, policy_id, entry_type, amount_minor, currency, idempotency_key, safe_description)
+       VALUES ($1, $2, $3, $4, $5, 'reserve', $6, $7, $8, $9)`,
       [
         context.tenantId,
         request.budgetId,
         reservationId,
         request.actionId,
+        request.policyId,
         request.amountMinor,
         request.currency,
         idempotencyToken(request.idempotencyKey, "reserve"),
@@ -289,7 +313,7 @@ export class PostgresBudgetReservationRepository implements BudgetReservationRep
 
   private async lockReservation(context: TenantContext, reservationId: string): Promise<LockedReservationRow> {
     const result = await this.connection.query<LockedReservationRow>(
-      `SELECT id, tenant_id, budget_id, action_id, idempotency_key, amount_minor, currency, status
+      `SELECT id, tenant_id, budget_id, policy_id, action_id, idempotency_key, amount_minor, currency, status
        FROM budget_reservations
        WHERE tenant_id = $1 AND id = $2
        FOR UPDATE`,
