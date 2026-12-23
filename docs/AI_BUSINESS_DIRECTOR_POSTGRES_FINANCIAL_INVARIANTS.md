@@ -7,6 +7,7 @@ The migration sequence is:
 3. `003_policy_budget_binding.sql`
 4. `004_financial_currency_and_idempotency_constraints.sql`
 5. `005_tenant_execution_control.sql`
+6. `006_budget_policy_attribution.sql`
 
 Migration 004 adds database-enforced relationships that cannot safely be left
 to application validation alone:
