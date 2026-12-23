@@ -20,6 +20,7 @@ import { PostgresBudgetReservationRepository } from "./budget-reservations";
 import { PostgresIntegrationLifecycleStore } from "./integration-lifecycle";
 import { PostgresOpportunityRepository } from "./opportunities";
 import { PostgresForecastRepository } from "./forecasts";
+import { PostgresForecastLearningService } from "./forecast-learning";
 import type { SqlConnection } from "./sql";
 
 type Row = Record<string, unknown>;
@@ -146,12 +147,14 @@ export class PostgresTenantRepositories implements TenantRepositories {
   readonly integrationLifecycle: PostgresIntegrationLifecycleStore;
   readonly opportunities: PostgresOpportunityRepository;
   readonly forecasts: PostgresForecastRepository;
+  readonly forecastLearning: PostgresForecastLearningService;
 
   constructor(private readonly connection: SqlConnection) {
     this.budgets = new PostgresBudgetReservationRepository(connection);
     this.integrationLifecycle = new PostgresIntegrationLifecycleStore(connection);
     this.opportunities = new PostgresOpportunityRepository(connection);
     this.forecasts = new PostgresForecastRepository(connection);
+    this.forecastLearning = new PostgresForecastLearningService(this.forecasts);
   }
 
   readonly profiles = {
