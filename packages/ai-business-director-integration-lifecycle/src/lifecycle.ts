@@ -250,7 +250,7 @@ export class IntegrationLifecycleManager {
         const next = { ...current, state: "reauthorization_required" as const, lastFailedCheckAt: ctx.now, lastSafeErrorCode: "credential_expired", version: current.version + 1, updatedAt: ctx.now };
         return { next, result: next, audit: { tenantId: ctx.tenantId, integrationId, eventType: "integration.reauthorization_required", occurredAt: ctx.now, safeSummary: "Credential expiry detected; provider access is no longer considered usable.", correlationId: ctx.correlationId } };
       }
-      const state = health === "healthy" ? "connected" as const : health === "degraded" ? "degraded" as const : "reauthorization_required" as const;
+      const state = health === "healthy" ? "connected" as const : health === "degraded" || health === "unavailable" ? "degraded" as const : "reauthorization_required" as const;
       const next = { ...current, state, lastSuccessfulCheckAt: health === "healthy" ? ctx.now : current.lastSuccessfulCheckAt, lastFailedCheckAt: health === "healthy" ? current.lastFailedCheckAt : ctx.now, lastSafeErrorCode: health === "healthy" ? undefined : safeErrorCode ?? "provider_unavailable", version: current.version + 1, updatedAt: ctx.now };
       return { next, result: next, audit: { tenantId: ctx.tenantId, integrationId, eventType: "integration.health_" + health, occurredAt: ctx.now, safeSummary: health === "healthy" ? "Provider health check succeeded." : "Provider health check reported a problem; dependent decisions may be unavailable.", correlationId: ctx.correlationId } };
     });
