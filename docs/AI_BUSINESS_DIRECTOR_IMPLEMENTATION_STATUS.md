@@ -79,7 +79,7 @@ The portable domain foundation and local testable planning/simulation layers can
 ## Owner Console PostgreSQL read adapter
 - Added a read-only PostgreSQL projection for persisted proposals, execution history, integration health, active budget limits, committed reservations and settled spend.
 - The adapter requires a transaction-bound connection from the tenant unit of work and applies explicit tenant predicates alongside database RLS.
-- Integration and failed-execution conditions become owner-visible alerts; sensitive provider payloads and credentials are not queried.
+- Integration and failed-execution conditions become owner-visible alerts; a tenant-scoped recent audit timeline is included with summary redaction. Sensitive provider payloads and credentials are not queried.
 - Opportunity records are deliberately returned as an empty collection until a durable opportunity repository exists; the reader does not fabricate business findings.
 - Scenario cost is shown only when a proposal has exactly one scenario. Multi-scenario proposals do not get a misleading single-number estimate.
 - This is a data adapter, not an owner-facing UI or an authorization/approval endpoint. Authentication, role enforcement and tenant context creation remain responsibilities of the host application.
