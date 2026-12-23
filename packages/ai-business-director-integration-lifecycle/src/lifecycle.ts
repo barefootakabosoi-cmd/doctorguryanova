@@ -262,7 +262,7 @@ export class IntegrationLifecycleManager {
     requireTrustedLifecycleActor(ctx);
     validateSafeErrorCode(safeErrorCode);
     if (!validUtc(ctx.now)) throw new IntegrationLifecycleError("invalid_timestamp", "Lifecycle timestamp must be UTC ISO format.");
-    return this.store.transact(ctx, integrationId, (current) => {
+    return this.store.transact<IntegrationLifecycleRecord>(ctx, integrationId, (current) => {
       if (!current) throw new IntegrationLifecycleError("record_not_found", "Integration lifecycle record was not found.");
       if (current.tenantId !== ctx.tenantId) throw new IntegrationLifecycleError("tenant_mismatch", "Integration is outside the active tenant.");
       if (current.state !== "connected" && current.state !== "degraded") throw new IntegrationLifecycleError("invalid_transition", "Health can be recorded only for an active connection.");
