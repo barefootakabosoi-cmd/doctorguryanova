@@ -48,6 +48,12 @@ describe("SEO research orchestrator", () => {
     const snapshot = await collectSeoResearchSnapshot(request, { registry: empty, now: () => "2026-12-24T12:00:00Z" });
     expect(snapshot.sourceStatus.every((s) => s.status === "unavailable")).toBe(true);
   });
+  it("rejects impossible calendar dates instead of normalizing them", async () => {
+    let called = false;
+    const sources = registry({ keywordSources: async () => { called = true; return []; } });
+    await expect(collectSeoResearchSnapshot({ ...request, startDate: "2026-02-31" }, { registry: sources, now: () => "now" })).rejects.toThrow(/date range/);
+    expect(called).toBe(false);
+  });
   it("excludes records outside the requested observation window", async () => {
     const sources = registry({
       keywordSources: async () => [{ provider: "wordstat", fetchKeywords: async () => [
