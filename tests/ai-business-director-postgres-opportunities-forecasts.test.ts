@@ -3,6 +3,7 @@ import type { TenantContext } from "../packages/ai-business-director-core/src/po
 import type { SqlConnection } from "../packages/ai-business-director-postgres/src/sql";
 import { PostgresOpportunityRepository } from "../packages/ai-business-director-postgres/src/opportunities";
 import { PostgresForecastRepository } from "../packages/ai-business-director-postgres/src/forecasts";
+import { PostgresForecastLearningService } from "../packages/ai-business-director-postgres/src/forecast-learning";
 
 const tenant = "tenant-a";
 const context = {
@@ -120,6 +121,31 @@ describe("PostgresForecastRepository", () => {
     })).rejects.toThrow("eligible forecast");
     expect(connection.query).toHaveBeenCalledTimes(1);
     expect(connection.query).toHaveBeenCalledWith(expect.stringContaining("f.horizon_ends_at <= $6"), expect.any(Array));
+  });
+
+  it("evaluates persisted forecasts against actuals without rewriting history", async () => {
+    const store = {
+      loadEvaluationInputs: vi.fn(async () => ({
+        forecasts: [{
+          id: forecast.id, tenantId: tenant as never, metricKey: forecast.metricKey,
+          unit: forecast.unit, predictedValue: 25, lowerBound: 18, upperBound: 32,
+          confidence: 0.75, issuedAt: forecast.issuedAt, horizonEndsAt: forecast.horizonEndsAt,
+          evidenceReferences: forecast.evidenceReferences, assumptions: forecast.assumptions,
+        }],
+        observations: [{
+          tenantId: tenant as never, forecastId: forecast.id, metricKey: forecast.metricKey,
+          unit: forecast.unit, actualValue: 22, observedAt: "2026-12-21T10:00:00.000Z",
+          sourceReference: "metrica:report-456",
+        }],
+        excludedLegacyForecasts: 2,
+      })),
+    } as unknown as PostgresForecastRepository;
+    const result = await new PostgresForecastLearningService(store).evaluate(context);
+    expect(result.evaluatedCount).toBe(1);
+    expect(result.meanAbsoluteError).toBe(3);
+    expect(result.intervalCoverage).toBe(1);
+    expect(result.excludedLegacyForecasts).toBe(2);
+    expect(store.loadEvaluationInputs).toHaveBeenCalledWith(context, context.now);
   });
 
   it("loads completed forecasts and observations without crossing tenants", async () => {
