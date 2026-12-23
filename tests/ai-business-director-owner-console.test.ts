@@ -5,8 +5,8 @@ const base: OwnerConsoleInput = {
   tenantId: "tenant-a",
   generatedAt: "2026-12-24T10:00:00.000Z",
   opportunities: [
-    { tenantId: "tenant-a", id: "low", title: "Low", priority: 0.2, confidence: 0.8, status: "open", detectedAt: "2026-12-23T10:00:00.000Z" },
-    { tenantId: "tenant-a", id: "high", title: "High", priority: 0.9, confidence: 0.7, status: "open", detectedAt: "2026-12-22T10:00:00.000Z" },
+    { tenantId: "tenant-a", id: "low", title: "Low", impact: 0.2, confidence: 0.8, status: "open", detectedAt: "2026-12-23T10:00:00.000Z" },
+    { tenantId: "tenant-a", id: "high", title: "High", impact: 0.9, confidence: 0.7, status: "open", detectedAt: "2026-12-22T10:00:00.000Z" },
   ],
   proposals: [{ tenantId: "tenant-a", id: "p1", title: "Review", status: "awaiting_approval", createdAt: "2026-12-23T10:00:00.000Z", estimatedCostMinor: 1200, currency: "RUB" }],
   executions: [
@@ -19,7 +19,7 @@ const base: OwnerConsoleInput = {
 };
 
 describe("Owner Console overview", () => {
-  it("creates deterministic overview counts and sorts highest-priority opportunities first", () => {
+  it("creates deterministic overview counts and sorts highest-impact opportunities first", () => {
     const result = buildOwnerConsoleOverview(base);
     expect(result.counts.openOpportunities).toBe(2);
     expect(result.counts.proposalsAwaitingApproval).toBe(1);
