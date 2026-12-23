@@ -70,7 +70,7 @@ const STOP_WORDS = new Set([
 ]);
 
 const TRANSACTIONAL = /\b(записаться|запись|купить|заказать|цена|стоимость|оплатить|заказать|book|buy|price|order)\b/i;
-const COMMERCIAL = /\b(лучший|лучшая|лучшие|сравнение|отзывы|рейтинг|специалист|врач|клиника|услуги|рядом|best|review|compare)\b/i;
+const COMMERCIAL = /\b(лучший|лучшая|лучшие|сравнение|отзывы|рейтинг|специалист|врач|клиник\\w*|услуги|рядом|best|review|compare)\b/i;
 const INFORMATIONAL = /\b(что такое|как|почему|зачем|симптомы|причины|лечение|советы|инструкция|что делать|how|why|what|guide)\b/i;
 const NAVIGATIONAL = /\b(официальный сайт|сайт|личный кабинет|телефон|адрес|контакты|official|login|website)\b/i;
 
