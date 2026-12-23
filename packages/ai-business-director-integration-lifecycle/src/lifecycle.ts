@@ -105,6 +105,16 @@ function requireOwner(ctx: TenantContext): void {
     throw new IntegrationLifecycleError("not_owner", "Only a tenant owner may approve or revoke an integration connection.");
   }
 }
+function requireTrustedLifecycleActor(ctx: TenantContext): void {
+  if (ctx.actor.type !== "owner" && ctx.actor.type !== "system") {
+    throw new IntegrationLifecycleError("not_owner", "Only the owner or trusted system may record provider authorization and health.");
+  }
+}
+function validateSafeErrorCode(value: string | undefined): void {
+  if (value !== undefined && !/^[a-z0-9_.-]{1,64}$/.test(value)) {
+    throw new IntegrationLifecycleError("invalid_transition", "Provider errors must be represented by short redacted codes, not raw messages.");
+  }
+}
 
 function unique(values: readonly string[]): string[] {
   return [...new Set(values)].sort();
@@ -167,6 +177,7 @@ export class IntegrationLifecycleManager {
     provider: string;
     requestedCapabilities: readonly string[];
   }): Promise<ConnectionPlan> {
+    if (!validUtc(ctx.now)) throw new IntegrationLifecycleError("invalid_timestamp", "Lifecycle timestamp must be a valid UTC ISO timestamp.");
     const plan = buildConnectionPlan({
       tenantId: ctx.tenantId, provider: input.provider, catalog: this.catalog,
       requestedCapabilities: input.requestedCapabilities, adapters: this.adapters,
@@ -217,6 +228,8 @@ export class IntegrationLifecycleManager {
     credentialExpiresAt?: string;
     safeErrorCode?: string;
   }): Promise<IntegrationLifecycleRecord> {
+    requireTrustedLifecycleActor(ctx);
+    validateSafeErrorCode(result.safeErrorCode);
     if (!validUtc(ctx.now)) throw new IntegrationLifecycleError("invalid_timestamp", "Lifecycle timestamp must be UTC ISO format.");
     return this.store.transact(ctx, integrationId, (current) => {
       if (!current) throw new IntegrationLifecycleError("record_not_found", "Connection request was not found.");
@@ -241,6 +254,8 @@ export class IntegrationLifecycleManager {
   }
 
   async recordHealth(ctx: TenantContext, integrationId: IntegrationId, health: "healthy" | "degraded" | "unavailable", safeErrorCode?: string): Promise<IntegrationLifecycleRecord> {
+    requireTrustedLifecycleActor(ctx);
+    validateSafeErrorCode(safeErrorCode);
     if (!validUtc(ctx.now)) throw new IntegrationLifecycleError("invalid_timestamp", "Lifecycle timestamp must be UTC ISO format.");
     return this.store.transact(ctx, integrationId, (current) => {
       if (!current) throw new IntegrationLifecycleError("record_not_found", "Integration lifecycle record was not found.");
