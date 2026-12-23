@@ -15,9 +15,12 @@ without coupling the core to a framework or deployment platform.
 ## Implemented
 
 - `PostgresTenantUnitOfWork`: verifies active membership through an injected
-  trusted server-side authorizer, opens a transaction, sets
-  `app.tenant_id` using transaction-local `set_config(..., true)`, commits or
-  rolls back, and always releases the pooled connection.
+  trusted server-side authorizer before acquiring a connection, opens a
+  transaction, sets `app.tenant_id` using transaction-local
+  `set_config(..., true)`, then revalidates and locks the membership/tenant
+  authorization inside the same transaction. The lock is held until commit so
+  concurrent revocation cannot race a protected operation. It commits or rolls
+  back and always releases the pooled connection.
 - `PostgresBudgetReservationRepository`: locks the persisted action and
   budget, revalidates the policy and exact action idempotency key/amount/currency,
   checks active reservations against the effective hard ceiling, then inserts
@@ -36,8 +39,9 @@ The host must:
 1. Supply a real PostgreSQL pool and a trusted membership authorizer.
 2. Ensure membership authorization is performed against a trusted identity
    source, for example a narrowly scoped security-definer function or a
-   dedicated authorization connection. The normal tenant RLS context must not
-   be fabricated from browser input.
+   dedicated authorization connection. The in-transaction revalidation must
+   hold a lock on the active membership and tenant status until commit. The
+   normal tenant RLS context must not be fabricated from browser input.
 3. Build the full `TenantRepositories` factory on the transaction connection.
    The current package implements the transaction boundary and budget
    repository primitive; the remaining profile, integration, policy, approval,
