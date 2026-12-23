@@ -4,7 +4,7 @@ Status: foundation draft; infrastructure adapters are not yet implemented.
 
 ## Execution sequence
 
-1. A tenant-wide execution kill switch is checked before any adapter health check and rechecked inside the authorization transaction. If disabled, no provider call is possible.
+1. A tenant-wide execution kill switch is checked before any adapter health check, rechecked inside the authorization transaction, and checked once more immediately before the provider call. If the final check fails, the action is cancelled and any reservation is released in the same tenant-scoped transaction; no provider call is made.
 2. A trusted server-side caller loads the persisted action inside a tenant-scoped unit of work.
 3. The dispatcher verifies that the action, integration, and capability belong to the same tenant.
 4. The integration must be connected. The registered provider adapter must declare the capability.
