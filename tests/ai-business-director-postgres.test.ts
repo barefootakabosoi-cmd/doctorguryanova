@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { TenantContext, TenantRepositories } from "../packages/ai-business-director-core/src/ports";
 import { PostgresBudgetReservationRepository } from "../packages/ai-business-director-postgres/src/budget-reservations";
 import { PostgresTenantUnitOfWork } from "../packages/ai-business-director-postgres/src/transaction";
+import { PostgresTenantRepositories } from "../packages/ai-business-director-postgres/src/repositories";
 import type { SqlConnection, SqlPool } from "../packages/ai-business-director-postgres/src/sql";
 
 const context: TenantContext = {
@@ -253,5 +254,76 @@ describe("PostgreSQL atomic budget reservation", () => {
 
     await expect(repository.settle(context, "reservation-1", 20001)).rejects.toThrow("exceeds the approved reservation");
     expect(calls.some((call) => call.sql.startsWith("UPDATE") || call.sql.startsWith("INSERT"))).toBe(false);
+  });
+});
+
+describe("PostgreSQL tenant repositories", () => {
+  it("fails closed when no tenant execution-control row exists", async () => {
+    const { connection } = sqlConnection(() => ({ rows: [] }));
+    const repositories = new PostgresTenantRepositories(connection, context);
+
+    await expect(repositories.executionControl.isExecutionEnabled(context)).resolves.toBe(false);
+  });
+
+  it("requires the latest exact-scope approval from an active owner", async () => {
+    const { connection, calls } = sqlConnection((sql) => {
+      if (sql.includes("FROM approvals a")) {
+        return { rows: [{ decision: "approved", valid_until: null }] };
+      }
+      return { rows: [] };
+    });
+    const repositories = new PostgresTenantRepositories(connection, context);
+    const action = {
+      id: "action-1",
+      tenantId: context.tenantId,
+      integrationId: "integration-1",
+      capability: "ads.campaign.update",
+      resourceId: "campaign-1",
+      operation: "set_daily_budget",
+      parameters: { dailyBudgetMinor: 20000 },
+      estimatedCost: { amountMinor: 20000, currency: "RUB" },
+      idempotencyKey: "tenant-1:action-1",
+      fingerprint: "sha256:canonical-action-v1",
+      requestedBy: "ai",
+      createdAt: context.now,
+    } as BusinessAction;
+
+    await expect(repositories.approvals.isApprovedForAction(context, action)).resolves.toBe(true);
+    const approvalQuery = calls.find((call) => call.sql.includes("FROM approvals a"));
+    expect(approvalQuery?.sql).toContain("m.role = 'owner' AND m.status = 'active'");
+    expect(approvalQuery?.sql).toContain("a.action_fingerprint = $2");
+    expect(approvalQuery?.values).toEqual([
+      context.tenantId,
+      action.fingerprint,
+      action.id,
+      action.integrationId,
+      action.capability,
+      action.resourceId,
+    ]);
+  });
+
+  it("rejects expired owner approvals", async () => {
+    const { connection } = sqlConnection((sql) => {
+      if (sql.includes("FROM approvals a")) {
+        return { rows: [{ decision: "approved", valid_until: "2026-12-23T00:00:00.000Z" }] };
+      }
+      return { rows: [] };
+    });
+    const repositories = new PostgresTenantRepositories(connection, context);
+    const action = {
+      id: "action-1",
+      tenantId: context.tenantId,
+      integrationId: "integration-1",
+      capability: "ads.campaign.update",
+      resourceId: "campaign-1",
+      operation: "set_daily_budget",
+      parameters: {},
+      idempotencyKey: "tenant-1:action-1",
+      fingerprint: "sha256:canonical-action-v1",
+      requestedBy: "ai",
+      createdAt: context.now,
+    } as BusinessAction;
+
+    await expect(repositories.approvals.isApprovedForAction(context, action)).resolves.toBe(false);
   });
 });
