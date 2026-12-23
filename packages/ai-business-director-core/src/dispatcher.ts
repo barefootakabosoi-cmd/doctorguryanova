@@ -96,6 +96,9 @@ export async function dispatchBusinessAction(
   dependencies: ActionDispatcherDependencies,
 ): Promise<DispatchResult> {
   const firstRead = await dependencies.unitOfWork.run(context, async (repositories) => {
+    if (!(await repositories.executionControl.isExecutionEnabled(context))) {
+      return { error: "Tenant execution kill switch is active." } as const;
+    }
     const action = await repositories.actions.get(context, actionId);
     if (!action || action.tenantId !== context.tenantId) return { error: "Action not found in this tenant." } as const;
     const integration = await repositories.integrations.get(context, action.integrationId);
@@ -123,6 +126,9 @@ export async function dispatchBusinessAction(
   const prepared = await dependencies.unitOfWork.run(context, async (repositories) => {
     const now = dependencies.now();
     const ctx = { ...context, now };
+    if (!(await repositories.executionControl.isExecutionEnabled(ctx))) {
+      return { outcome: "denied", reason: "Tenant execution kill switch is active." } as const;
+    }
     const action = await repositories.actions.get(ctx, actionId);
     if (!action || action.tenantId !== ctx.tenantId || action.fingerprint !== firstRead.action.fingerprint) {
       return { outcome: "denied", reason: "Action changed or is outside this tenant." } as const;
