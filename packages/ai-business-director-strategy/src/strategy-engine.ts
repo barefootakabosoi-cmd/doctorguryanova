@@ -84,7 +84,7 @@ function validateCandidate(candidate: StrategyCandidate): void {
   if (!Number.isInteger(candidate.durationDays) || candidate.durationDays <= 0) throw new Error("Candidate duration must be a positive whole number of days.");
   if (!candidate.id || !candidate.title || !candidate.currency || !/^[A-Z]{3}$/.test(candidate.currency)) throw new Error("Candidate identity, title and ISO currency code are required.");
   if (!candidate.summary.trim()) throw new Error("Candidate summary is required.");
-  if (candidate.evidence.some((item) => !item.source.trim() || !item.summary.trim() || !/^\\d{4}-\\d{2}-\\d{2}(T.*Z)?$/.test(item.observedAt) || !Number.isFinite(new Date(item.observedAt).getTime()))) throw new Error("Candidate evidence requires a source, summary and valid observation timestamp.");
+  if (candidate.evidence.some((item) => !item.source.trim() || !item.summary.trim() || !/^\d{4}-\d{2}-\d{2}(T.*Z)?$/.test(item.observedAt) || !Number.isFinite(new Date(item.observedAt).getTime()))) throw new Error("Candidate evidence requires a source, summary and valid observation timestamp.");
 }
 export function rankStrategicOptions(input: {
   tenantId: TenantId;
