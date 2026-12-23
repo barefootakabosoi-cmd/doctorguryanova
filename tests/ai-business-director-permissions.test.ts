@@ -63,7 +63,7 @@ describe("AI Business Director permission engine", () => {
     expect(evaluateActionPermission(action, [{ ...policy, revokedAt: context.now }], context).outcome).toBe("deny");
     expect(evaluateActionPermission(action, [{ ...policy, enabled: false }], context).outcome).toBe("deny");
     expect(evaluateActionPermission({ ...action, resourceId: "another-campaign" }, [policy], context).outcome).toBe("deny");
-    expect(evaluateActionPermission({ ...action, estimatedCost: { amountMinor: 1000, currency: "EUR" as typeof action.estimatedCost.currency } }, [policy], context).outcome).toBe("deny");
+    expect(evaluateActionPermission({ ...action, estimatedCost: { amountMinor: 1000, currency: "EUR" as CurrencyCode } }, [policy], context).outcome).toBe("deny");
   });
 
   it("requires owner approval above a separate threshold while preserving the hard ceiling", () => {
