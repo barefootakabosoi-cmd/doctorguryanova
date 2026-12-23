@@ -59,6 +59,8 @@ export interface PermissionPolicy {
   maxAmount?: Money;
   /** Above this per-action amount, require owner approval; maxAmount remains a hard ceiling. */
   approvalThreshold?: Money;
+  /** Concrete tenant budget reserved transactionally when this policy authorizes spend. */
+  budgetId?: string;
   /** Maximum cumulative spend authorized by this policy for its validity window. */
   budgetLimit?: Money;
   validFrom: ISODateTime;
