@@ -151,7 +151,7 @@ describe("PostgreSQL atomic budget reservation", () => {
     expect(budgetLockIndex).toBeLessThan(reservationInsertIndex);
     expect(reservationInsertIndex).toBeLessThan(ledgerInsertIndex);
     expect(calls[ledgerInsertIndex].sql).toContain("'reserve'");
-    expect(calls[ledgerInsertIndex].values?.[4]).toBe(20000);
+    expect(calls[ledgerInsertIndex].values?.[5]).toBe(20000);
   });
 
   it("rejects an action whose persisted idempotency key differs from the request", async () => {
@@ -213,8 +213,8 @@ describe("PostgreSQL atomic budget reservation", () => {
     await repository.settle(context, "reservation-1", 15000);
 
     expect(calls.some((call) => call.sql.includes("UPDATE budgets SET spent_minor = spent_minor +") && call.values?.[2] === 15000)).toBe(true);
-    expect(calls.some((call) => call.sql.includes("entry_type") && call.values?.[4] === "settle" && call.values?.[5] === 15000)).toBe(true);
-    expect(calls.some((call) => call.sql.includes("entry_type") && call.values?.[4] === "release" && call.values?.[5] === 5000)).toBe(true);
+    expect(calls.some((call) => call.sql.includes("entry_type") && call.values?.[5] === "settle" && call.values?.[6] === 15000)).toBe(true);
+    expect(calls.some((call) => call.sql.includes("entry_type") && call.values?.[5] === "release" && call.values?.[6] === 5000)).toBe(true);
   });
 
   it("treats identical settlement retries as idempotent but rejects conflicting amounts", async () => {
