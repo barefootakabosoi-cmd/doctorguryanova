@@ -145,7 +145,8 @@ describe("PostgreSQL atomic budget reservation", () => {
     expect(actionLockIndex).toBeLessThan(budgetLockIndex);
     expect(budgetLockIndex).toBeLessThan(reservationInsertIndex);
     expect(reservationInsertIndex).toBeLessThan(ledgerInsertIndex);
-    expect(calls[ledgerInsertIndex].values?.[4]).toBe("reserve");
+    expect(calls[ledgerInsertIndex].sql).toContain("'reserve'");
+    expect(calls[ledgerInsertIndex].values?.[4]).toBe(20000);
   });
 
   it("rejects an action whose persisted idempotency key differs from the request", async () => {
