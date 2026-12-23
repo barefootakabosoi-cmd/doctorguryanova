@@ -69,6 +69,7 @@ function setup(overrides: {
   capability?: Partial<IntegrationInstance["capabilities"][number]>;
   execute?: () => Promise<{ providerRequestId: string; safeSummary: string; actualCost?: { amountMinor: number; currency: CurrencyCode } }>;
   verified?: boolean;
+  reservationAlreadyExists?: boolean;
 } = {}) {
   const execution: ActionExecution = {
     id: "execution-1" as ActionExecution["id"],
@@ -92,7 +93,9 @@ function setup(overrides: {
     policies: { listActive: vi.fn(async () => [policy]) },
     approvals: { isApprovedForAction: vi.fn(async () => overrides.approved ?? false) },
     budgets: {
-      reserve: vi.fn(async () => ({ outcome: "reserved" as const, reservationId: "reservation-1" })),
+      reserve: vi.fn(async () => overrides.reservationAlreadyExists
+        ? ({ outcome: "already_reserved" as const, reservationId: "reservation-1" })
+        : ({ outcome: "reserved" as const, reservationId: "reservation-1" })),
       settle: vi.fn(async () => undefined),
       release: vi.fn(async () => undefined),
     },
@@ -166,6 +169,15 @@ describe("AI Business Director action dispatcher", () => {
 
     expect(result.outcome).toBe("denied");
     expect(state.execute).not.toHaveBeenCalled();
+  });
+
+  it("does not execute again when an idempotent reservation already exists", async () => {
+    const state = setup({ reservationAlreadyExists: true });
+    const result = await dispatchBusinessAction(action.id, context, state.dependencies);
+
+    expect(result.outcome).toBe("denied");
+    expect(state.execute).not.toHaveBeenCalled();
+    expect(state.repos.budgets.release).not.toHaveBeenCalled();
   });
 
   it("holds the reservation when provider outcome is unknown", async () => {
