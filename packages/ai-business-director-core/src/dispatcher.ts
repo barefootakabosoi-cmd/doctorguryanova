@@ -227,6 +227,35 @@ export async function dispatchBusinessAction(
   if (prepared.outcome !== "prepared") return prepared;
 
   const ready = prepared.prepared;
+
+  // The kill switch may be activated after the authorization transaction commits.
+  // Recheck immediately before the external side effect; if stopped, cancel and
+  // release the reservation atomically because no provider call has been made.
+  const executionStillEnabled = await dependencies.unitOfWork.run(context, async (repositories) => {
+    if (await repositories.executionControl.isExecutionEnabled(context)) return true;
+
+    if (ready.reservationId) {
+      await repositories.budgets.release(context, ready.reservationId, "kill_switch_activated_before_provider_call");
+    }
+    await repositories.executions.transition(
+      context,
+      ready.execution.id,
+      ["running"],
+      "cancelled",
+      { ...ready.execution, status: "cancelled", finishedAt: dependencies.now(), errorCode: "tenant_execution_kill_switch" },
+    );
+    await repositories.actions.transition(context, ready.action.id, ["running"], "cancelled");
+    await repositories.audit.append(
+      context,
+      auditEvent(context, dependencies, ready.action.id, "action.cancelled", "Tenant kill switch activated before provider call; reservation released."),
+    );
+    return false;
+  });
+
+  if (!executionStillEnabled) {
+    return { outcome: "denied", reason: "Tenant execution kill switch activated before provider call." };
+  }
+
   const request: AdapterExecutionRequest = {
     tenantId: context.tenantId,
     action: ready.action,
