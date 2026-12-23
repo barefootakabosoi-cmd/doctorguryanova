@@ -1,0 +1,209 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+MIGRATIONS_DIR="$ROOT_DIR/packages/ai-business-director-core/migrations"
+
+for migration in \
+  001_initial_tenant_schema.sql \
+  002_budget_ledger_and_audit_guards.sql \
+  003_policy_budget_binding.sql \
+  004_financial_currency_and_idempotency_constraints.sql \
+  005_tenant_execution_control.sql \
+  006_budget_policy_attribution.sql
+do
+  echo "Applying $migration"
+  psql -v ON_ERROR_STOP=1 -f "$MIGRATIONS_DIR/$migration"
+done
+
+echo "Checking tenant constraints, financial invariants, immutable records, and RLS"
+
+psql -v ON_ERROR_STOP=1 <<'SQL'
+INSERT INTO tenants (slug, display_name) VALUES ('ci-tenant-a', 'CI Tenant A') RETURNING id AS tenant_a \gset
+INSERT INTO tenants (slug, display_name) VALUES ('ci-tenant-b', 'CI Tenant B') RETURNING id AS tenant_b \gset
+
+INSERT INTO owners (external_subject, display_name) VALUES ('ci-owner-a', 'CI Owner A') RETURNING id AS owner_a \gset
+INSERT INTO owners (external_subject, display_name) VALUES ('ci-owner-b', 'CI Owner B') RETURNING id AS owner_b \gset
+
+INSERT INTO tenant_memberships (tenant_id, owner_id, role, status)
+VALUES (:'tenant_a'::uuid, :'owner_a'::uuid, 'owner', 'active');
+INSERT INTO tenant_memberships (tenant_id, owner_id, role, status)
+VALUES (:'tenant_b'::uuid, :'owner_b'::uuid, 'owner', 'active');
+
+INSERT INTO business_profiles (tenant_id, industry, currency, timezone)
+VALUES (:'tenant_a'::uuid, 'test', 'RUB', 'Europe/Moscow');
+INSERT INTO business_profiles (tenant_id, industry, currency, timezone)
+VALUES (:'tenant_b'::uuid, 'test', 'EUR', 'Europe/Berlin');
+
+INSERT INTO integration_instances
+  (tenant_id, provider, display_name, status, capabilities, connected_at)
+VALUES
+  (:'tenant_a'::uuid, 'demo-ads', 'CI Demo Ads', 'connected', '[]'::jsonb, now())
+RETURNING id AS integration_a \gset
+
+INSERT INTO budgets
+  (tenant_id, name, scope, limit_minor, currency, period_start, period_end)
+VALUES
+  (:'tenant_a'::uuid, 'CI budget', 'tenant', 100000, 'RUB', now() - interval '1 day', now() + interval '30 days')
+RETURNING id AS budget_a \gset
+
+INSERT INTO permission_policies
+  (tenant_id, integration_id, capability, resource_pattern, enabled, approval_mode,
+   budget_limit_minor, currency, valid_from, created_by, budget_id)
+VALUES
+  (:'tenant_a'::uuid, :'integration_a'::uuid, 'ads.campaign.update', 'campaign-*',
+   true, 'never', 80000, 'RUB', now() - interval '1 day', :'owner_a'::uuid, :'budget_a'::uuid)
+RETURNING id AS policy_a \gset
+
+INSERT INTO business_actions
+  (tenant_id, integration_id, capability, resource_id, operation, parameters,
+   estimated_amount_minor, currency, idempotency_key, action_fingerprint, requested_by, status)
+VALUES
+  (:'tenant_a'::uuid, :'integration_a'::uuid, 'ads.campaign.update', 'campaign-ci',
+   'set_daily_budget', '{"dailyBudgetMinor":20000}'::jsonb,
+   20000, 'RUB', 'ci-tenant-a:action-1', 'sha256:ci-action-1', 'ai', 'proposed')
+RETURNING id AS action_a \gset
+
+INSERT INTO budget_reservations
+  (tenant_id, budget_id, policy_id, action_id, idempotency_key, amount_minor, currency, status)
+VALUES
+  (:'tenant_a'::uuid, :'budget_a'::uuid, :'policy_a'::uuid, :'action_a'::uuid,
+   'ci-tenant-a:action-1', 20000, 'RUB', 'reserved')
+RETURNING id AS reservation_a \gset
+
+INSERT INTO budget_ledger
+  (tenant_id, budget_id, reservation_id, action_id, policy_id, entry_type,
+   amount_minor, currency, idempotency_key, safe_description)
+VALUES
+  (:'tenant_a'::uuid, :'budget_a'::uuid, :'reservation_a'::uuid, :'action_a'::uuid,
+   :'policy_a'::uuid, 'reserve', 20000, 'RUB', 'ci-ledger-reserve-1', 'CI reservation');
+
+-- Currency mismatch must fail at the composite budget/currency foreign key.
+INSERT INTO business_actions
+  (tenant_id, integration_id, capability, resource_id, operation, parameters,
+   estimated_amount_minor, currency, idempotency_key, action_fingerprint, requested_by, status)
+VALUES
+  (:'tenant_a'::uuid, :'integration_a'::uuid, 'ads.campaign.update', 'campaign-ci-2',
+   'set_daily_budget', '{}'::jsonb, 1000, 'USD', 'ci-tenant-a:action-2',
+   'sha256:ci-action-2', 'ai', 'proposed')
+RETURNING id AS action_currency_mismatch \gset
+
+DO $$
+BEGIN
+  BEGIN
+    INSERT INTO budget_reservations
+      (tenant_id, budget_id, policy_id, action_id, idempotency_key, amount_minor, currency, status)
+    VALUES
+      (:'tenant_a'::uuid, :'budget_a'::uuid, :'policy_a'::uuid, :'action_currency_mismatch'::uuid,
+       'ci-tenant-a:action-2', 1000, 'USD', 'reserved');
+    RAISE EXCEPTION 'currency mismatch was not rejected';
+  EXCEPTION WHEN foreign_key_violation THEN
+    NULL;
+  END;
+END $$;
+
+-- Reservation idempotency key must match the persisted action key.
+DO $$
+BEGIN
+  BEGIN
+    INSERT INTO budget_reservations
+      (tenant_id, budget_id, policy_id, action_id, idempotency_key, amount_minor, currency, status)
+    VALUES
+      (:'tenant_a'::uuid, :'budget_a'::uuid, :'policy_a'::uuid, :'action_a'::uuid,
+       'ci-wrong-idempotency-key', 1000, 'RUB', 'reserved');
+    RAISE EXCEPTION 'action idempotency mismatch was not rejected';
+  EXCEPTION WHEN foreign_key_violation THEN
+    NULL;
+  END;
+END $$;
+
+-- One reservation cannot have two reserve ledger postings.
+DO $$
+BEGIN
+  BEGIN
+    INSERT INTO budget_ledger
+      (tenant_id, budget_id, reservation_id, action_id, policy_id, entry_type,
+       amount_minor, currency, idempotency_key, safe_description)
+    VALUES
+      (:'tenant_a'::uuid, :'budget_a'::uuid, :'reservation_a'::uuid, :'action_a'::uuid,
+       :'policy_a'::uuid, 'reserve', 20000, 'RUB', 'ci-ledger-reserve-duplicate',
+       'must be rejected');
+    RAISE EXCEPTION 'duplicate reserve ledger posting was not rejected';
+  EXCEPTION WHEN unique_violation THEN
+    NULL;
+  END;
+END $$;
+
+INSERT INTO audit_events
+  (tenant_id, actor_type, actor_id, event_type, entity_type, entity_id, safe_summary, correlation_id)
+VALUES
+  (:'tenant_a'::uuid, 'owner', :'owner_a', 'ci.test', 'tenant', :'tenant_a',
+   'CI immutable audit event', 'ci-correlation');
+
+DO $$
+BEGIN
+  BEGIN
+    UPDATE budget_ledger SET safe_description = 'tampered'
+    WHERE tenant_id = :'tenant_a'::uuid AND idempotency_key = 'ci-ledger-reserve-1';
+    RAISE EXCEPTION 'budget ledger mutation was not rejected';
+  EXCEPTION WHEN SQLSTATE '55000' THEN
+    NULL;
+  END;
+  BEGIN
+    UPDATE audit_events SET safe_summary = 'tampered'
+    WHERE tenant_id = :'tenant_a'::uuid AND event_type = 'ci.test';
+    RAISE EXCEPTION 'audit event mutation was not rejected';
+  EXCEPTION WHEN SQLSTATE '55000' THEN
+    NULL;
+  END;
+END $$;
+
+CREATE ROLE ai_bd_runtime NOLOGIN NOBYPASSRLS;
+GRANT USAGE ON SCHEMA public TO ai_bd_runtime;
+GRANT SELECT ON tenants TO ai_bd_runtime;
+GRANT SELECT ON tenant_memberships TO ai_bd_runtime;
+GRANT SELECT, INSERT, UPDATE ON business_profiles, integration_instances,
+  permission_policies, budgets, proposals, approvals, business_actions,
+  action_executions, forecasts, actual_results, memory_records,
+  budget_reservations, tenant_execution_controls TO ai_bd_runtime;
+GRANT SELECT, INSERT ON budget_ledger, audit_events TO ai_bd_runtime;
+
+SELECT set_config('ci.tenant_b', :'tenant_b', false);
+
+BEGIN;
+SET LOCAL ROLE ai_bd_runtime;
+SELECT set_config('app.tenant_id', :'tenant_a', true);
+
+DO $$
+DECLARE visible_tenants integer;
+DECLARE visible_profiles integer;
+BEGIN
+  SELECT count(*) INTO visible_tenants FROM tenants;
+  IF visible_tenants <> 1 THEN
+    RAISE EXCEPTION 'tenant RLS leak: expected 1 tenant, saw %', visible_tenants;
+  END IF;
+
+  SELECT count(*) INTO visible_profiles FROM business_profiles;
+  IF visible_profiles <> 1 THEN
+    RAISE EXCEPTION 'business profile RLS leak: expected 1 row, saw %', visible_profiles;
+  END IF;
+
+  SELECT count(*) INTO visible_profiles
+  FROM business_profiles
+  WHERE tenant_id = current_setting('ci.tenant_b')::uuid;
+  IF visible_profiles <> 0 THEN
+    RAISE EXCEPTION 'cross-tenant profile became visible';
+  END IF;
+
+  BEGIN
+    INSERT INTO memory_records (tenant_id, memory_type, content, observed_at)
+    VALUES (current_setting('ci.tenant_b')::uuid, 'business', '{}'::jsonb, now());
+    RAISE EXCEPTION 'cross-tenant insert was not rejected by RLS';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END $$;
+ROLLBACK;
+
+SELECT 'PostgreSQL migrations, financial constraints, immutable records, and tenant RLS passed.' AS result;
+SQL
