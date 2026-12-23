@@ -59,10 +59,11 @@ class MemoryVault implements OAuthSecretVault {
 function setup(grantedScopes = ["read:account"]) {
   const sessions = new MemorySessions();
   const secrets = new MemoryVault();
+  let randomCalls = 0;
   const broker = new OAuthAuthorizationBroker({
     sessions, secrets,
     crypto: {
-      randomBase64Url: async (bytes) => bytes === 32 ? (secrets.verifiers.size === 0 ? "S".repeat(43) : "V".repeat(43)) : "",
+      randomBase64Url: async (bytes) => bytes === 32 ? (++randomCalls === 1 ? "S".repeat(43) : "V".repeat(43)) : "",
       sha256Base64Url: async () => "H".repeat(43),
     },
     exchanger: {
