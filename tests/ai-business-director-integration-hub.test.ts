@@ -116,8 +116,9 @@ describe("IntegrationHub", () => {
     };
     const f = fixture({ credentials: vault });
     try {
-      await f.hub.resolve(context, integrationA, "ads.campaign.read");
-      throw new Error("Expected resolution to fail.");
+      const resolved = await f.hub.resolve(context, integrationA, "ads.campaign.read");
+      await resolved.adapter.healthCheck(tenantA, integrationA);
+      throw new Error("Expected credential resolution to fail.");
     } catch (error) {
       expect(error).toBeInstanceOf(IntegrationHubError);
       expect((error as Error).message).not.toContain("secret-value");
