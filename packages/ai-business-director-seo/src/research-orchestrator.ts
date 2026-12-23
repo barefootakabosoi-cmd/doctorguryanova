@@ -1,4 +1,3 @@
-import type { TenantId } from "../../ai-business-director-core/src/contracts";
 import type {
   KeywordResearchSource,
   SearchPerformanceRecord,
