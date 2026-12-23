@@ -48,6 +48,17 @@ describe("SEO research orchestrator", () => {
     const snapshot = await collectSeoResearchSnapshot(request, { registry: empty, now: () => "2026-12-24T12:00:00Z" });
     expect(snapshot.sourceStatus.every((s) => s.status === "unavailable")).toBe(true);
   });
+  it("excludes records outside the requested observation window", async () => {
+    const sources = registry({
+      keywordSources: async () => [{ provider: "wordstat", fetchKeywords: async () => [
+        { id: "inside", query: "невролог", source: "wordstat", observedAt: "2026-12-20", searchVolume: 10 },
+        { id: "outside", query: "невролог цена", source: "wordstat", observedAt: "2026-11-20", searchVolume: 20 },
+      ] }],
+    });
+    const snapshot = await collectSeoResearchSnapshot(request, { registry: sources, now: () => "2026-12-24T12:00:00Z" });
+    expect(snapshot.keywordRecords.map((row) => row.id)).toEqual(["inside"]);
+    expect(snapshot.sourceStatus.find((s) => s.provider === "wordstat")?.status).toBe("partial");
+  });
   it("rejects malformed or reversed date ranges before calling sources", async () => {
     let called = false;
     const sources = registry({ keywordSources: async () => { called = true; return []; } });
