@@ -141,10 +141,7 @@ function mapProposal(row: Row): BusinessProposal {
 export class PostgresTenantRepositories implements TenantRepositories {
   readonly budgets: PostgresBudgetReservationRepository;
 
-  constructor(
-    private readonly connection: SqlConnection,
-    private readonly context: TenantContext,
-  ) {
+  constructor(private readonly connection: SqlConnection) {
     this.budgets = new PostgresBudgetReservationRepository(connection);
   }
 
@@ -388,6 +385,6 @@ export class PostgresTenantRepositories implements TenantRepositories {
 }
 
 export function createPostgresTenantRepositoryFactory() {
-  return (connection: SqlConnection, context: TenantContext): TenantRepositories =>
-    new PostgresTenantRepositories(connection, context);
+  return (connection: SqlConnection): TenantRepositories =>
+    new PostgresTenantRepositories(connection);
 }
