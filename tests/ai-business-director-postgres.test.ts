@@ -63,7 +63,10 @@ describe("PostgreSQL tenant transaction boundary", () => {
       release: vi.fn(() => order.push("RELEASE")),
     } as unknown as SqlConnection;
     const pool: SqlPool = { connect: vi.fn(async () => { order.push("CONNECT"); return connection; }) };
-    const membership = { assertActiveMembership: vi.fn(async () => { order.push("AUTH"); }) };
+    const membership = {
+      assertActiveMembership: vi.fn(async () => { order.push("AUTH"); }),
+      assertActiveMembershipInTransaction: vi.fn(async () => { order.push("AUTH_IN_TX"); }),
+    };
     const repositories = {} as TenantRepositories;
     const uow = new PostgresTenantUnitOfWork(pool, membership, () => repositories);
 
@@ -79,6 +82,7 @@ describe("PostgreSQL tenant transaction boundary", () => {
       "CONNECT",
       "BEGIN",
       "SELECT set_config('app.tenant_id', $1, true)",
+      "AUTH_IN_TX",
       "CALLBACK",
       "COMMIT",
       "RELEASE",
@@ -100,7 +104,10 @@ describe("PostgreSQL tenant transaction boundary", () => {
       release: vi.fn(),
     } as unknown as SqlConnection;
     const pool: SqlPool = { connect: vi.fn(async () => connection) };
-    const membership = { assertActiveMembership: vi.fn(async () => undefined) };
+    const membership = {
+      assertActiveMembership: vi.fn(async () => undefined),
+      assertActiveMembershipInTransaction: vi.fn(async () => undefined),
+    };
     const uow = new PostgresTenantUnitOfWork(pool, membership, () => ({} as TenantRepositories));
 
     await expect(uow.run(context, async () => { throw new Error("test failure"); })).rejects.toThrow("test failure");
