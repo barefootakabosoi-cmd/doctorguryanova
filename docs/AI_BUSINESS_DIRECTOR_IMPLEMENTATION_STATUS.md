@@ -73,3 +73,5 @@ The portable domain foundation and local testable planning/simulation layers can
 - This is not a production worker, durable scheduler, real provider execution or persistent audit trail.
 
 - **Proposal generation**: the end-to-end cycle now creates a BusinessProposal draft from the selected opportunity and strategy, requiring owner-defined success metrics and stop conditions. It remains draft and is never auto-approved.
+
+- **Cycle proposal persistence adapter**: stores the cycle's draft proposal through the host's tenant-scoped PostgreSQL unit-of-work port, appends a safe audit event, rejects cross-tenant contexts and conflicting IDs, and is idempotent for a canonical matching draft. It does not approve or execute the proposal.
