@@ -12,6 +12,7 @@ const integrationId = "integration-a" as IntegrationId;
 const now = "2026-12-24T01:00:00Z";
 const owner: TenantContext = { tenantId, actor: { type: "owner", id: "owner-a" }, correlationId: "corr-a", now };
 const member: TenantContext = { ...owner, actor: { type: "member", id: "member-a" } };
+const system: TenantContext = { ...owner, actor: { type: "system", id: "trusted-callback" } };
 class MemoryStore implements IntegrationLifecycleStore {
   record: IntegrationLifecycleRecord | null = null;
   events: LifecycleAuditEvent[] = [];
@@ -69,8 +70,17 @@ describe("integration lifecycle manager", () => {
     const manager = new IntegrationLifecycleManager(store, liveCatalog, adapterAvailable);
     await manager.requestConnection(owner, { integrationId, provider: "google-search-console", requestedCapabilities: ["seo.search-performance.read"] });
     await manager.approveConnection(owner, integrationId, ["webmasters.readonly"]);
-    await expect(manager.recordAuthorization(owner, integrationId, { outcome: "connected", grantedScopes: [] })).rejects.toMatchObject({ code: "scope_mismatch" });
-    await expect(manager.recordAuthorization(owner, integrationId, { outcome: "connected", grantedScopes: ["webmasters.readonly", "unapproved.write"] })).rejects.toMatchObject({ code: "scope_mismatch" });
+    await expect(manager.recordAuthorization(system, integrationId, { outcome: "connected", grantedScopes: [] })).rejects.toMatchObject({ code: "scope_mismatch" });
+    await expect(manager.recordAuthorization(system, integrationId, { outcome: "connected", grantedScopes: ["webmasters.readonly", "unapproved.write"] })).rejects.toMatchObject({ code: "scope_mismatch" });
+  });
+
+  it("does not allow a browser owner to forge provider authorization or health results", async () => {
+    const store = new MemoryStore();
+    const manager = new IntegrationLifecycleManager(store, liveCatalog, adapterAvailable);
+    await manager.requestConnection(owner, { integrationId, provider: "google-search-console", requestedCapabilities: ["seo.search-performance.read"] });
+    await manager.approveConnection(owner, integrationId, ["webmasters.readonly"]);
+    await expect(manager.recordAuthorization(owner, integrationId, { outcome: "connected", grantedScopes: ["webmasters.readonly"] })).rejects.toMatchObject({ code: "not_owner" });
+    await expect(manager.recordHealth(owner, integrationId, "healthy")).rejects.toMatchObject({ code: "not_owner" });
   });
 
   it("tracks connection health and forces reauthorization after credential expiry", async () => {
@@ -78,11 +88,11 @@ describe("integration lifecycle manager", () => {
     const manager = new IntegrationLifecycleManager(store, liveCatalog, adapterAvailable);
     await manager.requestConnection(owner, { integrationId, provider: "google-search-console", requestedCapabilities: ["seo.search-performance.read"] });
     await manager.approveConnection(owner, integrationId, ["webmasters.readonly"]);
-    await manager.recordAuthorization(owner, integrationId, { outcome: "connected", grantedScopes: ["webmasters.readonly"], credentialExpiresAt: "2026-12-25T01:00:00Z" });
-    const degraded = await manager.recordHealth(owner, integrationId, "degraded", "rate_limited");
+    await manager.recordAuthorization(system, integrationId, { outcome: "connected", grantedScopes: ["webmasters.readonly"], credentialExpiresAt: "2026-12-25T01:00:00Z" });
+    const degraded = await manager.recordHealth(system, integrationId, "degraded", "rate_limited");
     expect(degraded.state).toBe("degraded");
     const expiredCtx = { ...owner, now: "2026-12-26T01:00:00Z" };
-    const expired = await manager.recordHealth(expiredCtx, integrationId, "healthy");
+    const expired = await manager.recordHealth({ ...system, now: expiredCtx.now }, integrationId, "healthy");
     expect(expired.state).toBe("reauthorization_required");
     expect(expired.lastSafeErrorCode).toBe("credential_expired");
   });
@@ -92,7 +102,7 @@ describe("integration lifecycle manager", () => {
     const manager = new IntegrationLifecycleManager(store, liveCatalog, adapterAvailable);
     await manager.requestConnection(owner, { integrationId, provider: "google-search-console", requestedCapabilities: ["seo.search-performance.read"] });
     await manager.approveConnection(owner, integrationId, ["webmasters.readonly"]);
-    await manager.recordAuthorization(owner, integrationId, { outcome: "connected", grantedScopes: ["webmasters.readonly"] });
+    await manager.recordAuthorization(system, integrationId, { outcome: "connected", grantedScopes: ["webmasters.readonly"] });
     await expect(manager.disconnect(member, integrationId)).rejects.toMatchObject({ code: "not_owner" });
     const disconnected = await manager.disconnect(owner, integrationId);
     expect(disconnected.state).toBe("disconnected");
