@@ -81,6 +81,7 @@ function setup(overrides: {
     attempt: 1,
     startedAt: context.now,
   };
+  let killSwitchChecks = 0;
   const repos = {
     actions: {
       get: vi.fn(async () => action),
@@ -109,7 +110,8 @@ function setup(overrides: {
     audit: { append: vi.fn(async () => undefined) },
     executionControl: { isExecutionEnabled: vi.fn(async () => {
       if (overrides.executionStopsBeforeProvider) {
-        return (repos.executionControl.isExecutionEnabled as ReturnType<typeof vi.fn>).mock.calls.length <= 2;
+        killSwitchChecks += 1;
+        return killSwitchChecks <= 2;
       }
       return overrides.executionEnabled ?? true;
     }) },
