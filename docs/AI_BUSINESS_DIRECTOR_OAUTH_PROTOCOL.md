@@ -2,7 +2,7 @@
 
 ## Implemented protocol boundary
 
-The integration-lifecycle package now contains an authorization-code OAuth broker with PKCE S256. It is provider-agnostic and uses ports for cryptographic entropy, single-use state persistence, encrypted temporary-secret storage, token storage and provider-specific code exchange.
+The integration-lifecycle package now contains an authorization-code OAuth broker with PKCE S256 and a Web Crypto implementation for cryptographic entropy and SHA-256. It is provider-agnostic and uses ports for single-use state persistence, encrypted temporary-secret storage, token storage and provider-specific code exchange.
 
 ### Start authorization
 
@@ -35,7 +35,7 @@ The integration-lifecycle package now contains an authorization-code OAuth broke
 
 ## Explicit non-goals / not yet implemented
 
-- No production cryptographic provider, PostgreSQL session store, encrypted credential vault, OAuth callback route or provider code exchanger is included yet.
+- No PostgreSQL session store, encrypted credential vault, OAuth callback route or provider code exchanger is included yet. The included Web Crypto primitive is production-capable but still requires runtime deployment validation.
 - No actual OAuth provider is marked live in the connector catalog. Every provider remains `catalog_only`.
 - No token refresh, provider-side token revocation, account/property selection or external API read is implemented.
 - OAuth completion must be followed by a trusted lifecycle authorization result and provider health check before Discovery Planner may treat the integration as usable.
@@ -44,7 +44,7 @@ The integration-lifecycle package now contains an authorization-code OAuth broke
 ## Security review checklist before first live provider
 
 - Implement database-backed atomic single-use state consumption with expiry and tenant binding.
-- Implement a production crypto adapter using a vetted runtime crypto API.
+- Deploy `WebCryptoOAuthCrypto` only in a runtime with a secure Web Crypto implementation; retain runtime self-tests and secure deployment configuration.
 - Implement encrypted vault storage, key rotation, temporary verifier expiry and tenant-scoped credential resolution.
 - Bind callback to exact provider, client ID, issuer (where supported), redirect URI, owner-approved capability and scopes.
 - Add rate limiting, callback abuse telemetry, safe audit events and cleanup for abandoned sessions.
