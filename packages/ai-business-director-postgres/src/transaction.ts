@@ -36,6 +36,7 @@ export class PostgresTenantUnitOfWork implements TenantUnitOfWork {
         "SELECT set_config('app.tenant_id', $1, true)",
         [context.tenantId],
       );
+      await this.membership.assertActiveMembershipInTransaction(context, connection);
 
       const repositories = this.repositoriesFor(connection, context);
       const result = await callback(repositories);
