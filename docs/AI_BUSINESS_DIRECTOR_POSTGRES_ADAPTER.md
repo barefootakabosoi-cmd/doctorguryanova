@@ -61,10 +61,13 @@ Unit tests cover tenant transaction setup/rollback, reservation lock ordering,
 budget ceiling checks, persisted action binding, partial settlement, and
 idempotency conflicts.
 
-A disposable PostgreSQL integration suite is still required to validate the
-actual SQL, RLS behavior, concurrent reservation contention, transaction
-rollback, and cross-tenant access denial. These migrations have not been
-applied to production and no live provider is connected.
+A disposable PostgreSQL 16 service is now provisioned in GitHub Actions. The CI
+validation script applies migrations 001–006 and checks schema creation,
+financial currency/idempotency constraints, duplicate ledger protection,
+immutable audit/ledger triggers, and tenant RLS read/write isolation. This is
+SQL/schema validation; concurrent repository calls and the TypeScript adapter
+against a live database still require a dedicated integration suite. These
+migrations have not been applied to production and no live provider is connected.
 
 ## Exact owner approval scope
 
