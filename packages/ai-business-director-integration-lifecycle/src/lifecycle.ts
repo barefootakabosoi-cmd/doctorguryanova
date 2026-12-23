@@ -106,8 +106,8 @@ function requireOwner(ctx: TenantContext): void {
   }
 }
 function requireTrustedLifecycleActor(ctx: TenantContext): void {
-  if (ctx.actor.type !== "owner" && ctx.actor.type !== "system") {
-    throw new IntegrationLifecycleError("not_owner", "Only the owner or trusted system may record provider authorization and health.");
+  if (ctx.actor.type !== "system") {
+    throw new IntegrationLifecycleError("not_owner", "Only a trusted system callback may record provider authorization and health.");
   }
 }
 function validateSafeErrorCode(value: string | undefined): void {
