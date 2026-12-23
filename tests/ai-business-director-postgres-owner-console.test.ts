@@ -34,6 +34,11 @@ describe("PostgresOwnerConsoleReader", () => {
           occurred_at: "2026-12-24T10:30:00.000Z",
           safe_summary: "Owner approved proposal; api_key=secret-value",
         }], rowCount: 1 };
+        if (sql.includes("FROM business_opportunities")) return { rows: [{
+          id: "opportunity-1", tenant_id: "tenant-a", title: "Improve qualified enquiries",
+          detected_at: "2026-12-20T10:00:00.000Z", status: "observed",
+          assessment: { impact: 80, confidence: 70 },
+        }], rowCount: 1 };
         throw new Error("Unexpected query");
       }),
     } as unknown as SqlConnection;
@@ -45,7 +50,9 @@ describe("PostgresOwnerConsoleReader", () => {
     const result = await new PostgresOwnerConsoleReader(connection).read(context);
 
     expect(result.tenantId).toBe("tenant-a");
-    expect(result.opportunities).toEqual([]);
+    expect(result.opportunities[0]).toMatchObject({
+      id: "opportunity-1", impact: 0.8, confidence: 0.7, status: "open",
+    });
     expect(result.proposals[0]).toMatchObject({
       id: "proposal-1", status: "awaiting_approval",
       estimatedCostMinor: 15000, currency: "RUB",
@@ -60,7 +67,7 @@ describe("PostgresOwnerConsoleReader", () => {
     const overview = buildOwnerConsoleOverview(result);
     expect(overview.recentAuditEvents[0].safeSummary).toContain("api_key=[REDACTED]");
     expect(overview.recentAuditEvents[0].safeSummary).not.toContain("secret-value");
-    expect(calls).toHaveLength(5);
+    expect(calls).toHaveLength(6);
     for (const call of calls) {
       expect(call.sql).toContain("tenant_id = $1");
       expect(call.values).toEqual(["tenant-a"]);
