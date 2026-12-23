@@ -27,6 +27,12 @@ describe("PostgresOwnerConsoleReader", () => {
           id: "budget-1", tenant_id: "tenant-a", currency: "RUB",
           limit_minor: 100000, spent_minor: 20000, committed_minor: 10000,
         }], rowCount: 1 };
+        if (sql.includes("FROM audit_events")) return { rows: [{
+          id: "audit-1", tenant_id: "tenant-a", actor_type: "owner",
+          event_type: "proposal.reviewed", entity_type: "proposal", entity_id: "proposal-1",
+          occurred_at: "2026-12-24T10:30:00.000Z",
+          safe_summary: "Owner approved proposal; api_key=secret-value",
+        }], rowCount: 1 };
         throw new Error("Unexpected query");
       }),
     } as unknown as SqlConnection;
@@ -49,7 +55,9 @@ describe("PostgresOwnerConsoleReader", () => {
       limitMinor: 100000, spentMinor: 20000, committedMinor: 10000,
     });
     expect(result.alerts).toHaveLength(2);
-    expect(calls).toHaveLength(4);
+    expect(result.auditEvents?.[0].eventType).toBe("proposal.reviewed");
+    expect(result.auditEvents?.[0].safeSummary).toContain("api_key=[REDACTED]");
+    expect(calls).toHaveLength(5);
     for (const call of calls) {
       expect(call.sql).toContain("tenant_id = $1");
       expect(call.values).toEqual(["tenant-a"]);
