@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { BusinessAction } from "../packages/ai-business-director-core/src/contracts";
 import type { TenantContext, TenantRepositories } from "../packages/ai-business-director-core/src/ports";
 import { PostgresBudgetReservationRepository } from "../packages/ai-business-director-postgres/src/budget-reservations";
 import { PostgresTenantUnitOfWork } from "../packages/ai-business-director-postgres/src/transaction";
