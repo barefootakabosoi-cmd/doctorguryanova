@@ -179,6 +179,37 @@ describe("AI Business Director action dispatcher", () => {
     expect(state.repos.budgets.reserve).not.toHaveBeenCalled();
   });
 
+  it("denies financial capabilities without a concrete capped tenant budget", async () => {
+    const state = setup();
+    (state.repos.policies.listActive as ReturnType<typeof vi.fn>).mockResolvedValue([{
+      ...policy,
+      budgetId: undefined,
+      budgetLimit: undefined,
+    }]);
+
+    const result = await dispatchBusinessAction(action.id, context, state.dependencies);
+
+    expect(result.outcome).toBe("denied");
+    expect(state.execute).not.toHaveBeenCalled();
+    expect(state.repos.budgets.reserve).not.toHaveBeenCalled();
+  });
+
+  it("redacts credential-like values before writing audit summaries", async () => {
+    const state = setup({
+      execute: async () => ({
+        providerRequestId: "provider-req-1",
+        safeSummary: "Updated; Bearer abc.def.ghi; api_key=secret123",
+        actualCost: { amountMinor: 42000, currency: "RUB" as CurrencyCode },
+      }),
+    });
+
+    await dispatchBusinessAction(action.id, context, state.dependencies);
+
+    const auditCalls = (state.repos.audit.append as ReturnType<typeof vi.fn>).mock.calls;
+    expect(auditCalls.some(([event]) => event.safeSummary.includes("[REDACTED]"))).toBe(true);
+    expect(auditCalls.some(([event]) => event.safeSummary.includes("secret123"))).toBe(false);
+  });
+
   it("requires provider idempotency and verification guarantees", async () => {
     const state = setup({ capability: { supportsIdempotency: false } });
     const result = await dispatchBusinessAction(action.id, context, state.dependencies);
