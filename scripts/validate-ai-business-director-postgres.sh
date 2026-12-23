@@ -180,6 +180,7 @@ DECLARE
   v_action business_actions%ROWTYPE;
   v_budget_id uuid;
   v_policy_id uuid;
+  v_reservation_id uuid;
   v_budget_limit bigint;
   v_spent bigint;
   v_budget_currency char(3);
@@ -231,13 +232,14 @@ BEGIN
       (tenant_id, budget_id, policy_id, action_id, idempotency_key, amount_minor, currency, status)
     VALUES
       (v_tenant, v_budget_id, v_policy_id, v_action.id, v_action.idempotency_key,
-       v_action.estimated_amount_minor, v_action.currency, 'reserved');
+       v_action.estimated_amount_minor, v_action.currency, 'reserved')
+    RETURNING id INTO v_reservation_id;
 
     INSERT INTO budget_ledger
-      (tenant_id, budget_id, action_id, policy_id, entry_type, amount_minor,
+      (tenant_id, budget_id, reservation_id, action_id, policy_id, entry_type, amount_minor,
        currency, idempotency_key, safe_description)
     VALUES
-      (v_tenant, v_budget_id, v_action.id, v_policy_id, 'reserve',
+      (v_tenant, v_budget_id, v_reservation_id, v_action.id, v_policy_id, 'reserve',
        v_action.estimated_amount_minor, v_action.currency,
        'ci-concurrent-ledger:' || v_action.idempotency_key, 'Concurrent CI reservation');
   ELSE
@@ -254,7 +256,7 @@ reserve_pid_2=$!
 wait "$reserve_pid_1"
 wait "$reserve_pid_2"
 
-concurrent_reserved="$(psql -X -tA -c "SELECT COALESCE(SUM(amount_minor), 0) FROM budget_reservations WHERE tenant_id = :'tenant_a'::uuid AND idempotency_key IN ('ci-concurrent-1','ci-concurrent-2')" 2>/dev/null || true)"
+concurrent_reserved="$(psql -X -tA -c "SELECT COALESCE(SUM(amount_minor), 0) FROM budget_reservations WHERE tenant_id = (SELECT id FROM tenants WHERE slug = 'ci-tenant-a') AND idempotency_key IN ('ci-concurrent-1','ci-concurrent-2')")"
 if [[ "$concurrent_reserved" != "60000" ]]; then
   echo "Concurrent reservation safety failed; expected 60000, got '${concurrent_reserved}'."
   cat /tmp/ci-reserve-1.log /tmp/ci-reserve-2.log
