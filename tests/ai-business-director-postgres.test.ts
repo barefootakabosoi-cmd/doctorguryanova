@@ -139,6 +139,21 @@ describe("PostgreSQL atomic budget reservation", () => {
     expect(calls[ledgerInsertIndex].values?.[4]).toBe("reserve");
   });
 
+  it("rejects an action whose persisted idempotency key differs from the request", async () => {
+    const { connection, calls } = sqlConnection((sql) => {
+      if (sql.includes("FROM business_actions") && sql.includes("FOR UPDATE")) {
+        return { rows: [{ idempotency_key: "different-key" }] };
+      }
+      return { rows: [] };
+    });
+    const repository = new PostgresBudgetReservationRepository(connection);
+
+    const result = await repository.reserve(context, reservationRequest);
+
+    expect(result).toEqual({ outcome: "denied", reason: "idempotency_conflict" });
+    expect(calls.some((call) => call.sql.includes("FROM budgets b"))).toBe(false);
+  });
+
   it("denies a reservation that would exceed the smaller policy or budget ceiling", async () => {
     const { connection } = sqlConnection((sql) => {
       if (sql.includes("FROM business_actions")) return { rows: [{ idempotency_key: reservationRequest.idempotencyKey }] };
@@ -181,6 +196,31 @@ describe("PostgreSQL atomic budget reservation", () => {
     expect(calls.some((call) => call.sql.includes("UPDATE budgets SET spent_minor = spent_minor +") && call.values?.[2] === 15000)).toBe(true);
     expect(calls.some((call) => call.sql.includes("entry_type") && call.values?.[4] === "settle" && call.values?.[5] === 15000)).toBe(true);
     expect(calls.some((call) => call.sql.includes("entry_type") && call.values?.[4] === "release" && call.values?.[5] === 5000)).toBe(true);
+  });
+
+  it("treats identical settlement retries as idempotent but rejects conflicting amounts", async () => {
+    const { connection } = sqlConnection((sql) => {
+      if (sql.includes("FROM budget_reservations") && sql.includes("FOR UPDATE")) {
+        return { rows: [{
+          id: "reservation-1",
+          tenant_id: context.tenantId,
+          budget_id: "budget-1",
+          action_id: "action-1",
+          idempotency_key: reservationRequest.idempotencyKey,
+          amount_minor: "20000",
+          currency: "RUB",
+          status: "settled",
+        }] };
+      }
+      if (sql.includes("FROM budget_ledger") && sql.includes("entry_type = 'settle'")) {
+        return { rows: [{ amount_minor: "15000" }] };
+      }
+      return { rows: [] };
+    });
+    const repository = new PostgresBudgetReservationRepository(connection);
+
+    await expect(repository.settle(context, "reservation-1", 15000)).resolves.toBeUndefined();
+    await expect(repository.settle(context, "reservation-1", 14000)).rejects.toThrow("Conflicting settlement amount");
   });
 
   it("rejects settlement above the approved reservation without changing records", async () => {
