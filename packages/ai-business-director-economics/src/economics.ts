@@ -13,6 +13,8 @@ export interface EconomicInputs {
   costOfGoods?: MonetaryValue;
   operatingCosts?: MonetaryValue;
   advertisingSpend?: MonetaryValue;
+  /** Revenue explicitly attributed to advertising using the supplied attribution model. */
+  attributedRevenue?: MonetaryValue;
   attributableConversions?: number;
   newCustomers?: number;
   grossProfit?: MonetaryValue;
@@ -50,7 +52,7 @@ function ratioMetric(key: string, numerator: number | undefined, denominator: nu
 export function calculateBusinessEconomics(input: EconomicInputs): EconomicReport {
   const moneyEntries: Array<[string, MonetaryValue | undefined]> = [
     ["revenue", input.revenue], ["costOfGoods", input.costOfGoods],
-    ["operatingCosts", input.operatingCosts], ["advertisingSpend", input.advertisingSpend],
+    ["operatingCosts", input.operatingCosts], ["advertisingSpend", input.advertisingSpend], ["attributedRevenue", input.attributedRevenue],
     ["grossProfit", input.grossProfit], ["expectedIncrementalRevenue", input.expectedIncrementalRevenue],
     ["expectedIncrementalCosts", input.expectedIncrementalCosts],
   ];
@@ -88,7 +90,7 @@ export function calculateBusinessEconomics(input: EconomicInputs): EconomicRepor
       available: netOperatingResult !== undefined,
       ...(netOperatingResult === undefined ? { reason: "Gross profit and operating costs are required." } : {}),
     },
-    ratioMetric("roas", revenue, adSpend, "ratio", "Advertising spend is zero; ROAS is undefined."),
+    ratioMetric("roas", input.attributedRevenue?.amountMinor, adSpend, "ratio", "Advertising spend is zero; ROAS is undefined."),
     ratioMetric("cac", adSpend, input.newCustomers, "currency_per_customer", "New customer count is zero; CAC is undefined."),
     ratioMetric("cost_per_conversion", adSpend, input.attributableConversions, "currency_per_customer", "Attributable conversions are zero; cost per conversion is undefined."),
     {
