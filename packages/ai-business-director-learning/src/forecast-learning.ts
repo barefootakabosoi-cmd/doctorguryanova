@@ -136,7 +136,7 @@ export function evaluateForecasts(
     { range: "0.85-1", min: 0.85, max: 1.0000001 },
   ].map(bucket => {
     const rows = evaluations.filter(x => x.confidence >= bucket.min && x.confidence < bucket.max);
-    return { range: bucket.range, count: rows.length, meanAbsoluteError: mean(rows.map(x => x.absoluteError)) };
+    return { range: bucket.range as ForecastLearningReport["confidenceBuckets"][number]["range"], count: rows.length, meanAbsoluteError: mean(rows.map(x => x.absoluteError)) };
   });
 
   const percentageErrors = evaluations.flatMap(x => x.absolutePercentageError === undefined ? [] : [x.absolutePercentageError]);
