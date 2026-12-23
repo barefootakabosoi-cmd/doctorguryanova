@@ -55,9 +55,9 @@ interface PreparedDispatch {
 
 function safeSummary(value: string): string {
   return value
-    .replace(/[\u0000-\u001f\u007f]/g, " ")
-    .replace(/(Bearer\\s+)[A-Za-z0-9._~+\\/-]+=*/gi, "$1[REDACTED]")
-    .replace(/(access_token|refresh_token|client_secret|api[_-]?key|password)\\s*[:=]\\s*[^,\\s;]+/gi, "$1=[REDACTED]")
+    .replace(/[\x00-\x1f\x7f]/g, " ")
+    .replace(/Bearer\s+[^\s,;]+/gi, "Bearer [REDACTED]")
+    .replace(/\b(access_token|refresh_token|client_secret|api[_-]?key|password)\b\s*[:=]\s*[^\s,;]+/gi, "$1=[REDACTED]")
     .slice(0, 500);
 }
 
