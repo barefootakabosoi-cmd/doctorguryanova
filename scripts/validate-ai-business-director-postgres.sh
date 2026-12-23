@@ -10,7 +10,8 @@ for migration in \
   003_policy_budget_binding.sql \
   004_financial_currency_and_idempotency_constraints.sql \
   005_tenant_execution_control.sql \
-  006_budget_policy_attribution.sql
+  006_budget_policy_attribution.sql \
+  007_integration_lifecycle.sql
 do
   echo "Applying $migration"
   psql -v ON_ERROR_STOP=1 -f "$MIGRATIONS_DIR/$migration"
@@ -34,6 +35,15 @@ INSERT INTO business_profiles (tenant_id, industry, currency, timezone)
 VALUES (:'tenant_a'::uuid, 'test', 'RUB', 'Europe/Moscow');
 INSERT INTO business_profiles (tenant_id, industry, currency, timezone)
 VALUES (:'tenant_b'::uuid, 'test', 'EUR', 'Europe/Berlin');
+
+INSERT INTO integration_connection_lifecycle
+  (tenant_id, integration_id, provider, state, requested_capabilities, requested_scopes,
+   granted_scopes, version, updated_at)
+VALUES
+  (:'tenant_a'::uuid, gen_random_uuid(), 'ci-provider', 'catalog_only',
+   '["ci.read"]'::jsonb, '["ci:read"]'::jsonb, '[]'::jsonb, 1, now()),
+  (:'tenant_b'::uuid, gen_random_uuid(), 'ci-provider', 'catalog_only',
+   '["ci.read"]'::jsonb, '["ci:read"]'::jsonb, '[]'::jsonb, 1, now());
 
 INSERT INTO integration_instances
   (tenant_id, provider, display_name, status, capabilities, connected_at)
@@ -188,7 +198,8 @@ GRANT SELECT ON tenant_memberships TO ai_bd_runtime;
 GRANT SELECT, INSERT, UPDATE ON business_profiles, integration_instances,
   permission_policies, budgets, proposals, approvals, business_actions,
   action_executions, forecasts, actual_results, memory_records,
-  budget_reservations, tenant_execution_controls TO ai_bd_runtime;
+  budget_reservations, tenant_execution_controls,
+  integration_connection_lifecycle TO ai_bd_runtime;
 GRANT SELECT, INSERT ON budget_ledger, audit_events TO ai_bd_runtime;
 
 SELECT set_config('ci.tenant_b', :'tenant_b', false);
@@ -211,11 +222,23 @@ BEGIN
     RAISE EXCEPTION 'business profile RLS leak: expected 1 row, saw %', visible_profiles;
   END IF;
 
+  SELECT count(*) INTO visible_profiles FROM integration_connection_lifecycle;
+  IF visible_profiles <> 1 THEN
+    RAISE EXCEPTION 'integration lifecycle RLS leak: expected 1 row, saw %', visible_profiles;
+  END IF;
+
   SELECT count(*) INTO visible_profiles
   FROM business_profiles
   WHERE tenant_id = current_setting('ci.tenant_b')::uuid;
   IF visible_profiles <> 0 THEN
     RAISE EXCEPTION 'cross-tenant profile became visible';
+  END IF;
+
+  SELECT count(*) INTO visible_profiles
+  FROM integration_connection_lifecycle
+  WHERE tenant_id = current_setting('ci.tenant_b')::uuid;
+  IF visible_profiles <> 0 THEN
+    RAISE EXCEPTION 'cross-tenant integration lifecycle became visible';
   END IF;
 
   BEGIN
