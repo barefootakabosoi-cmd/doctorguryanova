@@ -1,4 +1,4 @@
-import type { TenantContext } from "../../ai-business-director-core/src/ports";
+import type { OpportunityRecord, TenantContext } from "../../ai-business-director-core/src/ports";
 import type { SqlConnection } from "./sql";
 import { validateOpportunity, type BusinessOpportunity, type OpportunityStatus } from "../../ai-business-director-opportunities/src/opportunity-engine";
 
@@ -51,8 +51,8 @@ const transitions: Record<OpportunityStatus, OpportunityStatus[]> = {
 export class PostgresOpportunityRepository {
   constructor(private readonly connection: SqlConnection) {}
 
-  async create(context: TenantContext, raw: BusinessOpportunity): Promise<void> {
-    const item = validateOpportunity(raw, context.tenantId);
+  async create(context: TenantContext, raw: OpportunityRecord): Promise<void> {
+    const item = validateOpportunity(raw as BusinessOpportunity, context.tenantId);
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(item.id)) {
       throw new Error("Persisted opportunity IDs must be UUIDs.");
     }
@@ -79,7 +79,7 @@ export class PostgresOpportunityRepository {
     return result.rows[0] ? mapOpportunity(result.rows[0], context.tenantId) : null;
   }
 
-  async list(context: TenantContext, statuses?: OpportunityStatus[], limit = 100): Promise<BusinessOpportunity[]> {
+  async list(context: TenantContext, statuses?: string[], limit = 100): Promise<BusinessOpportunity[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new Error("Opportunity page size must be between 1 and 500.");
     const result = await this.connection.query<Row>(
       `SELECT * FROM business_opportunities
@@ -93,10 +93,10 @@ export class PostgresOpportunityRepository {
   async transition(
     context: TenantContext,
     id: string,
-    expected: OpportunityStatus[],
-    next: OpportunityStatus,
+    expected: string[],
+    next: string,
   ): Promise<boolean> {
-    if (expected.length === 0 || expected.some(status => !transitions[status].includes(next))) {
+    if (expected.length === 0 || expected.some(status => !transitions[status as OpportunityStatus]?.includes(next as OpportunityStatus))) {
       throw new Error("Illegal opportunity lifecycle transition.");
     }
     const result = await this.connection.query(
