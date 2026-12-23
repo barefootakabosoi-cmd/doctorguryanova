@@ -150,6 +150,7 @@ CREATE TABLE business_actions (
   estimated_amount_minor bigint CHECK (estimated_amount_minor >= 0),
   currency char(3),
   idempotency_key text NOT NULL,
+  action_fingerprint text NOT NULL,
   requested_by text NOT NULL CHECK (requested_by IN ('ai','owner','system')),
   status text NOT NULL CHECK (status IN ('proposed','awaiting_approval','authorized','queued','running','succeeded','failed','cancelled')),
   created_at timestamptz NOT NULL DEFAULT now(),
