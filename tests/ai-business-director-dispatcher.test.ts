@@ -71,6 +71,7 @@ function setup(overrides: {
   verified?: boolean;
   reservationAlreadyExists?: boolean;
   executionEnabled?: boolean;
+  executionStopsBeforeProvider?: boolean;
 } = {}) {
   const execution: ActionExecution = {
     id: "execution-1" as ActionExecution["id"],
@@ -106,7 +107,12 @@ function setup(overrides: {
       transition: vi.fn(async () => true),
     },
     audit: { append: vi.fn(async () => undefined) },
-    executionControl: { isExecutionEnabled: vi.fn(async () => overrides.executionEnabled ?? true) },
+    executionControl: { isExecutionEnabled: vi.fn(async () => {
+      if (overrides.executionStopsBeforeProvider) {
+        return (repos.executionControl.isExecutionEnabled as ReturnType<typeof vi.fn>).mock.calls.length <= 2;
+      }
+      return overrides.executionEnabled ?? true;
+    }) },
     proposals: { create: vi.fn(async () => undefined), get: vi.fn(async () => null) },
     profiles: { get: vi.fn(async () => null) },
   } as unknown as TenantRepositories;
@@ -219,6 +225,26 @@ describe("AI Business Director action dispatcher", () => {
     expect(result.outcome).toBe("denied");
     expect(state.execute).not.toHaveBeenCalled();
     expect(state.adapter.healthCheck).not.toHaveBeenCalled();
+  });
+
+  it("cancels and releases a reservation if the tenant kill switch activates before the provider call", async () => {
+    const state = setup({ executionStopsBeforeProvider: true });
+    const result = await dispatchBusinessAction(action.id, context, state.dependencies);
+
+    expect(result.outcome).toBe("denied");
+    expect(state.execute).not.toHaveBeenCalled();
+    expect(state.repos.budgets.release).toHaveBeenCalledWith(
+      expect.anything(),
+      "reservation-1",
+      "kill_switch_activated_before_provider_call",
+    );
+    expect(state.repos.executions.transition).toHaveBeenCalledWith(
+      expect.anything(),
+      "execution-1",
+      ["running"],
+      "cancelled",
+      expect.objectContaining({ status: "cancelled", errorCode: "tenant_execution_kill_switch" }),
+    );
   });
 
   it("requires provider idempotency and verification guarantees", async () => {
