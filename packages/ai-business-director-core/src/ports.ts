@@ -52,6 +52,7 @@ export interface PermissionPolicyRepository {
 }
 
 export interface BudgetReservationRequest {
+  policyId: string;
   budgetId: string;
   actionId: string;
   idempotencyKey: string;
@@ -71,6 +72,11 @@ export interface BudgetReservationRepository {
   settle(ctx: TenantContext, reservationId: string, actualAmountMinor: number): Promise<void>;
   /** Must be idempotent and append a ledger event in the same transaction. */
   release(ctx: TenantContext, reservationId: string, reason: string): Promise<void>;
+}
+
+/** Must validate approved decision, tenant, action fingerprint, scope and expiry server-side. */
+export interface OwnerApprovalRepository {
+  isApprovedForAction(ctx: TenantContext, action: BusinessAction): Promise<boolean>;
 }
 
 export interface ProposalRepository {
@@ -104,6 +110,7 @@ export interface TenantRepositories {
   profiles: BusinessProfileRepository;
   integrations: IntegrationRepository;
   policies: PermissionPolicyRepository;
+  approvals: OwnerApprovalRepository;
   budgets: BudgetReservationRepository;
   proposals: ProposalRepository;
   actions: ActionRepository;
@@ -121,6 +128,21 @@ export interface AdapterExecutionResult {
   providerRequestId?: string;
   resultReference?: string;
   safeSummary: string;
+  /** Optional provider-confirmed actual charge; omit when spend is not yet measurable. */
+  actualCost?: import("./contracts").Money;
+}
+
+export type AdapterSideEffectState = "not_applied" | "unknown";
+
+export class AdapterExecutionError extends Error {
+  constructor(
+    message: string,
+    readonly safeCode: string,
+    readonly sideEffect: AdapterSideEffectState,
+  ) {
+    super(message);
+    this.name = "AdapterExecutionError";
+  }
 }
 
 export interface AdapterVerificationResult {
@@ -134,6 +156,10 @@ export interface IntegrationAdapter {
   healthCheck(tenantId: TenantId, integrationId: string): Promise<"healthy" | "degraded" | "unavailable">;
   execute(request: AdapterExecutionRequest): Promise<AdapterExecutionResult>;
   verify(request: AdapterExecutionRequest, result: AdapterExecutionResult): Promise<AdapterVerificationResult>;
+}
+
+export interface IntegrationAdapterRegistry {
+  get(provider: string): IntegrationAdapter | undefined;
 }
 
 export interface DomainPack {
