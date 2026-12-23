@@ -34,7 +34,7 @@ function assertRequest(request: SeoResearchRequest): void {
 function safeProvider(source: { provider: string }): string {
   return source.provider.replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 60) || "unknown";
 }
-function validKeyword(row: KeywordRecord): boolean {
+function withinRequestRange(observedAt: string, request: SeoResearchRequest): boolean {\n  const date = observedAt.slice(0, 10);\n  return validDate(date) && date >= request.startDate && date <= request.endDate;\n}\nfunction validKeyword(row: KeywordRecord): boolean {
   return Boolean(row && typeof row.id === "string" && row.id.trim() &&
     typeof row.query === "string" && row.query.trim() &&
     typeof row.source === "string" && row.source.trim() &&
@@ -129,13 +129,13 @@ export async function collectSeoResearchSnapshot(
       }
     })(),
   ]);
-  const tasks: Array<Promise<SourceResult<KeywordRecord> | SourceResult<SearchPerformanceRecord> | SourceResult<PageCandidate>>> = [];
+  const tasks: Array<Promise<SourceResult<KeywordRecord> | SourceResult<SearchPerformanceRecord> | SourceResult<PageCandidate>>> = [];\n  const keywordValidator = (row: KeywordRecord) => validKeyword(row) && withinRequestRange(row.observedAt, request);\n  const performanceValidator = (row: SearchPerformanceRecord) => validPerformance(row) && withinRequestRange(row.observedAt, request);
   if (keywordList.failed) tasks.push(Promise.resolve(registryFailure("keywords")));
   else if (keywordList.sources.length === 0) tasks.push(Promise.resolve({ provider: "registry", kind: "keywords", records: [], status: "unavailable", safeMessage: "No keyword research source is connected." }));
-  for (const source of keywordList.sources) tasks.push(collectSource(source, "keywords", () => source.fetchKeywords(request), validKeyword));
+  for (const source of keywordList.sources) tasks.push(collectSource(source, "keywords", () => source.fetchKeywords(request), keywordValidator));
   if (performanceList.failed) tasks.push(Promise.resolve(registryFailure("performance")));
   else if (performanceList.sources.length === 0) tasks.push(Promise.resolve({ provider: "registry", kind: "performance", records: [], status: "unavailable", safeMessage: "No search performance source is connected." }));
-  for (const source of performanceList.sources) tasks.push(collectSource(source, "performance", () => source.fetchPerformance(request), validPerformance));
+  for (const source of performanceList.sources) tasks.push(collectSource(source, "performance", () => source.fetchPerformance(request), performanceValidator));
   if (inventory.failed) tasks.push(Promise.resolve(registryFailure("site_inventory")));
   else if (!inventory.source) tasks.push(Promise.resolve({ provider: "registry", kind: "site_inventory", records: [], status: "unavailable", safeMessage: "No site inventory source is connected." }));
   else {
