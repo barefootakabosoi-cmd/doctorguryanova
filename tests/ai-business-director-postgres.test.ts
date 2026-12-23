@@ -118,6 +118,26 @@ describe("PostgreSQL tenant transaction boundary", () => {
     expect(statements).toEqual(["BEGIN", "SELECT set_config('app.tenant_id', $1, true)", "ROLLBACK"]);
     expect(connection.release).toHaveBeenCalledOnce();
   });
+  it("discards a pooled connection if rollback itself fails", async () => {
+    const connection = {
+      query: vi.fn(async (sql: string) => {
+        if (sql === "ROLLBACK") throw new Error("connection lost");
+        return { rows: [], rowCount: 0 };
+      }),
+      release: vi.fn(),
+    } as unknown as SqlConnection;
+    const pool: SqlPool = { connect: vi.fn(async () => connection) };
+    const membership = {
+      assertActiveMembership: vi.fn(async () => undefined),
+      assertActiveMembershipInTransaction: vi.fn(async () => undefined),
+    };
+    const uow = new PostgresTenantUnitOfWork(pool, membership, () => ({} as TenantRepositories));
+
+    await expect(uow.run(context, async () => { throw new Error("original failure"); }))
+      .rejects.toThrow("original failure");
+
+    expect(connection.release).toHaveBeenCalledWith(true);
+  });
 });
 
 describe("PostgreSQL atomic budget reservation", () => {
