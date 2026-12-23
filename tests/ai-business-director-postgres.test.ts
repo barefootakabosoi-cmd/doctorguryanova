@@ -316,7 +316,7 @@ describe("PostgreSQL tenant repositories", () => {
       fingerprint: "sha256:canonical-action-v1",
       requestedBy: "ai",
       createdAt: context.now,
-    } as BusinessAction;
+    } as unknown as BusinessAction;
 
     await expect(repositories.approvals.isApprovedForAction(context, action)).resolves.toBe(true);
     const approvalQuery = calls.find((call) => call.sql.includes("FROM approvals a"));
@@ -352,7 +352,7 @@ describe("PostgreSQL tenant repositories", () => {
       fingerprint: "sha256:canonical-action-v1",
       requestedBy: "ai",
       createdAt: context.now,
-    } as BusinessAction;
+    } as unknown as BusinessAction;
 
     await expect(repositories.approvals.isApprovedForAction(context, action)).resolves.toBe(false);
   });
