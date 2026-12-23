@@ -69,10 +69,10 @@ const STOP_WORDS = new Set([
   "the", "a", "an", "and", "or", "for", "to", "of", "in", "on", "with",
 ]);
 
-const TRANSACTIONAL = /\b(записаться|запись|купить|заказать|цена|стоимость|оплатить|заказать|book|buy|price|order)\b/i;
-const COMMERCIAL = /\b(лучший|лучшая|лучшие|сравнение|отзывы|рейтинг|специалист|врач|клиник\\w*|услуги|рядом|best|review|compare)\b/i;
-const INFORMATIONAL = /\b(что такое|как|почему|зачем|симптомы|причины|лечение|советы|инструкция|что делать|how|why|what|guide)\b/i;
-const NAVIGATIONAL = /\b(официальный сайт|сайт|личный кабинет|телефон|адрес|контакты|official|login|website)\b/i;
+const TRANSACTIONAL = /(записаться|запись|купить|заказать|цена|стоимость|оплатить|book|buy|price|order)/i;
+const COMMERCIAL = /(лучший|лучшая|лучшие|сравнение|отзывы|рейтинг|специалист|врач|клиник[а-я]*|услуги|рядом|best|review|compare)/i;
+const INFORMATIONAL = /(что такое|как|почему|зачем|симптомы|причины|лечение|советы|инструкция|что делать|how|why|what|guide)/i;
+const NAVIGATIONAL = /(официальный сайт|сайт|личный кабинет|телефон|адрес|контакты|official|login|website)/i;
 
 function cleanQuery(value: string): string {
   return value
@@ -92,17 +92,18 @@ export function tokenizeQuery(value: string): string[] {
 }
 
 export function classifySearchIntent(query: string): SearchIntent {
+  const normalized = cleanQuery(query);
   const matches = [
-    TRANSACTIONAL.test(query),
-    COMMERCIAL.test(query),
-    INFORMATIONAL.test(query),
-    NAVIGATIONAL.test(query),
+    TRANSACTIONAL.test(normalized),
+    COMMERCIAL.test(normalized),
+    INFORMATIONAL.test(normalized),
+    NAVIGATIONAL.test(normalized),
   ].filter(Boolean).length;
   if (matches > 1) return "mixed";
-  if (TRANSACTIONAL.test(query)) return "transactional";
-  if (COMMERCIAL.test(query)) return "commercial";
-  if (INFORMATIONAL.test(query)) return "informational";
-  if (NAVIGATIONAL.test(query)) return "navigational";
+  if (TRANSACTIONAL.test(normalized)) return "transactional";
+  if (COMMERCIAL.test(normalized)) return "commercial";
+  if (INFORMATIONAL.test(normalized)) return "informational";
+  if (NAVIGATIONAL.test(normalized)) return "navigational";
   return "unknown";
 }
 
