@@ -30,6 +30,11 @@ describe("portable strategy engine", () => {
     expect(result.decision).toBe("no_viable_option");
     expect(result.recommendedCandidateId).toBeUndefined();
   });
+  it("does not recommend a candidate without evidence, assumptions and risks", () => {
+    const result = rankStrategicOptions({ tenantId, objective, candidates: [candidate({ evidence: [], assumptions: [], risks: [] })] });
+    expect(result.decision).toBe("no_viable_option");
+    expect(result.rankedOptions[0].disqualifiers).toHaveLength(3);
+  });
   it("normalizes relative costs from the candidate set when no budget ceiling is set", () => {
     const noBudget: StrategyObjective = { ...objective, constraints: { currency: "RUB" } };
     const result = rankStrategicOptions({ tenantId, objective: noBudget, candidates: [
