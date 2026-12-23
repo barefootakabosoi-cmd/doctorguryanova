@@ -157,18 +157,101 @@ BEGIN
   END;
 END $ledger$;
 
+INSERT INTO audit_events
+  (tenant_id, actor_type, actor_id, event_type, entity_type, entity_id, safe_summary, correlation_id)
+VALUES
+  (:'tenant_a'::uuid, 'owner', :'owner_a', 'ci.test', 'tenant', :'tenant_a',
+   'CI immutable audit event', 'ci-correlation');
+
+DO $$
+BEGIN
+  BEGIN
+    UPDATE budget_ledger SET safe_description = 'tampered'
+    WHERE idempotency_key = 'ci-ledger-reserve-1';
+    RAISE EXCEPTION 'budget ledger mutation was not rejected';
+  EXCEPTION WHEN SQLSTATE '55000' THEN
+    NULL;
+  END;
+  BEGIN
+    UPDATE audit_events SET safe_summary = 'tampered'
+    WHERE event_type = 'ci.test';
+    RAISE EXCEPTION 'audit event mutation was not rejected';
+  EXCEPTION WHEN SQLSTATE '55000' THEN
+    NULL;
+  END;
+END $$;
+
+CREATE ROLE ai_bd_runtime NOLOGIN NOBYPASSRLS;
+GRANT USAGE ON SCHEMA public TO ai_bd_runtime;
+GRANT SELECT ON tenants TO ai_bd_runtime;
+GRANT SELECT ON tenant_memberships TO ai_bd_runtime;
+GRANT SELECT, INSERT, UPDATE ON business_profiles, integration_instances,
+  permission_policies, budgets, proposals, approvals, business_actions,
+  action_executions, forecasts, actual_results, memory_records,
+  budget_reservations, tenant_execution_controls TO ai_bd_runtime;
+GRANT SELECT, INSERT ON budget_ledger, audit_events TO ai_bd_runtime;
+
+SELECT set_config('ci.tenant_b', :'tenant_b', false);
+
+BEGIN;
+SET LOCAL ROLE ai_bd_runtime;
+SELECT set_config('app.tenant_id', :'tenant_a', true);
+
+DO $$
+DECLARE visible_tenants integer;
+DECLARE visible_profiles integer;
+BEGIN
+  SELECT count(*) INTO visible_tenants FROM tenants;
+  IF visible_tenants <> 1 THEN
+    RAISE EXCEPTION 'tenant RLS leak: expected 1 tenant, saw %', visible_tenants;
+  END IF;
+
+  SELECT count(*) INTO visible_profiles FROM business_profiles;
+  IF visible_profiles <> 1 THEN
+    RAISE EXCEPTION 'business profile RLS leak: expected 1 row, saw %', visible_profiles;
+  END IF;
+
+  SELECT count(*) INTO visible_profiles
+  FROM business_profiles
+  WHERE tenant_id = current_setting('ci.tenant_b')::uuid;
+  IF visible_profiles <> 0 THEN
+    RAISE EXCEPTION 'cross-tenant profile became visible';
+  END IF;
+
+  BEGIN
+    INSERT INTO memory_records (tenant_id, memory_type, content, observed_at)
+    VALUES (current_setting('ci.tenant_b')::uuid, 'business', '{}'::jsonb, now());
+    RAISE EXCEPTION 'cross-tenant insert was not rejected by RLS';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END $$;
+ROLLBACK;
+
+SELECT 'PostgreSQL migrations, financial constraints, immutable records, and tenant RLS passed.' AS result;
+SQL
+
 -- Concurrent reservation simulation: two 60,000 requests compete for one
 -- 100,000 tenant budget and an 80,000 policy ceiling. Exactly one may reserve.
+psql -v ON_ERROR_STOP=1 <<'SQL'
 INSERT INTO business_actions
   (tenant_id, integration_id, capability, resource_id, operation, parameters,
    estimated_amount_minor, currency, idempotency_key, action_fingerprint, requested_by, status)
-VALUES
-  (:'tenant_a'::uuid, :'integration_a'::uuid, 'ads.campaign.update', 'campaign-ci-concurrent-1',
-   'set_daily_budget', '{}'::jsonb, 60000, 'RUB', 'ci-concurrent-1',
-   'sha256:ci-concurrent-1', 'ai', 'proposed'),
-  (:'tenant_a'::uuid, :'integration_a'::uuid, 'ads.campaign.update', 'campaign-ci-concurrent-2',
-   'set_daily_budget', '{}'::jsonb, 60000, 'RUB', 'ci-concurrent-2',
-   'sha256:ci-concurrent-2', 'ai', 'proposed');
+SELECT t.id, i.id, 'ads.campaign.update', 'campaign-ci-concurrent-1',
+       'set_daily_budget', '{}'::jsonb, 60000, 'RUB', 'ci-concurrent-1',
+       'sha256:ci-concurrent-1', 'ai', 'proposed'
+FROM tenants t CROSS JOIN integration_instances i
+WHERE t.slug = 'ci-tenant-a' AND i.provider = 'demo-ads' AND i.display_name = 'CI Demo Ads';
+
+INSERT INTO business_actions
+  (tenant_id, integration_id, capability, resource_id, operation, parameters,
+   estimated_amount_minor, currency, idempotency_key, action_fingerprint, requested_by, status)
+SELECT t.id, i.id, 'ads.campaign.update', 'campaign-ci-concurrent-2',
+       'set_daily_budget', '{}'::jsonb, 60000, 'RUB', 'ci-concurrent-2',
+       'sha256:ci-concurrent-2', 'ai', 'proposed'
+FROM tenants t CROSS JOIN integration_instances i
+WHERE t.slug = 'ci-tenant-a' AND i.provider = 'demo-ads' AND i.display_name = 'CI Demo Ads';
+SQL
 
 reserve_concurrently() {
   local action_key="$1"
@@ -263,76 +346,3 @@ if [[ "$concurrent_reserved" != "60000" ]]; then
   exit 1
 fi
 
-INSERT INTO audit_events
-  (tenant_id, actor_type, actor_id, event_type, entity_type, entity_id, safe_summary, correlation_id)
-VALUES
-  (:'tenant_a'::uuid, 'owner', :'owner_a', 'ci.test', 'tenant', :'tenant_a',
-   'CI immutable audit event', 'ci-correlation');
-
-DO $$
-BEGIN
-  BEGIN
-    UPDATE budget_ledger SET safe_description = 'tampered'
-    WHERE idempotency_key = 'ci-ledger-reserve-1';
-    RAISE EXCEPTION 'budget ledger mutation was not rejected';
-  EXCEPTION WHEN SQLSTATE '55000' THEN
-    NULL;
-  END;
-  BEGIN
-    UPDATE audit_events SET safe_summary = 'tampered'
-    WHERE event_type = 'ci.test';
-    RAISE EXCEPTION 'audit event mutation was not rejected';
-  EXCEPTION WHEN SQLSTATE '55000' THEN
-    NULL;
-  END;
-END $$;
-
-CREATE ROLE ai_bd_runtime NOLOGIN NOBYPASSRLS;
-GRANT USAGE ON SCHEMA public TO ai_bd_runtime;
-GRANT SELECT ON tenants TO ai_bd_runtime;
-GRANT SELECT ON tenant_memberships TO ai_bd_runtime;
-GRANT SELECT, INSERT, UPDATE ON business_profiles, integration_instances,
-  permission_policies, budgets, proposals, approvals, business_actions,
-  action_executions, forecasts, actual_results, memory_records,
-  budget_reservations, tenant_execution_controls TO ai_bd_runtime;
-GRANT SELECT, INSERT ON budget_ledger, audit_events TO ai_bd_runtime;
-
-SELECT set_config('ci.tenant_b', :'tenant_b', false);
-
-BEGIN;
-SET LOCAL ROLE ai_bd_runtime;
-SELECT set_config('app.tenant_id', :'tenant_a', true);
-
-DO $$
-DECLARE visible_tenants integer;
-DECLARE visible_profiles integer;
-BEGIN
-  SELECT count(*) INTO visible_tenants FROM tenants;
-  IF visible_tenants <> 1 THEN
-    RAISE EXCEPTION 'tenant RLS leak: expected 1 tenant, saw %', visible_tenants;
-  END IF;
-
-  SELECT count(*) INTO visible_profiles FROM business_profiles;
-  IF visible_profiles <> 1 THEN
-    RAISE EXCEPTION 'business profile RLS leak: expected 1 row, saw %', visible_profiles;
-  END IF;
-
-  SELECT count(*) INTO visible_profiles
-  FROM business_profiles
-  WHERE tenant_id = current_setting('ci.tenant_b')::uuid;
-  IF visible_profiles <> 0 THEN
-    RAISE EXCEPTION 'cross-tenant profile became visible';
-  END IF;
-
-  BEGIN
-    INSERT INTO memory_records (tenant_id, memory_type, content, observed_at)
-    VALUES (current_setting('ci.tenant_b')::uuid, 'business', '{}'::jsonb, now());
-    RAISE EXCEPTION 'cross-tenant insert was not rejected by RLS';
-  EXCEPTION WHEN insufficient_privilege THEN
-    NULL;
-  END;
-END $$;
-ROLLBACK;
-
-SELECT 'PostgreSQL migrations, financial constraints, immutable records, and tenant RLS passed.' AS result;
-SQL
