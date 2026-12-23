@@ -145,7 +145,7 @@ export function planBusinessWorkflow(
   const budgetSufficient = totalEstimatedCostMinor <= effectiveLimit;
   const warnings: string[] = [];
   if (!budgetSufficient) warnings.push("Total workflow estimate exceeds the available or workflow-specific budget.");
-  if (planned.some(task => task.irreversible)) warnings.push("Workflow contains irreversible operations; each requires explicit owner approval and a documented compensation limitation.");
+  if (workflow.tasks.some(task => task.irreversible)) warnings.push("Workflow contains irreversible operations; each requires explicit owner approval and a documented compensation limitation.");
   if (planned.some(task => task.state !== "ready")) warnings.push("One or more tasks are blocked or awaiting owner approval.");
   const anyBlocked = planned.some(task => task.state === "blocked") || !budgetSufficient;
   const anyPending = planned.some(task => task.state === "awaiting_approval");
