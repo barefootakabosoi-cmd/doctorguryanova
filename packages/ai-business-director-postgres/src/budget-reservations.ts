@@ -65,8 +65,23 @@ export class PostgresBudgetReservationRepository implements BudgetReservationRep
       return { outcome: "denied", reason: "idempotency_conflict" };
     }
 
+    // Serialize attempts for the same persisted action before locking its
+    // budget. This also makes repeated idempotency keys deterministic when a
+    // caller accidentally supplies a different budget on a later attempt.
+    const actionLock = await this.connection.query<{ idempotency_key: string }>(
+      `SELECT idempotency_key
+       FROM business_actions
+       WHERE tenant_id = $1 AND id = $2
+       FOR UPDATE`,
+      [context.tenantId, request.actionId],
+    );
+    if (actionLock.rows.length !== 1 || actionLock.rows[0].idempotency_key !== request.idempotencyKey) {
+      return { outcome: "denied", reason: "idempotency_conflict" };
+    }
+
     // Lock the budget before checking active reservations. Concurrent callers
-    // for the same budget serialize here and cannot both spend the same headroom.
+    // for different actions sharing this budget serialize here and cannot both
+    // spend the same remaining headroom.
     const locked = await this.connection.query<BudgetLockRow>(
       `SELECT
          b.limit_minor AS budget_limit_minor,
