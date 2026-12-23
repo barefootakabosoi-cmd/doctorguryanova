@@ -72,6 +72,7 @@ CREATE TABLE permission_policies (
   enabled boolean NOT NULL DEFAULT false,
   approval_mode text NOT NULL CHECK (approval_mode IN ('always','above_limit','never')),
   max_amount_minor bigint CHECK (max_amount_minor >= 0),
+  approval_threshold_minor bigint CHECK (approval_threshold_minor >= 0),
   budget_limit_minor bigint CHECK (budget_limit_minor >= 0),
   currency char(3),
   valid_from timestamptz NOT NULL,
@@ -83,7 +84,7 @@ CREATE TABLE permission_policies (
   FOREIGN KEY (tenant_id, created_by) REFERENCES tenant_memberships(tenant_id, owner_id) ON DELETE RESTRICT,
   UNIQUE (tenant_id, id),
   CHECK (valid_until IS NULL OR valid_until > valid_from),
-  CHECK ((max_amount_minor IS NULL AND budget_limit_minor IS NULL AND currency IS NULL)
+  CHECK ((max_amount_minor IS NULL AND approval_threshold_minor IS NULL AND budget_limit_minor IS NULL AND currency IS NULL)
       OR (currency IS NOT NULL AND char_length(currency) = 3))
 );
 
