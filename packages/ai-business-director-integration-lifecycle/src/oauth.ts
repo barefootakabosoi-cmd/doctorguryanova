@@ -57,6 +57,33 @@ export interface OAuthCryptoPort {
   sha256Base64Url(value: string): Promise<string>;
 }
 
+function encodeBase64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+}
+
+/** Production Web Crypto implementation; requires a secure runtime crypto provider. */
+export class WebCryptoOAuthCrypto implements OAuthCryptoPort {
+  async randomBase64Url(byteLength: number): Promise<string> {
+    if (!Number.isInteger(byteLength) || byteLength < 16 || byteLength > 128 ||
+        !globalThis.crypto?.getRandomValues) {
+      throw new OAuthProtocolError("invalid_configuration", "A cryptographically secure random source is required.");
+    }
+    const bytes = new Uint8Array(byteLength);
+    globalThis.crypto.getRandomValues(bytes);
+    return encodeBase64Url(bytes);
+  }
+
+  async sha256Base64Url(value: string): Promise<string> {
+    if (!globalThis.crypto?.subtle) {
+      throw new OAuthProtocolError("invalid_configuration", "Web Crypto SHA-256 is unavailable in this runtime.");
+    }
+    const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+    return encodeBase64Url(new Uint8Array(digest));
+  }
+}
+
 export interface OAuthCodeExchanger {
   exchange(input: {
     provider: string;
