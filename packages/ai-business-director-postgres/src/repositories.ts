@@ -175,7 +175,8 @@ export class PostgresTenantRepositories implements TenantRepositories {
         `SELECT id, tenant_id, provider, display_name, status, capabilities,
                 connected_at, last_verified_at, created_at
          FROM integration_instances
-         WHERE tenant_id = $1 AND id = $2 LIMIT 1`,
+         WHERE tenant_id = $1 AND id = $2 LIMIT 1
+         FOR SHARE`,
         [ctx.tenantId, integrationId],
       );
       return result.rows[0] ? mapIntegration(result.rows[0]) : null;
@@ -203,7 +204,8 @@ export class PostgresTenantRepositories implements TenantRepositories {
            AND enabled = true AND revoked_at IS NULL
            AND valid_from <= $4::timestamptz
            AND (valid_until IS NULL OR valid_until > $4::timestamptz)
-         ORDER BY created_at DESC`,
+         ORDER BY created_at DESC
+         FOR SHARE`,
         [ctx.tenantId, integrationId, capability, ctx.now],
       );
       return result.rows.map(mapPolicy);
@@ -228,7 +230,8 @@ export class PostgresTenantRepositories implements TenantRepositories {
            )
            AND m.role = 'owner' AND m.status = 'active'
          ORDER BY a.decided_at DESC, a.id DESC
-         LIMIT 1`,
+         LIMIT 1
+         FOR SHARE OF a, m`,
         [ctx.tenantId, action.fingerprint, action.id, action.integrationId, action.capability, action.resourceId],
       );
       const latest = result.rows[0];
@@ -288,7 +291,8 @@ export class PostgresTenantRepositories implements TenantRepositories {
         `SELECT id, tenant_id, integration_id, proposal_id, capability, resource_id,
                 operation, parameters, estimated_amount_minor, currency, idempotency_key,
                 action_fingerprint, requested_by, created_at
-         FROM business_actions WHERE tenant_id = $1 AND id = $2 LIMIT 1`,
+         FROM business_actions WHERE tenant_id = $1 AND id = $2 LIMIT 1
+         FOR UPDATE`,
         [ctx.tenantId, actionId],
       );
       return result.rows[0] ? mapAction(result.rows[0]) : null;
