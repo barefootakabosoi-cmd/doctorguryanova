@@ -57,6 +57,8 @@ export interface PermissionPolicy {
   /** "never" means execution is permitted without per-action approval within limits. */
   approvalMode: "always" | "above_limit" | "never";
   maxAmount?: Money;
+  /** Above this per-action amount, require owner approval; maxAmount remains a hard ceiling. */
+  approvalThreshold?: Money;
   /** Maximum cumulative spend authorized by this policy for its validity window. */
   budgetLimit?: Money;
   validFrom: ISODateTime;
