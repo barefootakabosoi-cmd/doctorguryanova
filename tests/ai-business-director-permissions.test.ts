@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import { evaluateActionPermission } from "../packages/ai-business-director-core/src/permissions";
+import type { BusinessAction, PermissionPolicy } from "../packages/ai-business-director-core/src/contracts";
+
+const action: BusinessAction = {
+  id: "action-1" as BusinessAction["id"],
+  tenantId: "tenant-a" as BusinessAction["tenantId"],
+  integrationId: "integration-a" as BusinessAction["integrationId"],
+  capability: "ads.campaign.update",
+  resourceId: "campaign-123",
+  operation: "update_budget",
+  parameters: { dailyBudgetMinor: 50000 },
+  estimatedCost: { amountMinor: 50000, currency: "RUB" as BusinessAction["estimatedCost"] extends { currency: infer C } | undefined ? C : never },
+  idempotencyKey: "idem-1",
+  requestedBy: "ai",
+  createdAt: "2026-12-23T12:00:00.000Z",
+};
+
+const policy: PermissionPolicy = {
+  id: "policy-1",
+  tenantId: "tenant-a" as PermissionPolicy["tenantId"],
+  integrationId: "integration-a" as PermissionPolicy["integrationId"],
+  capability: "ads.campaign.update",
+  resourcePattern: "campaign-*",
+  enabled: true,
+  approvalMode: "never",
+  maxAmount: { amountMinor: 100000, currency: "RUB" as PermissionPolicy["maxAmount"] extends { currency: infer C } | undefined ? C : never },
+  budgetLimit: { amountMinor: 200000, currency: "RUB" as PermissionPolicy["budgetLimit"] extends { currency: infer C } | undefined ? C : never },
+  validFrom: "2026-12-01T00:00:00.000Z",
+  validUntil: "2027-01-01T00:00:00.000Z",
+  createdBy: "owner-a" as PermissionPolicy["createdBy"],
+  createdAt: "2026-12-01T00:00:00.000Z",
+};
+
+const context = { tenantId: "tenant-a", now: "2026-12-23T12:00:00.000Z" };
+
+describe("AI Business Director permission engine", () => {
+  it("allows an action inside an explicit tenant policy and budget", () => {
+    expect(evaluateActionPermission(action, [policy], { ...context, budgetSpent: { amountMinor: 100000, currency: action.estimatedCost!.currency } }).outcome).toBe("allow");
+  });
+
+  it("denies cross-tenant actions even if a policy exists for the other tenant", () => {
+    expect(evaluateActionPermission({ ...action, tenantId: "tenant-b" as BusinessAction["tenantId"] }, [policy], context).outcome).toBe("deny");
+  });
+
+  it("denies when no matching policy exists", () => {
+    expect(evaluateActionPermission(action, [], context).outcome).toBe("deny");
+  });
+
+  it("denies actions that exceed per-action or cumulative budget limits", () => {
+    expect(evaluateActionPermission({ ...action, estimatedCost: { amountMinor: 100001, currency: action.estimatedCost!.currency } }, [policy], context).outcome).toBe("deny");
+    expect(evaluateActionPermission(action, [policy], { ...context, budgetSpent: { amountMinor: 160000, currency: action.estimatedCost!.currency } }).outcome).toBe("deny");
+  });
+
+  it("requires explicit approval when policy says always", () => {
+    const approvalPolicy = { ...policy, approvalMode: "always" as const };
+    expect(evaluateActionPermission(action, [approvalPolicy], context).outcome).toBe("approval_required");
+    expect(evaluateActionPermission(action, [approvalPolicy], { ...context, approvedActionId: action.id }).outcome).toBe("allow");
+  });
+
+  it("denies expired, revoked, disabled, wrong-resource and wrong-currency policies", () => {
+    expect(evaluateActionPermission(action, [{ ...policy, validUntil: "2026-12-20T00:00:00.000Z" }], context).outcome).toBe("deny");
+    expect(evaluateActionPermission(action, [{ ...policy, revokedAt: context.now }], context).outcome).toBe("deny");
+    expect(evaluateActionPermission(action, [{ ...policy, enabled: false }], context).outcome).toBe("deny");
+    expect(evaluateActionPermission({ ...action, resourceId: "another-campaign" }, [policy], context).outcome).toBe("deny");
+    expect(evaluateActionPermission({ ...action, estimatedCost: { amountMinor: 1000, currency: "EUR" as typeof action.estimatedCost.currency } }, [policy], context).outcome).toBe("deny");
+  });
+
+  it("requires an idempotency key", () => {
+    expect(evaluateActionPermission({ ...action, idempotencyKey: " " }, [policy], context).outcome).toBe("deny");
+  });
+});
