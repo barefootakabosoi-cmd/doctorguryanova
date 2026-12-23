@@ -30,6 +30,15 @@ describe("portable strategy engine", () => {
     expect(result.decision).toBe("no_viable_option");
     expect(result.recommendedCandidateId).toBeUndefined();
   });
+  it("normalizes relative costs from the candidate set when no budget ceiling is set", () => {
+    const noBudget: StrategyObjective = { ...objective, constraints: { currency: "RUB" } };
+    const result = rankStrategicOptions({ tenantId, objective: noBudget, candidates: [
+      candidate({ id: "free", estimatedCostMinor: 0 }),
+      candidate({ id: "paid", estimatedCostMinor: 500000 }),
+    ] });
+    expect(result.rankedOptions.find((option) => option.candidateId === "free")?.scoreBreakdown.cost).toBe(100);
+    expect(result.rankedOptions.find((option) => option.candidateId === "paid")?.scoreBreakdown.cost).toBe(0);
+  });
   it("rejects cross-tenant candidates and invalid objective weights", () => {
     expect(() => rankStrategicOptions({ tenantId, objective, candidates: [candidate({ tenantId: "other-tenant" as TenantId })] })).toThrow(/Cross-tenant/);
     expect(() => rankStrategicOptions({ tenantId, objective: { ...objective, weights: { ...objective.weights, impact: 0.9 } }, candidates: [] })).toThrow(/sum to 1/);
