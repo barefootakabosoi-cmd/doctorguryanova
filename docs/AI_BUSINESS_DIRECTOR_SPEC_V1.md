@@ -359,3 +359,7 @@ These packages do not imply that a production Owner UI, model provider, external
 ## 19. End-to-end decision cycle (December 2026)
 
 The repository now includes a provider-neutral, tenant-scoped orchestration pipeline that composes opportunity ranking, strategy selection, workflow planning, local simulation, verification, and optional forecast evaluation. The cycle only instantiates the bundled local simulator; it has no simulator injection point, provider registry, credential access, or network client. Tasks blocked by missing capability, budget, dependency, or owner approval are not simulated. The returned audit trail is an in-memory report, not a durable audit ledger. Real actions remain exclusively behind the central Permission Engine and Action Dispatcher.
+
+
+### Owner-reviewable proposal generation
+The end-to-end cycle now turns the selected evidence-backed strategy into a BusinessProposal draft. A proposal requires explicit owner-defined success metrics and stop conditions, includes the source opportunity evidence and a cost/duration/confidence scenario, and always starts in draft status. The cycle does not approve or activate it.
