@@ -4,12 +4,12 @@
 1. Rank tenant-scoped opportunities using owner-configured priority weights.
 2. Reject strategy bindings that do not originate from an eligible opportunity.
 3. Rank strategy candidates using owner-supplied evidence, assumptions, risks, costs, durations, confidence and objective constraints.
-4. Select only the top eligible strategy.
-5. Validate its workflow dependency graph, required capabilities, approvals, irreversible operations and aggregate budget.
-6. Simulate only tasks whose prerequisites, capabilities, owner approvals and budget gates are satisfied.
-7. Verify every local simulation reference against tenant, workflow and task.
-8. Optionally evaluate completed forecast horizons against tenant-scoped observations.
-9. Return a structured report and deterministic in-memory audit trail.
+4. Select only the top eligible strategy.\n5. Create a BusinessProposal draft from source opportunity evidence, strategy assumptions, risks, estimated cost and duration; require explicit owner-defined success metrics and stop conditions. The proposal always remains draft.
+6. Validate its workflow dependency graph, required capabilities, approvals, irreversible operations and aggregate budget.
+7. Simulate only tasks whose prerequisites, capabilities, owner approvals and budget gates are satisfied.
+8. Verify every local simulation reference against tenant, workflow and task.
+9. Optionally evaluate completed forecast horizons against tenant-scoped observations.
+10. Return a structured report and deterministic in-memory audit trail.
 
 ## Hard boundaries
 - The orchestrator is framework- and provider-neutral.
