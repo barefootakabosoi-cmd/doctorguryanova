@@ -18,6 +18,8 @@ export interface OAuthAuthorizationSession {
   tenantId: TenantId;
   integrationId: IntegrationId;
   provider: string;
+  clientId: string;
+  expectedIssuer?: string;
   ownerId: string;
   redirectUri: string;
   requestedScopes: readonly string[];
@@ -177,7 +179,9 @@ export class OAuthAuthorizationBroker {
     try {
       await this.dependencies.sessions.create({
         stateHash, tenantId: ctx.tenantId, integrationId: lifecycle.integrationId,
-        provider: configuration.provider, ownerId, redirectUri: configuration.redirectUri,
+        provider: configuration.provider, clientId: configuration.clientId,
+        ...(configuration.expectedIssuer ? { expectedIssuer: configuration.expectedIssuer } : {}),
+        ownerId, redirectUri: configuration.redirectUri,
         requestedScopes: exactUnique(lifecycle.requestedScopes),
         pkceVerifierReference: verifierReference, createdAt: ctx.now, expiresAt,
       });
@@ -214,16 +218,22 @@ export class OAuthAuthorizationBroker {
     }
     const stateHash = await this.dependencies.crypto.sha256Base64Url(input.state);
     const session = await this.dependencies.sessions.consume({ stateHash, provider: input.provider, now: input.now });
-    if (!session || session.provider !== input.provider || session.redirectUri !== input.configuration.redirectUri ||
+    if (!session || session.provider !== input.provider || session.clientId !== input.configuration.clientId ||
+        session.expectedIssuer !== input.configuration.expectedIssuer || session.redirectUri !== input.configuration.redirectUri ||
         session.expiresAt <= input.now) {
       throw new OAuthProtocolError("invalid_state", "OAuth state is unknown, expired, already used, or bound to another provider.");
     }
-    const tokens = await this.dependencies.secrets.withPkceVerifier(session.pkceVerifierReference, (codeVerifier) =>
-      this.dependencies.exchanger.exchange({
-        provider: session.provider, clientId: input.configuration.clientId,
-        redirectUri: session.redirectUri, code: input.code, codeVerifier,
-      }),
-    );
+    let tokens: OAuthTokenSet;
+    try {
+      tokens = await this.dependencies.secrets.withPkceVerifier(session.pkceVerifierReference, (codeVerifier) =>
+        this.dependencies.exchanger.exchange({
+          provider: session.provider, clientId: session.clientId,
+          redirectUri: session.redirectUri, code: input.code, codeVerifier,
+        }),
+      );
+    } catch {
+      throw new OAuthProtocolError("invalid_token_response", "Provider authorization-code exchange failed; raw provider errors were suppressed.");
+    }
     const scopes = exactUnique(tokens.grantedScopes);
     if (!tokens.accessToken || !tokens.tokenType || scopes.length !== tokens.grantedScopes.length ||
         scopes.length !== session.requestedScopes.length || session.requestedScopes.some((scope) => !scopes.includes(scope))) {
