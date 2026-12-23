@@ -43,8 +43,9 @@ export interface BusinessCycleReport {
   executionBoundary: "simulation_only_real_actions_require_central_dispatcher";
   limitations: string[];
 }
-function stableProposalId(tenantId: TenantId, candidateId: string, generatedAt: string): ProposalId {
-  return ("cycle-proposal:" + encodeURIComponent(tenantId) + ":" + encodeURIComponent(candidateId) + ":" + encodeURIComponent(generatedAt)) as ProposalId;
+function createProposalId(): ProposalId {
+  if (!globalThis.crypto?.randomUUID) throw new Error("A cryptographically secure UUID generator is required for proposal IDs.");
+  return globalThis.crypto.randomUUID() as ProposalId;
 }
 function validTimestamp(value: string): boolean {
   return /^\d{4}-\d{2}-\d{2}T/.test(value) && Number.isFinite(Date.parse(value));
@@ -97,7 +98,7 @@ export async function runBusinessDirectorCycle(input: BusinessCycleInput): Promi
   const sourceOpportunity = input.opportunities.find(opportunity => opportunity.id === selected.opportunityId);
   if (!sourceOpportunity) throw new Error("Selected strategy source opportunity could not be resolved.");
   const proposalDraft: BusinessProposal = {
-    id: stableProposalId(input.tenantId, selected.candidate.id, input.generatedAt),
+    id: createProposalId(),
     tenantId: input.tenantId,
     title: selected.candidate.title,
     problem: sourceOpportunity.description,
