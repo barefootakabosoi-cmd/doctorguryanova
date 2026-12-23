@@ -131,7 +131,10 @@ describe("PostgreSQL atomic budget reservation", () => {
       if (sql.includes("FROM budget_reservations") && sql.includes("idempotency_key =")) {
         return { rows: [] };
       }
-      if (sql.includes("SUM(amount_minor)")) return { rows: [{ reserved_minor: "20000" }] };
+      if (sql.includes("FROM budget_ledger")) return { rows: [{ policy_spent_minor: "0" }] };
+      if (sql.includes("SUM(amount_minor)")) {
+        return { rows: [{ total_reserved_minor: "20000", policy_reserved_minor: "20000" }] };
+      }
       if (sql.includes("INSERT INTO budget_reservations")) return { rows: [{ id: "reservation-1" }] };
       return { rows: [] };
     });
@@ -171,7 +174,10 @@ describe("PostgreSQL atomic budget reservation", () => {
       if (sql.includes("FROM business_actions")) return { rows: [{ idempotency_key: reservationRequest.idempotencyKey }] };
       if (sql.includes("FROM budgets b")) return { rows: [budgetRow] };
       if (sql.includes("FROM budget_reservations") && sql.includes("idempotency_key =")) return { rows: [] };
-      if (sql.includes("SUM(amount_minor)")) return { rows: [{ reserved_minor: "60000" }] };
+      if (sql.includes("FROM budget_ledger")) return { rows: [{ policy_spent_minor: "0" }] };
+      if (sql.includes("SUM(amount_minor)")) {
+        return { rows: [{ total_reserved_minor: "70000", policy_reserved_minor: "70000" }] };
+      }
       return { rows: [] };
     });
     const repository = new PostgresBudgetReservationRepository(connection);
@@ -192,6 +198,7 @@ describe("PostgreSQL atomic budget reservation", () => {
           id: "reservation-1",
           tenant_id: context.tenantId,
           budget_id: "budget-1",
+          policy_id: "policy-1",
           action_id: "action-1",
           idempotency_key: reservationRequest.idempotencyKey,
           amount_minor: "20000",
