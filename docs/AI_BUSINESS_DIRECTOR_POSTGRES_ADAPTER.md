@@ -86,3 +86,13 @@ The separate `action_fingerprint` column must equal
 membership when execution is checked. The newest decision wins; rejected,
 revoked, or expired decisions fail closed. Broader wildcard approval scopes
 are intentionally not accepted by this first implementation.
+
+## Execution stop semantics
+
+The kill switch is checked at each dispatch gate, including immediately before
+the external provider call. If the final gate observes a disabled switch, the
+action is cancelled and its reservation is released before any provider call.
+A remote request that has already crossed the provider boundary cannot be
+reliably cancelled by a database flag; it remains an in-flight/uncertain side
+effect and must be reconciled. The owner interface must distinguish
+"prevent new actions" from "cancel an already submitted provider operation".
