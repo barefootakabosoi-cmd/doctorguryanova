@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { evaluateActionPermission } from "../packages/ai-business-director-core/src/permissions";
-import type { BusinessAction, PermissionPolicy } from "../packages/ai-business-director-core/src/contracts";
+import type { BusinessAction, CurrencyCode, PermissionPolicy } from "../packages/ai-business-director-core/src/contracts";
 
 const action: BusinessAction = {
   id: "action-1" as BusinessAction["id"],
@@ -10,7 +10,7 @@ const action: BusinessAction = {
   resourceId: "campaign-123",
   operation: "update_budget",
   parameters: { dailyBudgetMinor: 50000 },
-  estimatedCost: { amountMinor: 50000, currency: "RUB" as BusinessAction["estimatedCost"] extends { currency: infer C } | undefined ? C : never },
+  estimatedCost: { amountMinor: 50000, currency: "RUB" as CurrencyCode },
   idempotencyKey: "idem-1",
   requestedBy: "ai",
   createdAt: "2026-12-23T12:00:00.000Z",
@@ -24,8 +24,8 @@ const policy: PermissionPolicy = {
   resourcePattern: "campaign-*",
   enabled: true,
   approvalMode: "never",
-  maxAmount: { amountMinor: 100000, currency: "RUB" as PermissionPolicy["maxAmount"] extends { currency: infer C } | undefined ? C : never },
-  budgetLimit: { amountMinor: 200000, currency: "RUB" as PermissionPolicy["budgetLimit"] extends { currency: infer C } | undefined ? C : never },
+  maxAmount: { amountMinor: 100000, currency: "RUB" as CurrencyCode },
+  budgetLimit: { amountMinor: 200000, currency: "RUB" as CurrencyCode },
   validFrom: "2026-12-01T00:00:00.000Z",
   validUntil: "2027-01-01T00:00:00.000Z",
   createdBy: "owner-a" as PermissionPolicy["createdBy"],
@@ -64,6 +64,12 @@ describe("AI Business Director permission engine", () => {
     expect(evaluateActionPermission(action, [{ ...policy, enabled: false }], context).outcome).toBe("deny");
     expect(evaluateActionPermission({ ...action, resourceId: "another-campaign" }, [policy], context).outcome).toBe("deny");
     expect(evaluateActionPermission({ ...action, estimatedCost: { amountMinor: 1000, currency: "EUR" as typeof action.estimatedCost.currency } }, [policy], context).outcome).toBe("deny");
+  });
+
+  it("requires owner approval above a separate threshold while preserving the hard ceiling", () => {
+    const thresholdPolicy = { ...policy, approvalMode: "above_limit" as const, approvalThreshold: { amountMinor: 25000, currency: "RUB" as CurrencyCode } };
+    expect(evaluateActionPermission(action, [thresholdPolicy], context).outcome).toBe("approval_required");
+    expect(evaluateActionPermission(action, [thresholdPolicy], { ...context, approvedActionId: action.id }).outcome).toBe("allow");
   });
 
   it("requires an idempotency key", () => {
