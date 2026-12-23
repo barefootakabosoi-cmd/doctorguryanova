@@ -39,6 +39,8 @@ const budgetRow = {
   policy_valid_from: "2026-12-01T00:00:00.000Z",
   policy_valid_until: null,
   action_idempotency_key: "tenant-1:action-1",
+  action_estimated_amount_minor: "20000",
+  action_currency: "RUB",
 };
 
 const reservationRequest = {
