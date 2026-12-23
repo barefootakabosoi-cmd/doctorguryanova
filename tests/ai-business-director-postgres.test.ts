@@ -358,6 +358,7 @@ describe("PostgreSQL tenant repositories", () => {
     const approvalQuery = calls.find((call) => call.sql.includes("FROM approvals a"));
     expect(approvalQuery?.sql).toContain("m.role = 'owner' AND m.status = 'active'");
     expect(approvalQuery?.sql).toContain("a.action_fingerprint = $2");
+    expect(approvalQuery?.sql).toContain("FOR SHARE OF a, m");
     expect(approvalQuery?.values).toEqual([
       context.tenantId,
       action.fingerprint,
@@ -366,6 +367,21 @@ describe("PostgreSQL tenant repositories", () => {
       action.capability,
       action.resourceId,
     ]);
+  });
+
+  it("locks action and active policies while authorizing an execution", async () => {
+    const { connection, calls } = sqlConnection((sql) => {
+      if (sql.includes("FROM business_actions")) return { rows: [] };
+      if (sql.includes("FROM permission_policies")) return { rows: [] };
+      return { rows: [] };
+    });
+    const repositories = new PostgresTenantRepositories(connection);
+
+    await repositories.actions.get(context, "action-1");
+    await repositories.policies.listActive(context, "integration-1", "ads.campaign.update");
+
+    expect(calls[0].sql).toContain("FOR UPDATE");
+    expect(calls[1].sql).toContain("FOR SHARE");
   });
 
   it("rejects expired owner approvals", async () => {
