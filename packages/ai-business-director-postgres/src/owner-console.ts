@@ -36,8 +36,8 @@ function json(value: unknown): unknown {
  * connection supplied inside PostgresTenantUnitOfWork.run(). The tenant predicate
  * is explicit in every query in addition to PostgreSQL RLS.
  *
- * Opportunities are intentionally empty until a durable opportunity repository
- * is introduced; this reader never fabricates them from unrelated records.
+ * Opportunity impact is shown as an impact indicator, not as a ranked priority:
+ * owner-configured priority weights are required for an actual priority score.
  */
 export class PostgresOwnerConsoleReader {
   constructor(private readonly connection: SqlConnection) {}
@@ -45,7 +45,7 @@ export class PostgresOwnerConsoleReader {
   async read(context: TenantContext): Promise<OwnerConsoleInput> {
     const tenantId = context.tenantId;
 
-    const [proposalRows, executionRows, integrationRows, budgetRows, auditRows] = await Promise.all([
+    const [proposalRows, executionRows, integrationRows, budgetRows, auditRows, opportunityRows] = await Promise.all([
       this.connection.query<Row>(
         `SELECT id, tenant_id, title, status, created_at, scenarios
          FROM proposals WHERE tenant_id = $1
@@ -84,6 +84,13 @@ export class PostgresOwnerConsoleReader {
                 occurred_at, safe_summary
          FROM audit_events WHERE tenant_id = $1
          ORDER BY occurred_at DESC, id DESC LIMIT 30`,
+        [tenantId],
+      ),
+      this.connection.query<Row>(
+        `SELECT id, tenant_id, title, detected_at, status, assessment
+         FROM business_opportunities WHERE tenant_id = $1
+           AND status IN ('observed','validated','proposed')
+         ORDER BY detected_at DESC, id DESC LIMIT 100`,
         [tenantId],
       ),
     ]);
@@ -149,6 +156,25 @@ export class PostgresOwnerConsoleReader {
       safeSummary: str(row.safe_summary, "audit safe summary"),
     }));
 
+    const opportunities = opportunityRows.rows.map(row => {
+      const assessment = json(row.assessment) as { impact?: unknown; confidence?: unknown };
+      const impact = Number(assessment?.impact);
+      const confidence = Number(assessment?.confidence);
+      if (!Number.isFinite(impact) || impact < 0 || impact > 100 || !Number.isFinite(confidence) || confidence < 0 || confidence > 100) {
+        throw new Error("Database returned invalid opportunity assessment.");
+      }
+      const persistedStatus = str(row.status, "opportunity status");
+      return {
+        tenantId: str(row.tenant_id, "opportunity tenant"),
+        id: str(row.id, "opportunity ID"),
+        title: str(row.title, "opportunity title"),
+        priority: impact / 100,
+        status: persistedStatus === "proposed" ? "in_progress" as const : "open" as const,
+        confidence: confidence / 100,
+        detectedAt: date(row.detected_at, "opportunity detected_at"),
+      };
+    });
+
     const alerts: OwnerConsoleAlert[] = [
       ...integrations.filter(item => item.status !== "connected").map(item => ({
         tenantId, id: `integration:${item.id}`, severity: item.status === "reauthorization_required" ? "critical" as const : "warning" as const,
@@ -163,7 +189,7 @@ export class PostgresOwnerConsoleReader {
     return {
       tenantId,
       generatedAt: date(context.now, "context.now"),
-      opportunities: [],
+      opportunities,
       proposals,
       executions,
       integrations,
