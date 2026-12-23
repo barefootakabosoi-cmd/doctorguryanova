@@ -70,6 +70,7 @@ describe("integration lifecycle manager", () => {
     await manager.requestConnection(owner, { integrationId, provider: "google-search-console", requestedCapabilities: ["seo.search-performance.read"] });
     await manager.approveConnection(owner, integrationId, ["webmasters.readonly"]);
     await expect(manager.recordAuthorization(owner, integrationId, { outcome: "connected", grantedScopes: [] })).rejects.toMatchObject({ code: "scope_mismatch" });
+    await expect(manager.recordAuthorization(owner, integrationId, { outcome: "connected", grantedScopes: ["webmasters.readonly", "unapproved.write"] })).rejects.toMatchObject({ code: "scope_mismatch" });
   });
 
   it("tracks connection health and forces reauthorization after credential expiry", async () => {
