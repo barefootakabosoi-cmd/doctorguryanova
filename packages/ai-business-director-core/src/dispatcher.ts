@@ -29,7 +29,7 @@ export type DispatchResult =
   | {
       outcome: "succeeded";
       execution: ActionExecution;
-      budget: "not_applicable" | "settled" | "held_for_reconciliation";
+      budget: "not_applicable" | "settled" | "released" | "held_for_reconciliation";
       safeSummary: string;
     }
   | {
@@ -169,7 +169,7 @@ export async function dispatchBusinessAction(
     }
 
     let reservationId: string | undefined;
-    if (action.estimatedCost && policy.budgetId) {
+    if (action.estimatedCost && action.estimatedCost.amountMinor > 0 && policy.budgetId) {
       const reservation = await repositories.budgets.reserve(ctx, {
         policyId: policy.id,
         budgetId: policy.budgetId,
@@ -281,7 +281,9 @@ export async function dispatchBusinessAction(
 
     if (ready.reservationId && actualCost) {
       await dependencies.unitOfWork.run(context, (repositories) =>
-        repositories.budgets.settle(context, ready.reservationId!, actualCost.amountMinor),
+        actualCost.amountMinor === 0
+          ? repositories.budgets.release(context, ready.reservationId!, "verified_zero_cost")
+          : repositories.budgets.settle(context, ready.reservationId!, actualCost.amountMinor),
       );
     }
 
@@ -300,7 +302,7 @@ export async function dispatchBusinessAction(
     return {
       outcome: "succeeded",
       execution,
-      budget: !ready.reservationId ? "not_applicable" : actualCost ? "settled" : "held_for_reconciliation",
+      budget: !ready.reservationId ? "not_applicable" : actualCost ? (actualCost.amountMinor === 0 ? "released" : "settled") : "held_for_reconciliation",
       safeSummary: safeSummary(providerResult.safeSummary),
     };
   } catch (error) {
