@@ -206,8 +206,8 @@ describe("AI Business Director action dispatcher", () => {
     await dispatchBusinessAction(action.id, context, state.dependencies);
 
     const auditCalls = (state.repos.audit.append as ReturnType<typeof vi.fn>).mock.calls;
-    expect(auditCalls.some(([event]) => event.safeSummary.includes("[REDACTED]"))).toBe(true);
-    expect(auditCalls.some(([event]) => event.safeSummary.includes("secret123"))).toBe(false);
+    expect(auditCalls.some(([_ctx, event]) => event.safeSummary.includes("[REDACTED]"))).toBe(true);
+    expect(auditCalls.some(([_ctx, event]) => event.safeSummary.includes("secret123"))).toBe(false);
   });
 
   it("requires provider idempotency and verification guarantees", async () => {
