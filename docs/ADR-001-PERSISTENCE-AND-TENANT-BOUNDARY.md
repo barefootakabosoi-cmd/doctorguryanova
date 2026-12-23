@@ -25,6 +25,8 @@ The domain core remains framework- and provider-agnostic. Persistence is accesse
 
 Money is integer minor units plus ISO currency. Budget reservation and action authorization must be atomic in one database transaction, using row locks or a conditional update to prevent concurrent overspend. The illustrative policy evaluator is not a substitute for transactional budget reservation.
 
+Migration 002 adds tenant-scoped reservations and an append-only budget ledger. A reservation must be idempotent and created with its ledger entry in one transaction. Settlement/release must likewise append a ledger event and update the budget aggregate atomically. Active reservations count against available budget even before money is spent. The ledger and audit events reject UPDATE/DELETE at the database layer; runtime grants should also be INSERT/SELECT only. Tenant rows are RLS-protected; provisioning requires a trusted server-side bootstrap path.
+
 ## Execution
 
 An action is persisted before provider execution. Use tenant-scoped idempotency keys and unique constraints. Persist provider request identifiers and verification results. Retry only when the adapter declares retry safety. Irreversible actions require a separately defined compensation or explicit owner approval.
