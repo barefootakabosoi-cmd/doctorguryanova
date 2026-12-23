@@ -97,7 +97,10 @@ export function evaluateActionPermission(
     return { outcome: "approval_required", reason: "This action requires explicit owner approval.", policyId: policy.id };
   }
 
-  if (policy.approvalMode === "above_limit" && policy.approvalThreshold && action.estimatedCost) {
+  if (policy.approvalMode === "above_limit") {
+    if (!policy.approvalThreshold || !action.estimatedCost) {
+      return { outcome: "deny", reason: "Approval threshold and action cost estimate are required by this policy." };
+    }
     if (!sameMoneyUnit(action.estimatedCost, policy.approvalThreshold)) {
       return { outcome: "deny", reason: "Currency mismatch against approval threshold." };
     }
