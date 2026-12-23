@@ -260,7 +260,7 @@ describe("PostgreSQL atomic budget reservation", () => {
 describe("PostgreSQL tenant repositories", () => {
   it("fails closed when no tenant execution-control row exists", async () => {
     const { connection } = sqlConnection(() => ({ rows: [] }));
-    const repositories = new PostgresTenantRepositories(connection, context);
+    const repositories = new PostgresTenantRepositories(connection);
 
     await expect(repositories.executionControl.isExecutionEnabled(context)).resolves.toBe(false);
   });
@@ -272,7 +272,7 @@ describe("PostgreSQL tenant repositories", () => {
       }
       return { rows: [] };
     });
-    const repositories = new PostgresTenantRepositories(connection, context);
+    const repositories = new PostgresTenantRepositories(connection);
     const action = {
       id: "action-1",
       tenantId: context.tenantId,
@@ -309,7 +309,7 @@ describe("PostgreSQL tenant repositories", () => {
       }
       return { rows: [] };
     });
-    const repositories = new PostgresTenantRepositories(connection, context);
+    const repositories = new PostgresTenantRepositories(connection);
     const action = {
       id: "action-1",
       tenantId: context.tenantId,
