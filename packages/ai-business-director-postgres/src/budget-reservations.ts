@@ -340,14 +340,15 @@ export class PostgresBudgetReservationRepository implements BudgetReservationRep
     if (amountMinor <= 0) return;
     await this.connection.query(
       `INSERT INTO budget_ledger
-         (tenant_id, budget_id, reservation_id, action_id, entry_type, amount_minor, currency, idempotency_key, safe_description)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         (tenant_id, budget_id, reservation_id, action_id, policy_id, entry_type, amount_minor, currency, idempotency_key, safe_description)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        ON CONFLICT (tenant_id, idempotency_key) DO NOTHING`,
       [
         context.tenantId,
         reservation.budget_id,
         reservation.id,
         reservation.action_id,
+        reservation.policy_id,
         entryType,
         amountMinor,
         reservation.currency,
