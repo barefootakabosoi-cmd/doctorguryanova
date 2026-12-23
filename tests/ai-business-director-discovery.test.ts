@@ -50,6 +50,12 @@ describe("business discovery planner", () => {
       observations: [], ownerGrantedReadCapabilities: [], metricKeys: ["tickets_sold"],
     });
     expect(blocked.inputs.find((item) => item.inputKey === "confirmed_ticket_count")?.status).toBe("blocked_by_permission");
+    const providerCapabilityMissing = buildDiscoveryPlan({
+      tenantId, profile, domainPack: eventsTicketingDomainPack, generatedAt, sources,
+      connections: [{ ...baseConnection, capabilities: [] }],
+      observations: [], ownerGrantedReadCapabilities: ["ticketing.sales.read"], metricKeys: ["tickets_sold"],
+    });
+    expect(providerCapabilityMissing.inputs.find((item) => item.inputKey === "confirmed_ticket_count")?.status).toBe("blocked_by_permission");
   });
 
   it("rejects cross-tenant inputs and unknown metrics", () => {
