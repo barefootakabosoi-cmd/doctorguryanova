@@ -12,6 +12,7 @@ const action: BusinessAction = {
   parameters: { dailyBudgetMinor: 50000 },
   estimatedCost: { amountMinor: 50000, currency: "RUB" as CurrencyCode },
   idempotencyKey: "idem-1",
+  fingerprint: "sha256:action-1-v1",
   requestedBy: "ai",
   createdAt: "2026-12-23T12:00:00.000Z",
 };
@@ -55,7 +56,7 @@ describe("AI Business Director permission engine", () => {
   it("requires explicit approval when policy says always", () => {
     const approvalPolicy = { ...policy, approvalMode: "always" as const };
     expect(evaluateActionPermission(action, [approvalPolicy], context).outcome).toBe("approval_required");
-    expect(evaluateActionPermission(action, [approvalPolicy], { ...context, approvedActionId: action.id }).outcome).toBe("allow");
+    expect(evaluateActionPermission(action, [approvalPolicy], { ...context, approvedActionId: action.id, approvedActionFingerprint: action.fingerprint }).outcome).toBe("allow");
   });
 
   it("denies expired, revoked, disabled, wrong-resource and wrong-currency policies", () => {
@@ -78,6 +79,12 @@ describe("AI Business Director permission engine", () => {
 
     const nearMaxSafeInteger = { amountMinor: Number.MAX_SAFE_INTEGER - 10, currency: "RUB" as CurrencyCode };
     expect(evaluateActionPermission(action, [policy], { ...context, budgetSpent: nearMaxSafeInteger }).outcome).toBe("deny");
+  });
+
+  it("requires approval to match the exact immutable action fingerprint", () => {
+    const approval = { ...context, approvedActionId: action.id, approvedActionFingerprint: "sha256:stale-payload" };
+    expect(evaluateActionPermission(action, [{ ...policy, approvalMode: "always" }], approval).outcome).toBe("approval_required");
+    expect(evaluateActionPermission({ ...action, fingerprint: "" }, [policy], context).outcome).toBe("deny");
   });
 
   it("requires an idempotency key", () => {
