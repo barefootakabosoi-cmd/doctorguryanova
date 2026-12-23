@@ -187,6 +187,20 @@ VALUES
    '["sales"]'::jsonb, '[{"source":"ci","observedAt":"2026-12-24T10:00:00Z","summary":"Test evidence"}]'::jsonb,
    '["test assumption"]'::jsonb, '["test risk"]'::jsonb, 'Review the test opportunity');
 
+INSERT INTO forecasts
+  (tenant_id, metric_key, baseline, low_estimate, expected_estimate, high_estimate,
+   unit, confidence, assumptions, issued_at, horizon_ends_at, evidence_references)
+VALUES
+  (:'tenant_a'::uuid, 'qualified_leads', 10, 15, 20, 25, 'count', 0.75,
+   '["stable traffic"]'::jsonb, now() - interval '2 days', now() - interval '1 day',
+   '["ci:search-performance"]'::jsonb)
+RETURNING id AS forecast_a \gset
+
+INSERT INTO actual_results
+  (tenant_id, forecast_id, metric_key, actual_value, unit, measured_at, source_reference)
+VALUES
+  (:'tenant_a'::uuid, :'forecast_a'::uuid, 'qualified_leads', 18, 'count', now(), 'ci:actual');
+
 DO $$
 BEGIN
   BEGIN
