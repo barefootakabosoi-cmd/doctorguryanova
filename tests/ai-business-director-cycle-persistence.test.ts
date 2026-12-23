@@ -67,6 +67,8 @@ describe("cycle proposal persistence", () => {
     await expect(persistBusinessCycleProposal(report, { ...context, tenantId: "tenant-other" as TenantId }, { unitOfWork: mock.uow, createAuditEventId: () => "audit" })).rejects.toThrow(/Cross-tenant/);
     const conflict = mockUow({ ...proposal, title: "Different proposal" });
     await expect(persistBusinessCycleProposal(report, context, { unitOfWork: conflict.uow, createAuditEventId: () => "audit" })).rejects.toThrow(/ID conflict/);
+    const changedMetric = mockUow({ ...proposal, successMetrics: [{ key: "qualified_enquiries", target: 99, unit: "count" }] });
+    await expect(persistBusinessCycleProposal(report, context, { unitOfWork: changedMetric.uow, createAuditEventId: () => "audit" })).rejects.toThrow(/ID conflict/);
   });
 
   it("does not persist anything when the cycle has no proposal", async () => {
