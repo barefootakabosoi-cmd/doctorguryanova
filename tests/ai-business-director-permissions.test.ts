@@ -72,6 +72,14 @@ describe("AI Business Director permission engine", () => {
     expect(evaluateActionPermission(action, [thresholdPolicy], { ...context, approvedActionId: action.id }).outcome).toBe("allow");
   });
 
+  it("denies malformed policy limits and unsafe budget arithmetic", () => {
+    const malformedPolicy = { ...policy, maxAmount: { amountMinor: -1, currency: "RUB" as CurrencyCode } };
+    expect(evaluateActionPermission(action, [malformedPolicy], context).outcome).toBe("deny");
+
+    const nearMaxSafeInteger = { amountMinor: Number.MAX_SAFE_INTEGER - 10, currency: "RUB" as CurrencyCode };
+    expect(evaluateActionPermission(action, [policy], { ...context, budgetSpent: nearMaxSafeInteger }).outcome).toBe("deny");
+  });
+
   it("requires an idempotency key", () => {
     expect(evaluateActionPermission({ ...action, idempotencyKey: " " }, [policy], context).outcome).toBe("deny");
   });
