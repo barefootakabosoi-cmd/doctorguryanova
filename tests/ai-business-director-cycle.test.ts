@@ -60,6 +60,18 @@ describe("end-to-end AI Business Director cycle", () => {
     await expect(runBusinessDirectorCycle({ ...input, strategyBindings: [{ ...input.strategyBindings[0], candidate: { ...candidate, tenantId: "tenant-b" as TenantId } }] })).rejects.toThrow(/Cross-tenant/);
     await expect(runBusinessDirectorCycle({ ...input, strategyBindings: [{ ...input.strategyBindings[0], opportunityId: "unknown" }] })).rejects.toThrow(/unknown opportunity/);
   });
+  it("requires the selected workflow to implement every declared strategy capability", async () => {
+    const incompleteWorkflow = { ...workflow, tasks: [{ ...workflow.tasks[0], requiredCapabilities: ["seo.read"] }] };
+    await expect(runBusinessDirectorCycle({
+      ...input,
+      strategyBindings: [{ opportunityId: opportunity.id, candidate, workflow: incompleteWorkflow }],
+    })).rejects.toThrow(/does not represent all strategy capabilities/);
+    const wrongCurrency = { ...workflow, currency: "EUR" };
+    await expect(runBusinessDirectorCycle({
+      ...input,
+      strategyBindings: [{ opportunityId: opportunity.id, candidate, workflow: wrongCurrency }],
+    })).rejects.toThrow(/currencies must match/);
+  });
   it("evaluates forecast learning in the same tenant-scoped cycle", async () => {
     const forecast = { tenantId, id: "forecast-1", metricKey: "leads", unit: "count", predictedValue: 10, lowerBound: 8, upperBound: 12, confidence: 0.7,
       issuedAt: "2026-12-01T00:00:00.000Z", horizonEndsAt: "2026-12-10T00:00:00.000Z", evidenceReferences: ["analytics:source"], assumptions: ["traffic stable"] };
