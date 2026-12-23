@@ -68,3 +68,11 @@ This prevents two policies that share one tenant budget from incorrectly
 sharing or consuming one another's cumulative policy allowance. All money
 remains integer minor units and all aggregate reads occur after locking the
 shared budget row.
+
+Migration 006 is intentionally a foundation-stage schema transition: it makes
+`budget_reservations.policy_id` mandatory and requires policy attribution for
+all non-adjustment ledger entries. Because earlier draft migrations did not
+record policy attribution, do not apply migration 006 to a database containing
+reservation/ledger rows from migrations 001–005 without an explicit, reviewed
+backfill. The current rollout plan is to validate the complete sequence against
+a fresh disposable database; no production database has been migrated.
