@@ -56,6 +56,10 @@ export async function runBusinessDirectorCycle(input: BusinessCycleInput): Promi
     if (binding.candidate.tenantId !== input.tenantId || binding.workflow.tenantId !== input.tenantId) throw new Error("Cross-tenant strategy binding or workflow rejected.");
     if (!input.opportunities.some(x => x.id === binding.opportunityId)) throw new Error("Strategy binding references an unknown opportunity.");
     if (!binding.candidate.evidence.length || !binding.candidate.assumptions.length || !binding.candidate.risks.length) throw new Error("Strategy binding must contain evidence, assumptions and risks.");
+    if (binding.workflow.currency !== binding.candidate.currency) throw new Error("Strategy candidate and workflow currencies must match.");
+    const workflowCapabilities = new Set(binding.workflow.tasks.flatMap(task => task.requiredCapabilities));
+    const missingWorkflowCapabilities = binding.candidate.requiredCapabilities.filter(capability => !workflowCapabilities.has(capability));
+    if (missingWorkflowCapabilities.length) throw new Error("Workflow does not represent all strategy capabilities: " + missingWorkflowCapabilities.join(", "));
   }
   const bindings = input.strategyBindings.filter(x => eligibleIds.has(x.opportunityId));
   const strategyDecision = rankStrategicOptions({ tenantId: input.tenantId, objective: input.objective, candidates: bindings.map(x => x.candidate) });
