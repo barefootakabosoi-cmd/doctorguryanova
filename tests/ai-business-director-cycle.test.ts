@@ -38,6 +38,7 @@ describe("end-to-end AI Business Director cycle", () => {
     expect(report.opportunityRanking[0].eligibleForStrategy).toBe(true);
     expect(report.selectedCandidateId).toBe("metadata-review");
     expect(report.proposalDraft?.status).toBe("draft");
+    expect(report.proposalDraft?.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
     expect(report.proposalDraft?.successMetrics[0].target).toBe(1.8);
     expect(report.auditTrail.map(x => x.event)).toContain("proposal.drafted");
     expect(report.workflowPlan?.orderedTasks.map(x => x.state)).toEqual(["ready", "awaiting_approval"]);
