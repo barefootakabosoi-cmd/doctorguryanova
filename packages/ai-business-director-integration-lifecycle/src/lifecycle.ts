@@ -236,8 +236,12 @@ export class IntegrationLifecycleManager {
       if (current.tenantId !== ctx.tenantId) throw new IntegrationLifecycleError("tenant_mismatch", "Connection request is outside the active tenant.");
       if (current.state !== "authorization_pending") throw new IntegrationLifecycleError("invalid_transition", "Authorization result requires an owner-approved pending authorization.");
       const scopes = unique(result.grantedScopes ?? []);
-      if (result.outcome === "connected" && current.requestedScopes.some((scope) => !scopes.includes(scope))) {
-        throw new IntegrationLifecycleError("scope_mismatch", "Provider did not grant every owner-approved scope.");
+      if (result.outcome === "connected" &&
+          (scopes.length !== current.requestedScopes.length || current.requestedScopes.some((scope) => !scopes.includes(scope)))) {
+        throw new IntegrationLifecycleError("scope_mismatch", "Provider scopes must exactly match the owner-approved least-privilege set.");
+      }
+      if (result.outcome !== "connected" && scopes.length > 0) {
+        throw new IntegrationLifecycleError("scope_mismatch", "Failed or revoked authorization must not retain granted scopes.");
       }
       if (result.credentialExpiresAt && (!validUtc(result.credentialExpiresAt) || Date.parse(result.credentialExpiresAt) <= Date.parse(ctx.now))) {
         throw new IntegrationLifecycleError("invalid_timestamp", "Credential expiry must be a future UTC timestamp.");
