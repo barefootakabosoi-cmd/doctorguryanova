@@ -10,8 +10,9 @@ export interface PermissionEvaluationContext {
   now: string;
   /** Amount already consumed under this policy's current budget window. */
   budgetSpent?: Money;
-  /** An independently verified owner approval for this exact action. */
+  /** Independently verified approval must bind both ID and canonical payload fingerprint. */
   approvedActionId?: string;
+  approvedActionFingerprint?: string;
 }
 
 function sameMoneyUnit(a: Money, b: Money): boolean {
@@ -44,6 +45,14 @@ export function evaluateActionPermission(
   if (!action.idempotencyKey.trim()) {
     return { outcome: "deny", reason: "Missing idempotency key." };
   }
+
+  if (!action.fingerprint.trim()) {
+    return { outcome: "deny", reason: "Missing immutable action fingerprint." };
+  }
+
+  const hasExactApproval =
+    context.approvedActionId === action.id &&
+    context.approvedActionFingerprint === action.fingerprint;
 
   const now = Date.parse(context.now);
   if (!Number.isFinite(now)) {
@@ -103,7 +112,7 @@ export function evaluateActionPermission(
     return { outcome: "deny", reason: "Cost estimate is required by this financial policy." };
   }
 
-  if (policy.approvalMode === "always" && context.approvedActionId !== action.id) {
+  if (policy.approvalMode === "always" && !hasExactApproval) {
     return { outcome: "approval_required", reason: "This action requires explicit owner approval.", policyId: policy.id };
   }
 
@@ -114,7 +123,7 @@ export function evaluateActionPermission(
     if (!sameMoneyUnit(action.estimatedCost, policy.approvalThreshold)) {
       return { outcome: "deny", reason: "Currency mismatch against approval threshold." };
     }
-    if (action.estimatedCost.amountMinor > policy.approvalThreshold.amountMinor && context.approvedActionId !== action.id) {
+    if (action.estimatedCost.amountMinor > policy.approvalThreshold.amountMinor && !hasExactApproval) {
       return { outcome: "approval_required", reason: "This action requires approval because it exceeds the policy threshold.", policyId: policy.id };
     }
   }
