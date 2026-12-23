@@ -70,7 +70,7 @@ describe("AI Business Director permission engine", () => {
   it("requires owner approval above a separate threshold while preserving the hard ceiling", () => {
     const thresholdPolicy = { ...policy, approvalMode: "above_limit" as const, approvalThreshold: { amountMinor: 25000, currency: "RUB" as CurrencyCode } };
     expect(evaluateActionPermission(action, [thresholdPolicy], context).outcome).toBe("approval_required");
-    expect(evaluateActionPermission(action, [thresholdPolicy], { ...context, approvedActionId: action.id }).outcome).toBe("allow");
+    expect(evaluateActionPermission(action, [thresholdPolicy], { ...context, approvedActionId: action.id, approvedActionFingerprint: action.fingerprint }).outcome).toBe("allow");
   });
 
   it("denies malformed policy limits and unsafe budget arithmetic", () => {
