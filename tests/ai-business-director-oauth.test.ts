@@ -3,7 +3,7 @@ import type { TenantId, IntegrationId } from "../packages/ai-business-director-c
 import type { TenantContext } from "../packages/ai-business-director-core/src/ports";
 import type { IntegrationLifecycleRecord } from "../packages/ai-business-director-integration-lifecycle/src/lifecycle";
 import {
-  OAuthAuthorizationBroker, OAuthProtocolError,
+  OAuthAuthorizationBroker, WebCryptoOAuthCrypto,
   type OAuthAuthorizationSession, type OAuthAuthorizationSessionStore,
   type OAuthSecretVault, type OAuthTokenSet,
 } from "../packages/ai-business-director-integration-lifecycle/src/oauth";
@@ -77,6 +77,13 @@ function setup(grantedScopes = ["read:account"]) {
 }
 
 describe("OAuth authorization broker", () => {
+  it("uses Web Crypto SHA-256 and high-entropy base64url random values", async () => {
+    const crypto = new WebCryptoOAuthCrypto();
+    expect(await crypto.sha256Base64Url("abc")).toBe("ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0");
+    const random = await crypto.randomBase64Url(32);
+    expect(random).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  });
+
   it("requires an authenticated owner and an approved lifecycle record", async () => {
     const { broker } = setup();
     await expect(broker.begin({ ctx: member, lifecycle, configuration: config })).rejects.toMatchObject({ code: "not_owner" });
