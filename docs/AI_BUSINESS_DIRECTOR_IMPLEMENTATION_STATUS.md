@@ -83,3 +83,14 @@ The portable domain foundation and local testable planning/simulation layers can
 - Opportunity records are deliberately returned as an empty collection until a durable opportunity repository exists; the reader does not fabricate business findings.
 - Scenario cost is shown only when a proposal has exactly one scenario. Multi-scenario proposals do not get a misleading single-number estimate.
 - This is a data adapter, not an owner-facing UI or an authorization/approval endpoint. Authentication, role enforcement and tenant context creation remain responsibilities of the host application.
+
+
+## Durable opportunities and forecast learning persistence
+- Added migration 008 for tenant-scoped `business_opportunities`, lifecycle status, versioning, evidence, assumptions, risks, and review dates; PostgreSQL RLS is enabled and forced.
+- Added the core `OpportunityRepository` port and PostgreSQL implementation. Opportunity creation validates tenant ownership and evidence, requires UUID identifiers, lists are tenant-filtered, and lifecycle changes use compare-and-set with an explicit transition graph. Terminal states cannot be reopened through this adapter.
+- Wired opportunity persistence into `TenantRepositories`, so it is available only within the trusted tenant unit of work.
+- Owner Console now reads persisted open opportunities. It displays the impact assessment separately from priority: no ranked priority is claimed until owner-configured priority weights are supplied.
+- Extended forecasts with explicit issue time, horizon end, and evidence references. Legacy forecasts are backfilled to a 30-day horizon and retain their existing evidence/assumption gaps rather than being silently treated as validated.
+- Added a tenant-scoped PostgreSQL forecast repository. It persists forecasts with explicit evidence and assumptions, accepts an actual result only after the forecast horizon and only once, and loads completed forecast/actual pairs for evaluation. Legacy records without evidence or assumptions are counted as excluded.
+- Added tests for tenant boundaries, legal opportunity transitions, forecast evidence, post-horizon observations, duplicate actual prevention, and Owner Console opportunity projection. PostgreSQL CI now applies migration 008 and exercises opportunity RLS with two tenants.
+- No live data providers are connected. Forecast evaluation is descriptive; it does not train a model, guarantee future performance, or trigger business actions.
