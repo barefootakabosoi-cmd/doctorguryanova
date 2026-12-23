@@ -104,7 +104,7 @@ export async function dispatchBusinessAction(
     return { action, integration, capability } as const;
   });
 
-  if ("error" in firstRead) return { outcome: "denied", reason: firstRead.error };
+  if ("error" in firstRead && firstRead.error) return { outcome: "denied", reason: firstRead.error };
 
   const adapter = dependencies.adapterForProvider(firstRead.integration.provider);
   if (!adapter || !adapter.capabilities.includes(firstRead.action.capability)) {
