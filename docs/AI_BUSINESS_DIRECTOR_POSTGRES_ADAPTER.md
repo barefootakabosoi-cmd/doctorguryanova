@@ -44,11 +44,10 @@ The host must:
    dedicated authorization connection. The in-transaction revalidation must
    hold a lock on the active membership and tenant status until commit. The
    normal tenant RLS context must not be fabricated from browser input.
-3. Build the full `TenantRepositories` factory on the transaction connection.
-   The current package implements the transaction boundary and budget
-   repository primitive; the remaining profile, integration, policy, approval,
-   action, execution, proposal, audit, and execution-control repositories are
-   not yet implemented.
+3. Use `createPostgresTenantRepositoryFactory()` to build the complete
+   tenant repository set on the transaction connection. The implementation is
+   an initial adapter foundation and still requires disposable PostgreSQL
+   integration tests before production use.
 4. Apply migrations 001 through 006 in numeric order. A tenant without a row in `tenant_execution_controls` is fail-closed (execution disabled); enabling requires a separate trusted owner-authorized operation and audit event. Use a migration role for schema changes. Runtime roles must not own
    protected tables and must not have `BYPASSRLS`.
 5. Keep budget reserve, action state transition, execution record creation, and
