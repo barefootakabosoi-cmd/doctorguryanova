@@ -97,10 +97,13 @@ export function evaluateActionPermission(
     return { outcome: "approval_required", reason: "This action requires explicit owner approval.", policyId: policy.id };
   }
 
-  if (policy.approvalMode === "above_limit" && policy.maxAmount && action.estimatedCost &&
-      action.estimatedCost.amountMinor > policy.maxAmount.amountMinor &&
-      context.approvedActionId !== action.id) {
-    return { outcome: "approval_required", reason: "This action requires approval because it exceeds the policy threshold.", policyId: policy.id };
+  if (policy.approvalMode === "above_limit" && policy.approvalThreshold && action.estimatedCost) {
+    if (!sameMoneyUnit(action.estimatedCost, policy.approvalThreshold)) {
+      return { outcome: "deny", reason: "Currency mismatch against approval threshold." };
+    }
+    if (action.estimatedCost.amountMinor > policy.approvalThreshold.amountMinor && context.approvedActionId !== action.id) {
+      return { outcome: "approval_required", reason: "This action requires approval because it exceeds the policy threshold.", policyId: policy.id };
+    }
   }
 
   return { outcome: "allow", reason: "An active tenant policy grants this action within its limits.", policyId: policy.id };
