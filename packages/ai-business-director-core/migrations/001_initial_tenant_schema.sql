@@ -84,6 +84,7 @@ CREATE TABLE permission_policies (
   FOREIGN KEY (tenant_id, created_by) REFERENCES tenant_memberships(tenant_id, owner_id) ON DELETE RESTRICT,
   UNIQUE (tenant_id, id),
   CHECK (valid_until IS NULL OR valid_until > valid_from),
+  CHECK (approval_mode <> 'above_limit' OR approval_threshold_minor IS NOT NULL),
   CHECK ((max_amount_minor IS NULL AND approval_threshold_minor IS NULL AND budget_limit_minor IS NULL AND currency IS NULL)
       OR (currency IS NOT NULL AND char_length(currency) = 3))
 );
