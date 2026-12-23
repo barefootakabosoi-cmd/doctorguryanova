@@ -1,0 +1,65 @@
+# AI Business Director — implementation status
+
+Updated: 2026-12-24  
+Working branch: `feat/ai-business-director-foundation-2026-12-23`  
+Pull request: Draft PR #2. No merge or production deployment is authorized by this document.
+
+## Implemented in the repository
+
+### Portable business and strategy domain
+- Tenant-aware core contracts and hexagonal ports.
+- Business Profile with versioned profile facts, goals, constraints, prices, metrics and explicit unknowns.
+- Universal opportunity records, evidence gates and owner-configured priority weights.
+- Strategy ranking with owner-defined weights, budget/time/capability constraints, evidence, assumptions, risks and explicit limitations.
+- Domain Pack SDK and initial Restaurant + Events & Ticketing packs.
+- Provider catalog for Yandex/Google search, analytics, ads, restaurant systems and ticketing platforms. Catalog-only means not connected and not production-ready.
+- Discovery Planner maps required business inputs to potential providers, checks freshness and permissions, and reports missing/blocked/stale inputs.
+
+### Execution and safety
+- Permission Engine with tenant/resource/capability/time/amount constraints.
+- Owner approval bound to an immutable action fingerprint.
+- Action Dispatcher with fresh policy checks, tenant execution kill switch, idempotency, verification, budget reservation and reconciliation-safe handling of uncertain provider outcomes.
+- PostgreSQL tenant repositories, transaction-bound tenant context, RLS migrations and budget ledger.
+- Integration lifecycle state machine and PostgreSQL persistence.
+- OAuth 2.0 Authorization Code + PKCE protocol contract with state binding, single-use callback session semantics, issuer/client/redirect checks, exact scopes and vault callbacks.
+- Deterministic local Demo Ads Adapter. It makes no network calls and changes no real ad account.
+
+### SEO and commercial intelligence
+- Semantic query normalization, clustering and query-to-URL matching.
+- SEO opportunity analysis and evidence-backed proposal drafts.
+- Resilient source orchestration with partial/unavailable states and safe error reporting.
+- SEO research-cycle composition and page metadata drafts with human/doctor review gates.
+- Business Economics Engine with explicit missing-data handling and integer money arithmetic.
+- Forecast Learning primitives for forecast-versus-actual evaluation.
+- Multi-step Workflow Planner with dependency graph validation, approval/capability gates, irreversible-action warnings and budget estimation.
+- Owner Console read model for operational status, pending approvals, opportunities, executions, integrations, budgets and alerts.
+
+### Quality assurance
+- Unit and integration-style tests for domain packages, dispatcher, OAuth protocol, lifecycle, PostgreSQL adapters, RLS and financial constraints.
+- CI workflow validates PostgreSQL migrations, lint, test suite, TypeScript and production build.
+- CI must be checked against the current HEAD; a prior successful run does not validate later commits.
+
+## Explicitly not complete (requires external infrastructure or owner decisions)
+
+1. **Production credential vault**: encrypted secret storage with KMS/envelope encryption, key rotation, deletion, tenant/provider binding and operational key management.
+2. **Durable OAuth callback runtime**: PostgreSQL-backed atomic authorization session store, HTTPS callback route, trusted authenticated owner session, rate limits and provider-specific token exchange/refresh/revoke.
+3. **Live provider adapters**: Yandex Webmaster, Search Console, Metrica, Direct, restaurant POS/reservations, ticketing providers. Every adapter needs official API documentation, scopes, account/property binding, pagination, rate limits and integration tests.
+4. **Owner-facing application**: actual mobile-first screens, server routes, authentication/RBAC, approval commands, policy/budget management and audit browsing. The Owner Console currently supplies read-model contracts, not a deployed UI.
+5. **Worker and scheduler runtime**: durable job queue, leases, bounded retries, dead-letter handling, stale execution recovery and reconciliation worker.
+6. **Model orchestration**: provider-independent AI Gateway, model selection, prompt/version registry, structured outputs, evaluation, token/cost budgets and prompt-injection isolation. Current domain engines are deterministic and do not call an LLM.
+7. **Persistent Memory & Learning loop**: durable tenant-scoped memory stores, retention/forgetting policies, provenance and approved use of forecast calibration. Forecast evaluation primitives exist, but no autonomous learning is enabled.
+8. **Operational deployment and observability**: monitoring, alerting, tracing, backup/restore drills, incident procedures and production security review.
+9. **Multi-tenant validation**: independent pilot tenants with separate data, credentials, permissions, budgets and histories, including negative isolation tests across all future adapters.
+
+## What “ready without connecting” means
+
+The portable domain foundation and local testable planning/simulation layers can be developed without live accounts. Real data collection, external writes, real OAuth token lifecycle, autonomous operation and a complete owner product cannot honestly be declared ready until the dependencies above are implemented and tested.
+
+## Non-negotiable release boundaries
+
+- Keep PR #2 Draft until the owner explicitly requests otherwise.
+- Do not merge to `main`, deploy Production, or enable Preview rollouts without explicit approval.
+- Never store credentials in source code, examples, prompts or audit logs.
+- Do not claim a provider is connected merely because it exists in the catalog.
+- Never make external spend, publication, price, quota, refund, booking or other mutating actions without current owner-approved permissions and budget.
+- Medical content remains doctor-authored and requires doctor review; no autonomous medical writing or publication.
