@@ -50,7 +50,17 @@ export interface OwnerConsoleBudget extends TenantOwned {
   spentMinor: number;
 }
 
-export interface OwnerConsoleAuditEvent extends TenantOwned {\n  id: string;\n  actorType: "owner" | "member" | "ai" | "system" | "integration";\n  eventType: string;\n  entityType: string;\n  entityId: string;\n  occurredAt: string;\n  safeSummary: string;\n}\n\nexport interface OwnerConsoleAlert extends TenantOwned {
+export interface OwnerConsoleAuditEvent extends TenantOwned {
+  id: string;
+  actorType: "owner" | "member" | "ai" | "system" | "integration";
+  eventType: string;
+  entityType: string;
+  entityId: string;
+  occurredAt: string;
+  safeSummary: string;
+}
+
+export interface OwnerConsoleAlert extends TenantOwned {
   id: string;
   severity: "info" | "warning" | "critical";
   title: string;
@@ -67,6 +77,7 @@ export interface OwnerConsoleInput {
   integrations: OwnerConsoleIntegration[];
   budgets: OwnerConsoleBudget[];
   alerts: OwnerConsoleAlert[];
+  auditEvents?: OwnerConsoleAuditEvent[];
 }
 
 export interface OwnerConsoleOverview {
@@ -87,6 +98,7 @@ export interface OwnerConsoleOverview {
   integrations: OwnerConsoleIntegration[];
   budgets: Array<OwnerConsoleBudget & { remainingMinor: number; overcommitted: boolean }>;
   alerts: OwnerConsoleAlert[];
+  recentAuditEvents: OwnerConsoleAuditEvent[];
   dataQuality: {
     complete: boolean;
     warnings: string[];
@@ -128,6 +140,7 @@ export function buildOwnerConsoleOverview(input: OwnerConsoleInput): OwnerConsol
     ["integration", input.integrations],
     ["budget", input.budgets],
     ["alert", input.alerts],
+    ["audit event", input.auditEvents ?? []],
   ];
   for (const [label, rows] of collections) assertTenant(input.tenantId, rows, label);
 
@@ -174,7 +187,12 @@ export function buildOwnerConsoleOverview(input: OwnerConsoleInput): OwnerConsol
     return rank[a.severity] - rank[b.severity] || b.createdAt.localeCompare(a.createdAt);
   });
 
-  const recentAuditEvents = (input.auditEvents ?? []).slice()\n    .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))\n    .slice(0, 30)\n    .map(event => ({ ...event, safeSummary: safeText(event.safeSummary) ?? "" }));\n\n  const failedExecutions = input.executions.filter(x => x.status === "failed" || x.status === "verification_failed").length;
+  const recentAuditEvents = (input.auditEvents ?? []).slice()
+    .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
+    .slice(0, 30)
+    .map(event => ({ ...event, safeSummary: safeText(event.safeSummary) ?? "" }));
+
+  const failedExecutions = input.executions.filter(x => x.status === "failed" || x.status === "verification_failed").length;
   const integrationsNeedingAttention = integrations.filter(x => x.status !== "connected").length;
   const unresolvedCritical = alerts.some(x => x.severity === "critical");
   const overcommitted = budgets.some(x => x.overcommitted);
@@ -201,6 +219,7 @@ export function buildOwnerConsoleOverview(input: OwnerConsoleInput): OwnerConsol
     integrations,
     budgets,
     alerts,
+    recentAuditEvents,
     dataQuality: { complete: warnings.length === 0, warnings },
   };
 }
