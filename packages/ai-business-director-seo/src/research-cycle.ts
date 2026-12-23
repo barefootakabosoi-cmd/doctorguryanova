@@ -50,8 +50,8 @@ export function buildSeoResearchCycleReport(snapshot: SeoResearchSnapshot): SeoR
   if (snapshot.keywordRecords.length > 0 && snapshot.performanceRecords.length === 0) {
     limitations.push("CTR and page-performance opportunities cannot be assessed without search performance data.");
   }
-  const completeness = snapshot.keywordRecords.length > 0 && snapshot.pages.length > 0 &&
-    snapshot.sourceStatus.length > 0 && unavailableSources === 0
+  const completeness = snapshot.keywordRecords.length > 0 && snapshot.performanceRecords.length > 0 &&
+    snapshot.pages.length > 0 && snapshot.sourceStatus.length > 0 && unavailableSources === 0
     ? (partialSources > 0 ? "partial" : "usable")
     : "insufficient";
   const nextSteps: string[] = [];
