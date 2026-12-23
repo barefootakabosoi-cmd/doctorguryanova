@@ -342,3 +342,15 @@ Doctorguryanova.ru — первый пилот и адаптер конкрет�
 AI Business Director — универсальный интеллектуальный управляющий, который самостоятельно изучает бизнес, выявляет возможности его развития, формирует коммерческие стратегии, обосновывает инвестиции, получает полномочия владельца, реализует разрешённые решения и контролирует экономический результат.
 
 Главная ценность — не в ответах на вопросы владельца, а в самостоятельном поиске возможностей и доведении решений до измеримого результата.
+
+
+## 18. Additional implementation packages (December 2026)
+
+The implementation now includes additional portable, framework-neutral packages:
+
+- **Owner Console read model**: tenant-validated overview of opportunities, pending proposals, executions, integration health, budget state and unresolved alerts. It is a read projection only; host authentication and command endpoints remain separate.
+- **Forecast Learning**: immutable forecast-versus-actual evaluation, MAE, MAPE (excluding zero actuals), prediction interval coverage and confidence-band error. It measures historical quality and does not claim future guarantees or train a model.
+- **Business Economics Engine**: integer-minor-unit calculations for gross profit, gross margin, net operating result, ROAS, CAC, cost per conversion and incremental net impact. Missing data and zero denominators remain unavailable; mixed currencies are rejected.
+- **Workflow Planner**: validates multi-step dependency graphs, orders tasks, enforces capability and owner-approval gates, flags irreversible operations, and checks aggregate budget estimates. It only plans; every mutating step must still pass the central dispatcher.
+
+These packages do not imply that a production Owner UI, model provider, external connector, credential vault, worker runtime or automated learning loop is already deployed. They establish testable domain contracts for those future adapters.
