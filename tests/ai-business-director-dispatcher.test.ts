@@ -151,6 +151,22 @@ describe("AI Business Director action dispatcher", () => {
     expect(state.repos.audit.append).toHaveBeenCalled();
   });
 
+  it("releases a reservation when verified actual spend is zero", async () => {
+    const state = setup({
+      execute: async () => ({
+        providerRequestId: "provider-req-1",
+        safeSummary: "No charge was incurred.",
+        actualCost: { amountMinor: 0, currency: "RUB" as CurrencyCode },
+      }),
+    });
+    const result = await dispatchBusinessAction(action.id, context, state.dependencies);
+
+    expect(result.outcome).toBe("succeeded");
+    if (result.outcome === "succeeded") expect(result.budget).toBe("released");
+    expect(state.repos.budgets.release).toHaveBeenCalledWith(expect.anything(), "reservation-1", "verified_zero_cost");
+    expect(state.repos.budgets.settle).not.toHaveBeenCalled();
+  });
+
   it("does not call the provider when exact owner approval is required but absent", async () => {
     const state = setup();
     const approvalPolicy = { ...policy, approvalMode: "always" as const };
