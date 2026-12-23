@@ -354,3 +354,8 @@ The implementation now includes additional portable, framework-neutral packages:
 - **Workflow Planner**: validates multi-step dependency graphs, orders tasks, enforces capability and owner-approval gates, flags irreversible operations, and checks aggregate budget estimates. It only plans; every mutating step must still pass the central dispatcher.
 
 These packages do not imply that a production Owner UI, model provider, external connector, credential vault, worker runtime or automated learning loop is already deployed. They establish testable domain contracts for those future adapters.
+
+
+## 19. End-to-end decision cycle (December 2026)
+
+The repository now includes a provider-neutral, tenant-scoped orchestration pipeline that composes opportunity ranking, strategy selection, workflow planning, local simulation, verification, and optional forecast evaluation. The cycle only instantiates the bundled local simulator; it has no simulator injection point, provider registry, credential access, or network client. Tasks blocked by missing capability, budget, dependency, or owner approval are not simulated. The returned audit trail is an in-memory report, not a durable audit ledger. Real actions remain exclusively behind the central Permission Engine and Action Dispatcher.
