@@ -55,6 +55,7 @@ export interface BudgetReservationRequest {
   policyId: string;
   budgetId: string;
   actionId: string;
+  actionFingerprint: string;
   idempotencyKey: string;
   amountMinor: number;
   currency: string;
