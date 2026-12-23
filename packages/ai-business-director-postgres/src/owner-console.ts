@@ -1,0 +1,155 @@
+import type { TenantContext } from "../../ai-business-director-core/src/ports";
+import type { SqlConnection } from "./sql";
+import type {
+  OwnerConsoleAlert,
+  OwnerConsoleBudget,
+  OwnerConsoleExecution,
+  OwnerConsoleInput,
+  OwnerConsoleIntegration,
+  OwnerConsoleProposal,
+} from "../../ai-business-director-owner-console/src/overview";
+
+type Row = Record<string, unknown>;
+
+function str(value: unknown, field: string): string {
+  if (typeof value !== "string") throw new Error(`Database returned invalid ${field}.`);
+  return value;
+}
+function date(value: unknown, field: string): string {
+  const parsed = value instanceof Date ? value : new Date(String(value));
+  if (!Number.isFinite(parsed.getTime())) throw new Error(`Database returned invalid ${field}.`);
+  return parsed.toISOString();
+}
+function integer(value: unknown, field: string): number {
+  const parsed = typeof value === "number" ? value : Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < 0) throw new Error(`Database returned invalid ${field}.`);
+  return parsed;
+}
+function json(value: unknown): unknown {
+  if (typeof value === "string") return JSON.parse(value) as unknown;
+  return value;
+}
+
+/**
+ * Read-only Owner Console data source. Construct it only with the transaction-bound
+ * connection supplied inside PostgresTenantUnitOfWork.run(). The tenant predicate
+ * is explicit in every query in addition to PostgreSQL RLS.
+ *
+ * Opportunities are intentionally empty until a durable opportunity repository
+ * is introduced; this reader never fabricates them from unrelated records.
+ */
+export class PostgresOwnerConsoleReader {
+  constructor(private readonly connection: SqlConnection) {}
+
+  async read(context: TenantContext): Promise<OwnerConsoleInput> {
+    const tenantId = context.tenantId;
+
+    const [proposalRows, executionRows, integrationRows, budgetRows] = await Promise.all([
+      this.connection.query<Row>(
+        `SELECT id, tenant_id, title, status, created_at, scenarios
+         FROM proposals WHERE tenant_id = $1
+         ORDER BY created_at DESC LIMIT 100`,
+        [tenantId],
+      ),
+      this.connection.query<Row>(
+        `SELECT e.id, e.tenant_id, e.status, e.created_at, e.finished_at, e.safe_error_code
+         FROM action_executions e
+         WHERE e.tenant_id = $1
+         ORDER BY e.created_at DESC, e.id DESC LIMIT 50`,
+        [tenantId],
+      ),
+      this.connection.query<Row>(
+        `SELECT id, tenant_id, provider, status, last_verified_at
+         FROM integration_instances WHERE tenant_id = $1
+         ORDER BY provider, created_at DESC`,
+        [tenantId],
+      ),
+      this.connection.query<Row>(
+        `SELECT b.id, b.tenant_id, b.currency, b.limit_minor, b.spent_minor,
+                COALESCE((
+                  SELECT SUM(r.amount_minor)
+                  FROM budget_reservations r
+                  WHERE r.tenant_id = b.tenant_id
+                    AND r.budget_id = b.id
+                    AND r.status = 'reserved'
+                ), 0) AS committed_minor
+         FROM budgets b
+         WHERE b.tenant_id = $1 AND b.status = 'active'
+         ORDER BY b.created_at DESC`,
+        [tenantId],
+      ),
+    ]);
+
+    const proposals: OwnerConsoleProposal[] = proposalRows.rows.map(row => {
+      const scenarios = json(row.scenarios);
+      let estimate: { amountMinor: number; currency: string } | undefined;
+      if (Array.isArray(scenarios) && scenarios.length === 1) {
+        const first = scenarios[0] as { estimatedCost?: { amountMinor?: unknown; currency?: unknown } };
+        const cost = first?.estimatedCost;
+        if (cost && typeof cost.currency === "string" && cost.currency.length === 3) {
+          estimate = { amountMinor: integer(cost.amountMinor, "proposal estimate"), currency: cost.currency };
+        }
+      }
+      return {
+        tenantId: str(row.tenant_id, "proposal tenant"),
+        id: str(row.id, "proposal ID"),
+        title: str(row.title, "proposal title"),
+        status: str(row.status, "proposal status") as OwnerConsoleProposal["status"],
+        createdAt: date(row.created_at, "proposal created_at"),
+        ...(estimate ? { estimatedCostMinor: estimate.amountMinor, currency: estimate.currency } : {}),
+      };
+    });
+
+    const executions: OwnerConsoleExecution[] = executionRows.rows.map(row => {
+      const status = str(row.status, "execution status") as OwnerConsoleExecution["status"];
+      const safeCode = typeof row.safe_error_code === "string" ? row.safe_error_code : undefined;
+      return {
+        tenantId: str(row.tenant_id, "execution tenant"),
+        id: str(row.id, "execution ID"),
+        status,
+        createdAt: date(row.created_at, "execution created_at"),
+        ...(row.finished_at ? { finishedAt: date(row.finished_at, "execution finished_at") } : {}),
+        safeSummary: safeCode ? `Execution status: ${status}; safe error code: ${safeCode.slice(0, 80)}` : `Execution status: ${status}`,
+      };
+    });
+
+    const integrations: OwnerConsoleIntegration[] = integrationRows.rows.map(row => ({
+      tenantId: str(row.tenant_id, "integration tenant"),
+      id: str(row.id, "integration ID"),
+      provider: str(row.provider, "integration provider"),
+      status: str(row.status, "integration status") as OwnerConsoleIntegration["status"],
+      ...(row.last_verified_at ? { lastVerifiedAt: date(row.last_verified_at, "integration last_verified_at") } : {}),
+    }));
+
+    const budgets: OwnerConsoleBudget[] = budgetRows.rows.map(row => ({
+      tenantId: str(row.tenant_id, "budget tenant"),
+      id: str(row.id, "budget ID"),
+      currency: str(row.currency, "budget currency").trim(),
+      limitMinor: integer(row.limit_minor, "budget limit"),
+      committedMinor: integer(row.committed_minor, "budget committed amount"),
+      spentMinor: integer(row.spent_minor, "budget spent amount"),
+    }));
+
+    const alerts: OwnerConsoleAlert[] = [
+      ...integrations.filter(item => item.status !== "connected").map(item => ({
+        tenantId, id: `integration:${item.id}`, severity: item.status === "reauthorization_required" ? "critical" as const : "warning" as const,
+        title: `Integration requires attention: ${item.provider}`, createdAt: context.now, resolved: false,
+      })),
+      ...executions.filter(item => item.status === "failed" || item.status === "verification_failed").map(item => ({
+        tenantId, id: `execution:${item.id}`, severity: "critical" as const,
+        title: `Execution needs review: ${item.status}`, createdAt: item.finishedAt ?? item.createdAt, resolved: false,
+      })),
+    ];
+
+    return {
+      tenantId,
+      generatedAt: date(context.now, "context.now"),
+      opportunities: [],
+      proposals,
+      executions,
+      integrations,
+      budgets,
+      alerts,
+    };
+  }
+}
