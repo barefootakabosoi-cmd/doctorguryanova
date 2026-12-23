@@ -30,6 +30,9 @@ describe("portable strategy engine", () => {
     expect(result.decision).toBe("no_viable_option");
     expect(result.recommendedCandidateId).toBeUndefined();
   });
+  it("rejects malformed evidence timestamps", () => {
+    expect(() => rankStrategicOptions({ tenantId, objective, candidates: [candidate({ evidence: [{ source: "gsc", observedAt: "not-a-date", summary: "Invalid timestamp" }] })] })).toThrow(/valid observation timestamp/);
+  });
   it("does not recommend a candidate without evidence, assumptions and risks", () => {
     const result = rankStrategicOptions({ tenantId, objective, candidates: [candidate({ evidence: [], assumptions: [], risks: [] })] });
     expect(result.decision).toBe("no_viable_option");
