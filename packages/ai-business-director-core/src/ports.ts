@@ -107,6 +107,36 @@ export interface ExecutionControlRepository {
   isExecutionEnabled(ctx: TenantContext): Promise<boolean>;
 }
 
+export interface OpportunityRecord {
+  id: string;
+  tenantId: TenantId;
+  category: string;
+  title: string;
+  description: string;
+  detectedAt: string;
+  reviewBy?: string;
+  status: string;
+  assessment: {
+    impact: number;
+    urgency: number;
+    confidence: number;
+    effort: number;
+    reversibility: "easy" | "moderate" | "difficult" | "unknown";
+  };
+  affectedMetricKeys: string[];
+  evidence: Array<{ source: string; observedAt: string; summary: string; reference?: string }>;
+  assumptions: string[];
+  risks: string[];
+  suggestedNextStep: string;
+}
+
+export interface OpportunityRepository {
+  create(ctx: TenantContext, opportunity: OpportunityRecord): Promise<void>;
+  get(ctx: TenantContext, id: string): Promise<OpportunityRecord | null>;
+  list(ctx: TenantContext, statuses?: string[], limit?: number): Promise<OpportunityRecord[]>;
+  transition(ctx: TenantContext, id: string, expected: string[], next: string): Promise<boolean>;
+}
+
 export interface TenantUnitOfWork {
   /** Executes callback in a DB transaction with tenant context applied transaction-locally. */
   run<T>(ctx: TenantContext, callback: (repositories: TenantRepositories) => Promise<T>): Promise<T>;
@@ -119,6 +149,7 @@ export interface TenantRepositories {
   approvals: OwnerApprovalRepository;
   budgets: BudgetReservationRepository;
   proposals: ProposalRepository;
+  opportunities: OpportunityRepository;
   actions: ActionRepository;
   executions: ExecutionRepository;
   audit: AuditRepository;
