@@ -1,0 +1,145 @@
+/**
+ * Hexagonal architecture ports for the portable AI Business Director core.
+ * Implementations belong to infrastructure adapters (PostgreSQL, Redis, providers,
+ * Next.js/Vercel hosts), never in this package.
+ */
+import type {
+  ActionExecution,
+  AuditEvent,
+  BusinessAction,
+  BusinessProposal,
+  IntegrationInstance,
+  PermissionPolicy,
+  TenantId,
+} from "./contracts";
+
+export interface TenantActor {
+  type: "owner" | "member" | "ai" | "system";
+  id?: string;
+}
+
+export interface TenantContext {
+  /** Set only after trusted server-side authentication and membership validation. */
+  tenantId: TenantId;
+  actor: TenantActor;
+  correlationId: string;
+  now: string;
+}
+
+export interface BusinessProfileRecord {
+  tenantId: TenantId;
+  industry: string;
+  businessModel?: string;
+  currency: string;
+  timezone: string;
+  profile: Record<string, unknown>;
+  goals: unknown[];
+  constraints: unknown[];
+  version: number;
+}
+
+export interface BusinessProfileRepository {
+  get(ctx: TenantContext): Promise<BusinessProfileRecord | null>;
+}
+
+export interface IntegrationRepository {
+  get(ctx: TenantContext, integrationId: string): Promise<IntegrationInstance | null>;
+  list(ctx: TenantContext): Promise<IntegrationInstance[]>;
+}
+
+export interface PermissionPolicyRepository {
+  listActive(ctx: TenantContext, integrationId: string, capability: string): Promise<PermissionPolicy[]>;
+}
+
+export interface BudgetReservationRequest {
+  budgetId: string;
+  actionId: string;
+  idempotencyKey: string;
+  amountMinor: number;
+  currency: string;
+}
+
+export type BudgetReservationResult =
+  | { outcome: "reserved"; reservationId: string }
+  | { outcome: "already_reserved"; reservationId: string }
+  | { outcome: "denied"; reason: "budget_exceeded" | "currency_mismatch" | "budget_inactive" };
+
+export interface BudgetReservationRepository {
+  /** Must lock/check the budget and insert reservation + ledger entry atomically. */
+  reserve(ctx: TenantContext, request: BudgetReservationRequest): Promise<BudgetReservationResult>;
+  /** Must be idempotent and append a ledger event in the same transaction. */
+  settle(ctx: TenantContext, reservationId: string, actualAmountMinor: number): Promise<void>;
+  /** Must be idempotent and append a ledger event in the same transaction. */
+  release(ctx: TenantContext, reservationId: string, reason: string): Promise<void>;
+}
+
+export interface ProposalRepository {
+  create(ctx: TenantContext, proposal: BusinessProposal): Promise<void>;
+  get(ctx: TenantContext, proposalId: string): Promise<BusinessProposal | null>;
+}
+
+export interface ActionRepository {
+  create(ctx: TenantContext, action: BusinessAction): Promise<void>;
+  get(ctx: TenantContext, actionId: string): Promise<BusinessAction | null>;
+  /** Compare-and-set transition; implementations must reject illegal state changes. */
+  transition(ctx: TenantContext, actionId: string, expected: string[], next: string): Promise<boolean>;
+}
+
+export interface ExecutionRepository {
+  create(ctx: TenantContext, execution: ActionExecution): Promise<void>;
+  getByAction(ctx: TenantContext, actionId: string): Promise<ActionExecution[]>;
+  transition(ctx: TenantContext, executionId: string, expected: string[], next: string, patch?: Partial<ActionExecution>): Promise<boolean>;
+}
+
+export interface AuditRepository {
+  append(ctx: TenantContext, event: AuditEvent): Promise<void>;
+}
+
+export interface TenantUnitOfWork {
+  /** Executes callback in a DB transaction with tenant context applied transaction-locally. */
+  run<T>(ctx: TenantContext, callback: (repositories: TenantRepositories) => Promise<T>): Promise<T>;
+}
+
+export interface TenantRepositories {
+  profiles: BusinessProfileRepository;
+  integrations: IntegrationRepository;
+  policies: PermissionPolicyRepository;
+  budgets: BudgetReservationRepository;
+  proposals: ProposalRepository;
+  actions: ActionRepository;
+  executions: ExecutionRepository;
+  audit: AuditRepository;
+}
+
+export interface AdapterExecutionRequest {
+  tenantId: TenantId;
+  action: BusinessAction;
+  idempotencyKey: string;
+}
+
+export interface AdapterExecutionResult {
+  providerRequestId?: string;
+  resultReference?: string;
+  safeSummary: string;
+}
+
+export interface AdapterVerificationResult {
+  verified: boolean;
+  reason?: string;
+}
+
+export interface IntegrationAdapter {
+  readonly provider: string;
+  readonly capabilities: ReadonlyArray<string>;
+  healthCheck(tenantId: TenantId, integrationId: string): Promise<"healthy" | "degraded" | "unavailable">;
+  execute(request: AdapterExecutionRequest): Promise<AdapterExecutionResult>;
+  verify(request: AdapterExecutionRequest, result: AdapterExecutionResult): Promise<AdapterVerificationResult>;
+}
+
+export interface DomainPack {
+  readonly id: string;
+  readonly version: string;
+  readonly industries: ReadonlyArray<string>;
+  readonly capabilities: ReadonlyArray<string>;
+  validateBusinessProfile(profile: BusinessProfileRecord): { valid: boolean; issues: string[] };
+}
