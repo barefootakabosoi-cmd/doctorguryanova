@@ -103,7 +103,7 @@ export class PostgresBudgetReservationRepository implements BudgetReservationRep
        JOIN business_actions a
          ON a.tenant_id = p.tenant_id AND a.id = $4
        WHERE b.tenant_id = $1 AND b.id = $2 AND p.id = $3
-       FOR UPDATE OF b`,
+       FOR UPDATE OF b, p`,
       [context.tenantId, request.budgetId, request.policyId, request.actionId],
     );
 
