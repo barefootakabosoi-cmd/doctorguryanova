@@ -157,6 +157,110 @@ BEGIN
   END;
 END $ledger$;
 
+-- Concurrent reservation simulation: two 60,000 requests compete for one
+-- 100,000 tenant budget and an 80,000 policy ceiling. Exactly one may reserve.
+INSERT INTO business_actions
+  (tenant_id, integration_id, capability, resource_id, operation, parameters,
+   estimated_amount_minor, currency, idempotency_key, action_fingerprint, requested_by, status)
+VALUES
+  (:'tenant_a'::uuid, :'integration_a'::uuid, 'ads.campaign.update', 'campaign-ci-concurrent-1',
+   'set_daily_budget', '{}'::jsonb, 60000, 'RUB', 'ci-concurrent-1',
+   'sha256:ci-concurrent-1', 'ai', 'proposed'),
+  (:'tenant_a'::uuid, :'integration_a'::uuid, 'ads.campaign.update', 'campaign-ci-concurrent-2',
+   'set_daily_budget', '{}'::jsonb, 60000, 'RUB', 'ci-concurrent-2',
+   'sha256:ci-concurrent-2', 'ai', 'proposed');
+
+reserve_concurrently() {
+  local action_key="$1"
+  psql -v ON_ERROR_STOP=1 -v action_key="$action_key" <<'SQL'
+SELECT set_config('ci.action_key', :'action_key', false);
+DO $reserve$
+DECLARE
+  v_tenant uuid;
+  v_action business_actions%ROWTYPE;
+  v_budget_id uuid;
+  v_policy_id uuid;
+  v_budget_limit bigint;
+  v_spent bigint;
+  v_budget_currency char(3);
+  v_policy_limit bigint;
+  v_policy_currency char(3);
+  v_total_reserved bigint;
+  v_policy_reserved bigint;
+  v_policy_spent bigint;
+BEGIN
+  SELECT id INTO v_tenant FROM tenants WHERE slug = 'ci-tenant-a';
+  SELECT * INTO v_action
+  FROM business_actions
+  WHERE tenant_id = v_tenant AND idempotency_key = current_setting('ci.action_key')
+  FOR UPDATE;
+
+  SELECT b.id, b.limit_minor, b.spent_minor, b.currency,
+         p.id, p.budget_limit_minor, p.currency
+  INTO v_budget_id, v_budget_limit, v_spent, v_budget_currency,
+       v_policy_id, v_policy_limit, v_policy_currency
+  FROM budgets b
+  JOIN permission_policies p
+    ON p.tenant_id = b.tenant_id AND p.budget_id = b.id
+  WHERE b.tenant_id = v_tenant AND b.name = 'CI budget'
+  FOR UPDATE OF b, p;
+
+  PERFORM pg_sleep(1);
+
+  SELECT COALESCE(SUM(amount_minor), 0) INTO v_total_reserved
+  FROM budget_reservations
+  WHERE tenant_id = v_tenant AND budget_id = v_budget_id AND status = 'reserved';
+
+  SELECT COALESCE(SUM(amount_minor), 0) INTO v_policy_reserved
+  FROM budget_reservations
+  WHERE tenant_id = v_tenant AND budget_id = v_budget_id
+    AND policy_id = v_policy_id AND status = 'reserved';
+
+  SELECT COALESCE(SUM(amount_minor), 0) INTO v_policy_spent
+  FROM budget_ledger
+  WHERE tenant_id = v_tenant AND budget_id = v_budget_id
+    AND policy_id = v_policy_id AND entry_type = 'settle';
+
+  IF v_action.estimated_amount_minor = 60000
+     AND v_action.currency = v_budget_currency
+     AND v_action.currency = v_policy_currency
+     AND v_spent + v_total_reserved + v_action.estimated_amount_minor <= v_budget_limit
+     AND v_policy_spent + v_policy_reserved + v_action.estimated_amount_minor <= v_policy_limit
+  THEN
+    INSERT INTO budget_reservations
+      (tenant_id, budget_id, policy_id, action_id, idempotency_key, amount_minor, currency, status)
+    VALUES
+      (v_tenant, v_budget_id, v_policy_id, v_action.id, v_action.idempotency_key,
+       v_action.estimated_amount_minor, v_action.currency, 'reserved');
+
+    INSERT INTO budget_ledger
+      (tenant_id, budget_id, action_id, policy_id, entry_type, amount_minor,
+       currency, idempotency_key, safe_description)
+    VALUES
+      (v_tenant, v_budget_id, v_action.id, v_policy_id, 'reserve',
+       v_action.estimated_amount_minor, v_action.currency,
+       'ci-concurrent-ledger:' || v_action.idempotency_key, 'Concurrent CI reservation');
+  ELSE
+    RAISE NOTICE 'Budget reservation denied for % due to concurrent ceiling.', v_action.idempotency_key;
+  END IF;
+END $reserve$;
+SQL
+}
+
+reserve_concurrently "ci-concurrent-1" > /tmp/ci-reserve-1.log &
+reserve_pid_1=$!
+reserve_concurrently "ci-concurrent-2" > /tmp/ci-reserve-2.log &
+reserve_pid_2=$!
+wait "$reserve_pid_1"
+wait "$reserve_pid_2"
+
+concurrent_reserved="$(psql -X -tA -c "SELECT COALESCE(SUM(amount_minor), 0) FROM budget_reservations WHERE tenant_id = :'tenant_a'::uuid AND idempotency_key IN ('ci-concurrent-1','ci-concurrent-2')" 2>/dev/null || true)"
+if [[ "$concurrent_reserved" != "60000" ]]; then
+  echo "Concurrent reservation safety failed; expected 60000, got '${concurrent_reserved}'."
+  cat /tmp/ci-reserve-1.log /tmp/ci-reserve-2.log
+  exit 1
+fi
+
 INSERT INTO audit_events
   (tenant_id, actor_type, actor_id, event_type, entity_type, entity_id, safe_summary, correlation_id)
 VALUES
