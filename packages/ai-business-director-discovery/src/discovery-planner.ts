@@ -118,32 +118,32 @@ export function buildDiscoveryPlan(input: {
     }
 
     const candidateStates = definitions.map((definition) => {
-      const connection = input.connections.find((item) => item.provider === definition.provider && item.status === "connected" &&
-        item.capabilities.includes(definition.capability));
+      const connection = input.connections.find((item) => item.provider === definition.provider && item.status === "connected");
+      const providerCapabilityGranted = connection?.capabilities.includes(definition.capability) ?? false;
       const granted = input.ownerGrantedReadCapabilities.includes(definition.capability);
       const scopesPresent = connection && definition.requiredScopes.every((scope) => connection.grantedScopes.includes(scope));
       const observations = input.observations.filter((item) => item.inputKey === inputKey && item.provider === definition.provider)
         .sort((a, b) => b.observedAt.localeCompare(a.observedAt));
       const latest = observations[0];
       const fresh = latest && ageHours(latest.observedAt, input.generatedAt) <= definition.maxAgeHours;
-      return { definition, connection, granted, scopesPresent, latest, fresh };
+      return { definition, connection, providerCapabilityGranted, granted, scopesPresent, latest, fresh };
     });
 
-    const available = candidateStates.find((item) => item.connection && item.granted && item.scopesPresent && item.latest && item.fresh);
+    const available = candidateStates.find((item) => item.connection && item.providerCapabilityGranted && item.granted && item.scopesPresent && item.latest && item.fresh);
     if (available) {
       return { inputKey, metricKeys, status: "available" as const, reason: "A connected source has the required read capability, scopes and a fresh observation.",
         recommendedProviders: [available.definition.provider], requiredCapabilities: [available.definition.capability], lastObservedAt: available.latest!.observedAt };
     }
-    const stale = candidateStates.filter((item) => item.connection && item.granted && item.scopesPresent && item.latest)
+    const stale = candidateStates.filter((item) => item.connection && item.providerCapabilityGranted && item.granted && item.scopesPresent && item.latest)
       .sort((a, b) => b.latest!.observedAt.localeCompare(a.latest!.observedAt))[0];
     if (stale) {
       return { inputKey, metricKeys, status: "stale" as const, reason: "The latest available observation exceeds the source freshness window.",
         recommendedProviders: [stale.definition.provider], requiredCapabilities: [stale.definition.capability], lastObservedAt: stale.latest!.observedAt };
     }
-    const blocked = candidateStates.filter((item) => item.connection && (!item.granted || !item.scopesPresent));
+    const blocked = candidateStates.filter((item) => item.connection && (!item.providerCapabilityGranted || !item.granted || !item.scopesPresent));
     if (blocked.length) {
       return { inputKey, metricKeys, status: "blocked_by_permission" as const,
-        reason: "A source is connected, but owner-granted read capability or required provider scopes are missing.",
+        reason: "A source is connected, but provider capability, owner-granted read capability or required provider scopes are missing.",
         recommendedProviders: [...new Set(blocked.map((item) => item.definition.provider))].sort(),
         requiredCapabilities: [...new Set(blocked.map((item) => item.definition.capability))].sort() };
     }
