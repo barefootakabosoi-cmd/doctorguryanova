@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { TenantContext } from "../packages/ai-business-director-core/src/ports";
 import type { SqlConnection } from "../packages/ai-business-director-postgres/src/sql";
 import { PostgresOwnerConsoleReader } from "../packages/ai-business-director-postgres/src/owner-console";
+import { buildOwnerConsoleOverview } from "../packages/ai-business-director-owner-console/src";
 
 describe("PostgresOwnerConsoleReader", () => {
   it("builds a read-only tenant snapshot from persisted records", async () => {
@@ -56,7 +57,9 @@ describe("PostgresOwnerConsoleReader", () => {
     });
     expect(result.alerts).toHaveLength(2);
     expect(result.auditEvents?.[0].eventType).toBe("proposal.reviewed");
-    expect(result.auditEvents?.[0].safeSummary).toContain("api_key=[REDACTED]");
+    const overview = buildOwnerConsoleOverview(result);
+    expect(overview.recentAuditEvents[0].safeSummary).toContain("api_key=[REDACTED]");
+    expect(overview.recentAuditEvents[0].safeSummary).not.toContain("secret-value");
     expect(calls).toHaveLength(5);
     for (const call of calls) {
       expect(call.sql).toContain("tenant_id = $1");
