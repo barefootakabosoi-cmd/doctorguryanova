@@ -80,6 +80,8 @@ describe("IntegrationHub", () => {
     const resolved = await f.hub.resolve(context, integrationA, "ads.campaign.read");
     expect(resolved.connection.tenantId).toBe(tenantA);
     expect(resolved.adapter.provider).toBe("demo-ads");
+    expect(f.credentials.withCredentials).not.toHaveBeenCalled();
+    await resolved.adapter.healthCheck(tenantA, integrationA);
     expect(f.credentials.withCredentials).toHaveBeenCalledOnce();
   });
 
