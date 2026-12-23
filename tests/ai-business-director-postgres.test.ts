@@ -191,6 +191,26 @@ describe("PostgreSQL atomic budget reservation", () => {
     );
   });
 
+  it("enforces the policy cumulative ceiling independently of the shared tenant budget", async () => {
+    const { connection } = sqlConnection((sql) => {
+      if (sql.includes("FROM business_actions") && sql.includes("FOR UPDATE")) {
+        return { rows: [{ idempotency_key: reservationRequest.idempotencyKey }] };
+      }
+      if (sql.includes("FROM budgets b") && sql.includes("JOIN permission_policies")) return { rows: [budgetRow] };
+      if (sql.includes("FROM budget_reservations") && sql.includes("idempotency_key =")) return { rows: [] };
+      if (sql.includes("FROM budget_ledger")) return { rows: [{ policy_spent_minor: "70000" }] };
+      if (sql.includes("SUM(amount_minor)")) {
+        return { rows: [{ total_reserved_minor: "0", policy_reserved_minor: "0" }] };
+      }
+      return { rows: [] };
+    });
+    const repository = new PostgresBudgetReservationRepository(connection);
+
+    const result = await repository.reserve(context, reservationRequest);
+
+    expect(result).toEqual({ outcome: "denied", reason: "budget_exceeded" });
+  });
+
   it("settles actual spend and releases unused reservation in one transaction", async () => {
     const { connection, calls } = sqlConnection((sql) => {
       if (sql.includes("FROM budget_reservations") && sql.includes("FOR UPDATE")) {
