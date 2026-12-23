@@ -1,5 +1,5 @@
 import type { IntegrationAdapter, AdapterExecutionRequest, AdapterExecutionResult } from "../../ai-business-director-core/src/ports";
-import type { TenantId } from "../../ai-business-director-core/src/contracts";
+import type { CurrencyCode, TenantId } from "../../ai-business-director-core/src/contracts";
 import type { CredentialMaterial, ProviderAdapterFactory } from "../../ai-business-director-integration-hub/src/contracts";
 
 const CAPABILITIES = ["ads.campaign.read", "ads.campaign.write"] as const;
@@ -28,11 +28,16 @@ export class DemoAdsAdapter implements IntegrationAdapter {
 
   async execute(request: AdapterExecutionRequest): Promise<AdapterExecutionResult> {
     const { action } = request;
-    if (!this.capabilities.includes(action.capability)) {
+    if (!this.capabilities.some((capability) => capability === action.capability)) {
       throw new Error("Demo adapter capability is not supported.");
     }
     if (!ALLOWED_OPERATIONS.has(action.operation)) {
       throw new Error("Demo adapter operation is not allowlisted.");
+    }
+
+    const isReadOperation = action.operation === "list_campaigns";
+    if (isReadOperation !== (action.capability === "ads.campaign.read")) {
+      throw new Error("Demo adapter operation does not match the requested capability.");
     }
 
     const key = this.recordKey(request.tenantId, request.idempotencyKey);
@@ -44,7 +49,7 @@ export class DemoAdsAdapter implements IntegrationAdapter {
       return {
         providerRequestId: existing.providerRequestId,
         safeSummary: existing.safeSummary,
-        actualCost: { amountMinor: 0, currency: action.estimatedCost?.currency ?? ("RUB" as never) },
+        actualCost: { amountMinor: 0, currency: action.estimatedCost?.currency ?? ("RUB" as CurrencyCode) },
       };
     }
 
