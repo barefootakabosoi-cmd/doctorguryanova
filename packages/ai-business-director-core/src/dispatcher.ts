@@ -187,6 +187,7 @@ export async function dispatchBusinessAction(
         policyId: policy.id,
         budgetId: policy.budgetId,
         actionId: action.id,
+        actionFingerprint: action.fingerprint,
         idempotencyKey: action.idempotencyKey,
         amountMinor: action.estimatedCost.amountMinor,
         currency: action.estimatedCost.currency,
