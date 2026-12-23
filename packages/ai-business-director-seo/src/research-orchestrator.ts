@@ -133,7 +133,9 @@ export async function collectSeoResearchSnapshot(
       }
     })(),
   ]);
-  const tasks: Array<Promise<SourceResult<KeywordRecord> | SourceResult<SearchPerformanceRecord> | SourceResult<PageCandidate>>> = [];\n  const keywordValidator = (row: KeywordRecord) => validKeyword(row) && withinRequestRange(row.observedAt, request);\n  const performanceValidator = (row: SearchPerformanceRecord) => validPerformance(row) && withinRequestRange(row.observedAt, request);
+  const tasks: Array<Promise<SourceResult<KeywordRecord> | SourceResult<SearchPerformanceRecord> | SourceResult<PageCandidate>>> = [];
+  const keywordValidator = (row: KeywordRecord) => validKeyword(row) && withinRequestRange(row.observedAt, request);
+  const performanceValidator = (row: SearchPerformanceRecord) => validPerformance(row) && withinRequestRange(row.observedAt, request);
   if (keywordList.failed) tasks.push(Promise.resolve(registryFailure("keywords")));
   else if (keywordList.sources.length === 0) tasks.push(Promise.resolve({ provider: "registry", kind: "keywords", records: [], status: "unavailable", safeMessage: "No keyword research source is connected." }));
   for (const source of keywordList.sources) tasks.push(collectSource(source, "keywords", () => source.fetchKeywords(request), keywordValidator));
