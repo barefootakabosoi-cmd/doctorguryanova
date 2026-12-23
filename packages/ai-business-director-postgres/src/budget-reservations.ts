@@ -35,6 +35,7 @@ interface ReservationRow {
 
 interface LockedReservationRow extends ReservationRow {
   tenant_id: string;
+  idempotency_key: string;
 }
 
 function integer(value: string | number): number {
