@@ -101,6 +101,11 @@ export interface AuditRepository {
   append(ctx: TenantContext, event: AuditEvent): Promise<void>;
 }
 
+/** Tenant-wide emergency stop; false must block every mutating dispatcher path. */
+export interface ExecutionControlRepository {
+  isExecutionEnabled(ctx: TenantContext): Promise<boolean>;
+}
+
 export interface TenantUnitOfWork {
   /** Executes callback in a DB transaction with tenant context applied transaction-locally. */
   run<T>(ctx: TenantContext, callback: (repositories: TenantRepositories) => Promise<T>): Promise<T>;
@@ -116,6 +121,7 @@ export interface TenantRepositories {
   actions: ActionRepository;
   executions: ExecutionRepository;
   audit: AuditRepository;
+  executionControl: ExecutionControlRepository;
 }
 
 export interface AdapterExecutionRequest {
