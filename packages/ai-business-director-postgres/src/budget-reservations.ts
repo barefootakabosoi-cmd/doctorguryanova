@@ -124,11 +124,10 @@ export class PostgresBudgetReservationRepository implements BudgetReservationRep
       return { outcome: "denied", reason: "budget_inactive" };
     }
 
-    if (
-      budget.budget_currency !== request.currency ||
-      budget.policy_currency !== request.currency ||
-      budget.action_idempotency_key !== request.idempotencyKey
-    ) {
+    if (budget.action_idempotency_key !== request.idempotencyKey) {
+      return { outcome: "denied", reason: "idempotency_conflict" };
+    }
+    if (budget.budget_currency !== request.currency || budget.policy_currency !== request.currency) {
       return { outcome: "denied", reason: "currency_mismatch" };
     }
 
@@ -206,7 +205,18 @@ export class PostgresBudgetReservationRepository implements BudgetReservationRep
 
     const reservation = await this.lockReservation(context, reservationId);
     if (reservation.status !== "reserved") {
-      if (reservation.status === "settled") return;
+      if (reservation.status === "settled") {
+        const priorSettlement = await this.connection.query<{ amount_minor: string | number }>(
+          `SELECT amount_minor FROM budget_ledger
+           WHERE tenant_id = $1 AND reservation_id = $2 AND entry_type = 'settle'`,
+          [context.tenantId, reservationId],
+        );
+        const priorAmount = integer(priorSettlement.rows[0]?.amount_minor ?? 0);
+        if (priorAmount !== actualAmountMinor) {
+          throw new Error("Conflicting settlement amount for an already settled reservation.");
+        }
+        return;
+      }
       throw new Error("Only an active reservation can be settled.");
     }
 
