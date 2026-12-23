@@ -12,7 +12,8 @@ export interface SqlConnection {
     text: string,
     values?: readonly unknown[],
   ): Promise<SqlQueryResult<Row>>;
-  release(): void;
+  /** Pass an error/true to discard a broken pooled connection. */
+  release(error?: Error | boolean): void;
 }
 
 export interface SqlPool {
