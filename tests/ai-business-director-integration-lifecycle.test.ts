@@ -27,6 +27,7 @@ class MemoryStore implements IntegrationLifecycleStore {
     return outcome.result;
   }
 }
+const liveCatalog = connectorCatalog.map((entry) => entry.provider === "google-search-console" ? { ...entry, lifecycle: "adapter_available" as const } : entry);
 const adapterAvailable = { hasAdapter: (provider: string, capability: string) => provider === "google-search-console" && capability === "seo.search-performance.read" };
 
 describe("integration lifecycle manager", () => {
@@ -38,7 +39,7 @@ describe("integration lifecycle manager", () => {
 
   it("does not create connection requests for unknown providers", async () => {
     const store = new MemoryStore();
-    const manager = new IntegrationLifecycleManager(store, connectorCatalog, adapterAvailable);
+    const manager = new IntegrationLifecycleManager(store, liveCatalog, adapterAvailable);
     const plan = await manager.requestConnection(owner, { integrationId, provider: "made-up-provider", requestedCapabilities: ["x.read"] });
     expect(plan.state).toBe("unsupported");
     expect(store.record).toBeNull();
@@ -46,7 +47,7 @@ describe("integration lifecycle manager", () => {
 
   it("requires a real adapter before owner approval can be requested", async () => {
     const store = new MemoryStore();
-    const manager = new IntegrationLifecycleManager(store, connectorCatalog, { hasAdapter: () => false });
+    const manager = new IntegrationLifecycleManager(store, liveCatalog, { hasAdapter: () => false });
     const plan = await manager.requestConnection(owner, { integrationId, provider: "google-search-console", requestedCapabilities: ["seo.search-performance.read"] });
     expect(plan.state).toBe("catalog_only");
     expect(store.record).toBeNull();
@@ -54,7 +55,7 @@ describe("integration lifecycle manager", () => {
 
   it("requires owner approval and exact least-privilege scopes before authorization", async () => {
     const store = new MemoryStore();
-    const manager = new IntegrationLifecycleManager(store, connectorCatalog, adapterAvailable);
+    const manager = new IntegrationLifecycleManager(store, liveCatalog, adapterAvailable);
     await manager.requestConnection(owner, { integrationId, provider: "google-search-console", requestedCapabilities: ["seo.search-performance.read"] });
     await expect(manager.approveConnection(member, integrationId, ["webmasters.readonly"])).rejects.toMatchObject({ code: "not_owner" });
     await expect(manager.approveConnection(owner, integrationId, [])).rejects.toMatchObject({ code: "scope_mismatch" });
@@ -102,7 +103,7 @@ describe("integration lifecycle manager", () => {
   it("rejects unsupported capabilities and cross-tenant records", async () => {
     const store = new MemoryStore();
     const manager = new IntegrationLifecycleManager(store, connectorCatalog, adapterAvailable);
-    expect(() => buildConnectionPlan({ tenantId, provider: "google-search-console", catalog: connectorCatalog, requestedCapabilities: ["seo.page.publish"], adapters: adapterAvailable })).toThrow(IntegrationLifecycleError);
+    expect(() => buildConnectionPlan({ tenantId, provider: "google-search-console", catalog: liveCatalog, requestedCapabilities: ["seo.page.publish"], adapters: adapterAvailable })).toThrow(IntegrationLifecycleError);
     await manager.requestConnection(owner, { integrationId, provider: "google-search-console", requestedCapabilities: ["seo.search-performance.read"] });
     const otherTenant = { ...owner, tenantId: "tenant-b" as TenantId };
     await expect(manager.approveConnection(otherTenant, integrationId, ["webmasters.readonly"])).rejects.toMatchObject({ code: "record_not_found" });
