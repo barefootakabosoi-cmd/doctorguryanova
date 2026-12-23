@@ -63,3 +63,11 @@ The portable domain foundation and local testable planning/simulation layers can
 - Do not claim a provider is connected merely because it exists in the catalog.
 - Never make external spend, publication, price, quota, refund, booking or other mutating actions without current owner-approved permissions and budget.
 - Medical content remains doctor-authored and requires doctor review; no autonomous medical writing or publication.
+
+
+## Latest addition: end-to-end simulation cycle
+- Added a complete deterministic pipeline from opportunity triage through strategy selection, workflow planning, local simulation, verification and optional forecast evaluation.
+- Added tenant-binding checks between opportunities, strategy candidates, workflows and forecast observations.
+- Added explicit simulation results and cycle audit events; approval-blocked tasks remain unexecuted.
+- The orchestrator is local-only and cannot call external providers or use credentials.
+- This is not a production worker, durable scheduler, real provider execution or persistent audit trail.
