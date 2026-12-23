@@ -3,6 +3,7 @@ import type { IntegrationCapability, IntegrationId, TenantId } from "../packages
 import type { IntegrationAdapter, TenantContext } from "../packages/ai-business-director-core/src/ports";
 import {
   IntegrationHub,
+  type CredentialReference,
   IntegrationHubError,
   type CredentialMaterial,
   type IntegrationConnection,
@@ -29,7 +30,7 @@ const connection: IntegrationConnection = {
   status: "connected",
   grantedScopes: ["campaigns.read"],
   requiredScopes: ["campaigns.read"],
-  credentialReferences: ["vault://tenant-a/integration-a/token"] as IntegrationConnection["credentialReferences"],
+  credentialReferences: ["vault://tenant-a/integration-a/token" as CredentialReference],
   capabilities: [capability],
   version: 1,
 };
