@@ -75,6 +75,11 @@ export class PostgresIntegrationLifecycleStore implements IntegrationLifecycleSt
       next: IntegrationLifecycleRecord; result: T; audit: LifecycleAuditEvent;
     },
   ): Promise<T> {
+    // Serialize first-time inserts too: SELECT FOR UPDATE cannot lock a row that does not exist.
+    await this.connection.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended($1 || ':' || $2, 0))",
+      [ctx.tenantId, integrationId],
+    );
     const selected = await this.connection.query<Row>(
       `SELECT * FROM integration_connection_lifecycle
        WHERE tenant_id = $1 AND integration_id = $2
