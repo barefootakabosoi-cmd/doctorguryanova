@@ -119,7 +119,8 @@ export class PostgresForecastRepository {
     for (const row of forecastRows.rows) {
       const evidenceReferences = jsonArray<string>(row.evidence_references, "forecast evidence references");
       const assumptions = jsonArray<string>(row.assumptions, "forecast assumptions");
-      if (evidenceReferences.length === 0 || assumptions.length === 0) {
+      if (evidenceReferences.length === 0 || assumptions.length === 0 ||
+          row.expected_estimate === null || row.expected_estimate === undefined) {
         excludedLegacyForecasts++;
         continue;
       }
