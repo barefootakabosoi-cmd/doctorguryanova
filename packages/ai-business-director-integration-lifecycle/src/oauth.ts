@@ -232,8 +232,10 @@ export class OAuthAuthorizationBroker {
         }),
       );
     } catch {
+      await this.dependencies.secrets.deleteTemporary(session.pkceVerifierReference);
       throw new OAuthProtocolError("invalid_token_response", "Provider authorization-code exchange failed; raw provider errors were suppressed.");
     }
+    await this.dependencies.secrets.deleteTemporary(session.pkceVerifierReference);
     const scopes = exactUnique(tokens.grantedScopes);
     if (!tokens.accessToken || !tokens.tokenType || scopes.length !== tokens.grantedScopes.length ||
         scopes.length !== session.requestedScopes.length || session.requestedScopes.some((scope) => !scopes.includes(scope))) {
@@ -246,7 +248,6 @@ export class OAuthAuthorizationBroker {
       tenantId: session.tenantId, integrationId: session.integrationId,
       provider: session.provider, tokens,
     });
-    await this.dependencies.secrets.deleteTemporary(session.pkceVerifierReference);
     return {
       tenantId: session.tenantId, integrationId: session.integrationId,
       provider: session.provider, grantedScopes: scopes,
