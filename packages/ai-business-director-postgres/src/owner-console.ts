@@ -168,7 +168,7 @@ export class PostgresOwnerConsoleReader {
         tenantId: str(row.tenant_id, "opportunity tenant"),
         id: str(row.id, "opportunity ID"),
         title: str(row.title, "opportunity title"),
-        priority: impact / 100,
+        impact: impact / 100,
         status: persistedStatus === "proposed" ? "in_progress" as const : "open" as const,
         confidence: confidence / 100,
         detectedAt: date(row.detected_at, "opportunity detected_at"),
