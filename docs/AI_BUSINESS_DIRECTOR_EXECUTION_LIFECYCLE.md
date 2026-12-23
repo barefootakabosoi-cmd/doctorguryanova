@@ -4,25 +4,26 @@ Status: foundation draft; infrastructure adapters are not yet implemented.
 
 ## Execution sequence
 
-1. A trusted server-side caller loads the persisted action inside a tenant-scoped unit of work.
-2. The dispatcher verifies that the action, integration, and capability belong to the same tenant.
-3. The integration must be connected. The registered provider adapter must declare the capability.
-4. The capability must explicitly support idempotency and post-execution verification. Unsupported providers fail closed.
-5. The adapter health check must return `healthy`.
-6. Inside a fresh tenant-scoped transaction, the dispatcher reloads the action and integration, checks that the immutable fingerprint has not changed, and rejects any prior execution record.
-7. It reloads active permission policies and asks the trusted approval repository whether an owner approval exists for this exact action ID and fingerprint.
-8. The deny-by-default permission evaluator checks the policy, resource, time window, hard per-action ceiling, currency, cost estimate, and approval threshold.
-9. Provider capability metadata can impose an additional owner-approval requirement even when a policy would otherwise allow execution.
-10. Financial capabilities require an estimated cost and a concrete tenant budget with a hard limit. The budget repository atomically reserves funds and appends the reservation ledger entry.
-11. The action is moved to `running`, an execution record is persisted, and an audit event is appended in the same transaction.
-12. Outside the database transaction, the provider adapter executes once using the persisted idempotency key.
-13. The adapter verifies the provider result. The dispatcher records success only after verification.
-14. If provider-confirmed actual cost is available, the reservation is settled. A confirmed zero-cost result releases it. If actual cost is not yet measurable, the reservation remains held for reconciliation.
-15. Execution and audit records are updated/appended through a new tenant-scoped unit of work.
+1. A tenant-wide execution kill switch is checked before any adapter health check and rechecked inside the authorization transaction. If disabled, no provider call is possible.
+2. A trusted server-side caller loads the persisted action inside a tenant-scoped unit of work.
+3. The dispatcher verifies that the action, integration, and capability belong to the same tenant.
+4. The integration must be connected. The registered provider adapter must declare the capability.
+5. The capability must explicitly support idempotency and post-execution verification. Unsupported providers fail closed.
+6. The adapter health check must return `healthy`.
+7. Inside a fresh tenant-scoped transaction, the dispatcher reloads the action and integration, checks that the immutable fingerprint has not changed, and rejects any prior execution record.
+8. It reloads active permission policies and asks the trusted approval repository whether an owner approval exists for this exact action ID and fingerprint.
+9. The deny-by-default permission evaluator checks the policy, resource, time window, hard per-action ceiling, currency, cost estimate, and approval threshold.
+10. Provider capability metadata can impose an additional owner-approval requirement even when a policy would otherwise allow execution.
+11. Financial capabilities require an estimated cost and a concrete tenant budget with a hard limit. The budget repository atomically reserves funds and appends the reservation ledger entry.
+12. The action is moved to `running`, an execution record is persisted, and an audit event is appended in the same transaction.
+13. Outside the database transaction, the provider adapter executes once using the persisted idempotency key.
+14. The adapter verifies the provider result. The dispatcher records success only after verification.
+15. If provider-confirmed actual cost is available, the reservation is settled. A confirmed zero-cost result releases it. If actual cost is not yet measurable, the reservation remains held for reconciliation.
+16. Execution and audit records are updated/appended through a new tenant-scoped unit of work.
 
 ## Fail-closed and recovery rules
 
-- No matching policy, tenant mismatch, disconnected integration, unsupported capability, unhealthy adapter, missing approval, or budget denial means no provider call.
+- Active tenant kill switch, no matching policy, tenant mismatch, disconnected integration, unsupported capability, unhealthy adapter, missing approval, or budget denial means no provider call.
 - An existing execution record or an existing idempotent reservation blocks a second provider call. It must be reconciled before any retry.
 - The dispatcher does not automatically retry provider calls.
 - A typed adapter error may release a reservation only when the adapter explicitly guarantees that no remote side effect was applied.
