@@ -70,6 +70,7 @@ function setup(overrides: {
   execute?: () => Promise<{ providerRequestId: string; safeSummary: string; actualCost?: { amountMinor: number; currency: CurrencyCode } }>;
   verified?: boolean;
   reservationAlreadyExists?: boolean;
+  executionEnabled?: boolean;
 } = {}) {
   const execution: ActionExecution = {
     id: "execution-1" as ActionExecution["id"],
@@ -105,6 +106,7 @@ function setup(overrides: {
       transition: vi.fn(async () => true),
     },
     audit: { append: vi.fn(async () => undefined) },
+    executionControl: { isExecutionEnabled: vi.fn(async () => overrides.executionEnabled ?? true) },
     proposals: { create: vi.fn(async () => undefined), get: vi.fn(async () => null) },
     profiles: { get: vi.fn(async () => null) },
   } as unknown as TenantRepositories;
@@ -208,6 +210,15 @@ describe("AI Business Director action dispatcher", () => {
     const auditCalls = (state.repos.audit.append as ReturnType<typeof vi.fn>).mock.calls;
     expect(auditCalls.some(([_ctx, event]) => event.safeSummary.includes("[REDACTED]"))).toBe(true);
     expect(auditCalls.some(([_ctx, event]) => event.safeSummary.includes("secret123"))).toBe(false);
+  });
+
+  it("blocks all dispatch when the tenant kill switch is active", async () => {
+    const state = setup({ executionEnabled: false });
+    const result = await dispatchBusinessAction(action.id, context, state.dependencies);
+
+    expect(result.outcome).toBe("denied");
+    expect(state.execute).not.toHaveBeenCalled();
+    expect(state.adapter.healthCheck).not.toHaveBeenCalled();
   });
 
   it("requires provider idempotency and verification guarantees", async () => {
