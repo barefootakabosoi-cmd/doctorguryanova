@@ -66,7 +66,7 @@ describe("integration lifecycle manager", () => {
 
   it("rejects provider authorization that grants fewer scopes than approved", async () => {
     const store = new MemoryStore();
-    const manager = new IntegrationLifecycleManager(store, connectorCatalog, adapterAvailable);
+    const manager = new IntegrationLifecycleManager(store, liveCatalog, adapterAvailable);
     await manager.requestConnection(owner, { integrationId, provider: "google-search-console", requestedCapabilities: ["seo.search-performance.read"] });
     await manager.approveConnection(owner, integrationId, ["webmasters.readonly"]);
     await expect(manager.recordAuthorization(owner, integrationId, { outcome: "connected", grantedScopes: [] })).rejects.toMatchObject({ code: "scope_mismatch" });
@@ -75,7 +75,7 @@ describe("integration lifecycle manager", () => {
 
   it("tracks connection health and forces reauthorization after credential expiry", async () => {
     const store = new MemoryStore();
-    const manager = new IntegrationLifecycleManager(store, connectorCatalog, adapterAvailable);
+    const manager = new IntegrationLifecycleManager(store, liveCatalog, adapterAvailable);
     await manager.requestConnection(owner, { integrationId, provider: "google-search-console", requestedCapabilities: ["seo.search-performance.read"] });
     await manager.approveConnection(owner, integrationId, ["webmasters.readonly"]);
     await manager.recordAuthorization(owner, integrationId, { outcome: "connected", grantedScopes: ["webmasters.readonly"], credentialExpiresAt: "2026-12-25T01:00:00Z" });
@@ -89,7 +89,7 @@ describe("integration lifecycle manager", () => {
 
   it("requires owner action to disconnect and records a redacted audit event", async () => {
     const store = new MemoryStore();
-    const manager = new IntegrationLifecycleManager(store, connectorCatalog, adapterAvailable);
+    const manager = new IntegrationLifecycleManager(store, liveCatalog, adapterAvailable);
     await manager.requestConnection(owner, { integrationId, provider: "google-search-console", requestedCapabilities: ["seo.search-performance.read"] });
     await manager.approveConnection(owner, integrationId, ["webmasters.readonly"]);
     await manager.recordAuthorization(owner, integrationId, { outcome: "connected", grantedScopes: ["webmasters.readonly"] });
@@ -103,7 +103,7 @@ describe("integration lifecycle manager", () => {
 
   it("rejects unsupported capabilities and cross-tenant records", async () => {
     const store = new MemoryStore();
-    const manager = new IntegrationLifecycleManager(store, connectorCatalog, adapterAvailable);
+    const manager = new IntegrationLifecycleManager(store, liveCatalog, adapterAvailable);
     expect(() => buildConnectionPlan({ tenantId, provider: "google-search-console", catalog: liveCatalog, requestedCapabilities: ["seo.page.publish"], adapters: adapterAvailable })).toThrow(IntegrationLifecycleError);
     await manager.requestConnection(owner, { integrationId, provider: "google-search-console", requestedCapabilities: ["seo.search-performance.read"] });
     const otherTenant = { ...owner, tenantId: "tenant-b" as TenantId };
