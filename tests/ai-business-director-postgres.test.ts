@@ -49,6 +49,7 @@ const reservationRequest = {
   policyId: "policy-1",
   budgetId: "budget-1",
   actionId: "action-1",
+  actionFingerprint: "sha256:canonical-action-v1",
   idempotencyKey: "tenant-1:action-1",
   amountMinor: 20000,
   currency: "RUB",
@@ -123,7 +124,12 @@ describe("PostgreSQL atomic budget reservation", () => {
   it("locks action and budget, then atomically writes reservation and ledger", async () => {
     const { connection, calls } = sqlConnection((sql) => {
       if (sql.includes("FROM business_actions") && sql.includes("FOR UPDATE")) {
-        return { rows: [{ idempotency_key: reservationRequest.idempotencyKey }] };
+        return { rows: [{
+          idempotency_key: reservationRequest.idempotencyKey,
+          action_fingerprint: reservationRequest.actionFingerprint,
+          estimated_amount_minor: "20000",
+          currency: "RUB",
+        }] };
       }
       if (sql.includes("FROM budgets b") && sql.includes("JOIN permission_policies")) {
         return { rows: [budgetRow] };
@@ -171,7 +177,12 @@ describe("PostgreSQL atomic budget reservation", () => {
 
   it("denies a reservation that would exceed the smaller policy or budget ceiling", async () => {
     const { connection } = sqlConnection((sql) => {
-      if (sql.includes("FROM business_actions")) return { rows: [{ idempotency_key: reservationRequest.idempotencyKey }] };
+      if (sql.includes("FROM business_actions")) return { rows: [{
+          idempotency_key: reservationRequest.idempotencyKey,
+          action_fingerprint: reservationRequest.actionFingerprint,
+          estimated_amount_minor: "20000",
+          currency: "RUB",
+        }] };
       if (sql.includes("FROM budgets b")) return { rows: [budgetRow] };
       if (sql.includes("FROM budget_reservations") && sql.includes("idempotency_key =")) return { rows: [] };
       if (sql.includes("FROM budget_ledger")) return { rows: [{ policy_spent_minor: "0" }] };
@@ -194,7 +205,12 @@ describe("PostgreSQL atomic budget reservation", () => {
   it("enforces the policy cumulative ceiling independently of the shared tenant budget", async () => {
     const { connection } = sqlConnection((sql) => {
       if (sql.includes("FROM business_actions") && sql.includes("FOR UPDATE")) {
-        return { rows: [{ idempotency_key: reservationRequest.idempotencyKey }] };
+        return { rows: [{
+          idempotency_key: reservationRequest.idempotencyKey,
+          action_fingerprint: reservationRequest.actionFingerprint,
+          estimated_amount_minor: "20000",
+          currency: "RUB",
+        }] };
       }
       if (sql.includes("FROM budgets b") && sql.includes("JOIN permission_policies")) return { rows: [budgetRow] };
       if (sql.includes("FROM budget_reservations") && sql.includes("idempotency_key =")) return { rows: [] };
