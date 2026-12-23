@@ -50,7 +50,7 @@ export interface OwnerConsoleBudget extends TenantOwned {
   spentMinor: number;
 }
 
-export interface OwnerConsoleAlert extends TenantOwned {
+export interface OwnerConsoleAuditEvent extends TenantOwned {\n  id: string;\n  actorType: "owner" | "member" | "ai" | "system" | "integration";\n  eventType: string;\n  entityType: string;\n  entityId: string;\n  occurredAt: string;\n  safeSummary: string;\n}\n\nexport interface OwnerConsoleAlert extends TenantOwned {
   id: string;
   severity: "info" | "warning" | "critical";
   title: string;
@@ -174,7 +174,7 @@ export function buildOwnerConsoleOverview(input: OwnerConsoleInput): OwnerConsol
     return rank[a.severity] - rank[b.severity] || b.createdAt.localeCompare(a.createdAt);
   });
 
-  const failedExecutions = input.executions.filter(x => x.status === "failed" || x.status === "verification_failed").length;
+  const recentAuditEvents = (input.auditEvents ?? []).slice()\n    .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))\n    .slice(0, 30)\n    .map(event => ({ ...event, safeSummary: safeText(event.safeSummary) ?? "" }));\n\n  const failedExecutions = input.executions.filter(x => x.status === "failed" || x.status === "verification_failed").length;
   const integrationsNeedingAttention = integrations.filter(x => x.status !== "connected").length;
   const unresolvedCritical = alerts.some(x => x.severity === "critical");
   const overcommitted = budgets.some(x => x.overcommitted);
