@@ -44,10 +44,7 @@ export interface BusinessCycleReport {
   limitations: string[];
 }
 function stableProposalId(tenantId: TenantId, candidateId: string, generatedAt: string): ProposalId {
-  const value = tenantId + ":" + candidateId + ":" + generatedAt;
-  let hash = 2166136261;
-  for (let index = 0; index < value.length; index += 1) { hash ^= value.charCodeAt(index); hash = Math.imul(hash, 16777619); }
-  return ("cycle-proposal-" + (hash >>> 0).toString(16)) as ProposalId;
+  return ("cycle-proposal:" + encodeURIComponent(tenantId) + ":" + encodeURIComponent(candidateId) + ":" + encodeURIComponent(generatedAt)) as ProposalId;
 }
 function validTimestamp(value: string): boolean {
   return /^\d{4}-\d{2}-\d{2}T/.test(value) && Number.isFinite(Date.parse(value));
