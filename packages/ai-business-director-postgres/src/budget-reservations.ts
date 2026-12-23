@@ -20,6 +20,8 @@ interface BudgetLockRow {
   policy_valid_from: Date | string;
   policy_valid_until: Date | string | null;
   action_idempotency_key: string;
+  action_estimated_amount_minor: string | number | null;
+  action_currency: string | null;
 }
 
 interface ReservationRow {
@@ -96,12 +98,17 @@ export class PostgresBudgetReservationRepository implements BudgetReservationRep
          p.revoked_at AS policy_revoked_at,
          p.valid_from AS policy_valid_from,
          p.valid_until AS policy_valid_until,
-         a.idempotency_key AS action_idempotency_key
+         a.idempotency_key AS action_idempotency_key,
+         a.estimated_amount_minor AS action_estimated_amount_minor,
+         a.currency AS action_currency
        FROM budgets b
        JOIN permission_policies p
          ON p.tenant_id = b.tenant_id AND p.budget_id = b.id
        JOIN business_actions a
-         ON a.tenant_id = p.tenant_id AND a.id = $4
+         ON a.tenant_id = p.tenant_id
+        AND a.id = $4
+        AND a.integration_id = p.integration_id
+        AND a.capability = p.capability
        WHERE b.tenant_id = $1 AND b.id = $2 AND p.id = $3
        FOR UPDATE OF b, p`,
       [context.tenantId, request.budgetId, request.policyId, request.actionId],
@@ -124,10 +131,18 @@ export class PostgresBudgetReservationRepository implements BudgetReservationRep
       return { outcome: "denied", reason: "budget_inactive" };
     }
 
-    if (budget.action_idempotency_key !== request.idempotencyKey) {
+    if (
+      budget.action_idempotency_key !== request.idempotencyKey ||
+      budget.action_estimated_amount_minor === null ||
+      integer(budget.action_estimated_amount_minor) !== request.amountMinor
+    ) {
       return { outcome: "denied", reason: "idempotency_conflict" };
     }
-    if (budget.budget_currency !== request.currency || budget.policy_currency !== request.currency) {
+    if (
+      budget.budget_currency !== request.currency ||
+      budget.policy_currency !== request.currency ||
+      budget.action_currency !== request.currency
+    ) {
       return { outcome: "denied", reason: "currency_mismatch" };
     }
 
@@ -165,7 +180,8 @@ export class PostgresBudgetReservationRepository implements BudgetReservationRep
     );
 
     const committed = integer(budget.spent_minor) + integer(active.rows[0]?.reserved_minor ?? 0);
-    if (committed + request.amountMinor > effectiveLimit) {
+    const projected = committed + request.amountMinor;
+    if (!Number.isSafeInteger(committed) || !Number.isSafeInteger(projected) || projected > effectiveLimit) {
       return { outcome: "denied", reason: "budget_exceeded" };
     }
 
