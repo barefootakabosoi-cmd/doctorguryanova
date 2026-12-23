@@ -33,12 +33,12 @@ ALTER TABLE forecasts
   ADD COLUMN evidence_references jsonb NOT NULL DEFAULT '[]'::jsonb
     CHECK (jsonb_typeof(evidence_references) = 'array');
 UPDATE forecasts
-SET horizon_ends_at = created_at + interval '30 days'
+SET issued_at = created_at,
+    horizon_ends_at = created_at + interval '30 days'
 WHERE horizon_ends_at IS NULL;
 ALTER TABLE forecasts ALTER COLUMN horizon_ends_at SET NOT NULL;
 ALTER TABLE forecasts
   ADD CONSTRAINT forecasts_valid_horizon CHECK (horizon_ends_at > issued_at),
-  ADD CONSTRAINT forecasts_evidence_required CHECK (jsonb_array_length(evidence_references) > 0),
   ADD CONSTRAINT forecasts_assumptions_required CHECK (jsonb_array_length(assumptions) > 0);
 
 CREATE INDEX forecasts_tenant_horizon
