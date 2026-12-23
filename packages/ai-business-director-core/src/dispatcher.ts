@@ -97,7 +97,11 @@ export async function dispatchBusinessAction(
     const integration = await repositories.integrations.get(context, action.integrationId);
     if (!integration || integration.tenantId !== context.tenantId) return { error: "Integration not found in this tenant." } as const;
     if (integration.status !== "connected") return { error: "Integration is not connected and verified." } as const;
-    return { action, integration } as const;
+    const capability = integration.capabilities.find((item) => item.key === action.capability);
+    if (!capability || !capability.supportsIdempotency || !capability.supportsVerification) {
+      return { error: "Capability must explicitly support idempotency and post-execution verification." } as const;
+    }
+    return { action, integration, capability } as const;
   });
 
   if ("error" in firstRead) return { outcome: "denied", reason: firstRead.error };
@@ -152,6 +156,14 @@ export async function dispatchBusinessAction(
 
     const policy = policies.find((candidate) => candidate.id === decision.policyId);
     if (!policy) return { outcome: "denied", reason: "Authorized policy could not be resolved." } as const;
+    const capability = integration.capabilities.find((item) => item.key === action.capability);
+    if (!capability || !capability.supportsIdempotency || !capability.supportsVerification) {
+      return { outcome: "denied", reason: "Capability safety guarantees changed before execution." } as const;
+    }
+    if (capability.requiresApproval && !approved) {
+      await repositories.audit.append(ctx, auditEvent(ctx, dependencies, action.id, "action.approval_required", "Provider capability requires owner approval."));
+      return { outcome: "approval_required", reason: "Provider capability requires explicit owner approval.", policyId: policy.id } as const;
+    }
     if (policy.budgetLimit && !policy.budgetId) {
       return { outcome: "denied", reason: "Financial policy is not bound to a concrete budget." } as const;
     }
