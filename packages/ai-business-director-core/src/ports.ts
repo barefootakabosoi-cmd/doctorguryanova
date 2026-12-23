@@ -107,6 +107,41 @@ export interface ExecutionControlRepository {
   isExecutionEnabled(ctx: TenantContext): Promise<boolean>;
 }
 
+export interface ForecastRecord {
+  id: string;
+  tenantId: TenantId;
+  metricKey: string;
+  unit: string;
+  predictedValue: number;
+  lowerBound?: number;
+  upperBound?: number;
+  confidence: number;
+  issuedAt: string;
+  horizonEndsAt: string;
+  evidenceReferences: string[];
+  assumptions: string[];
+}
+
+export interface ForecastObservation {
+  tenantId: TenantId;
+  forecastId: string;
+  metricKey: string;
+  unit: string;
+  actualValue: number;
+  observedAt: string;
+  sourceReference: string;
+}
+
+export interface ForecastRepository {
+  create(ctx: TenantContext, forecast: ForecastRecord): Promise<void>;
+  recordObservation(ctx: TenantContext, observation: ForecastObservation): Promise<void>;
+  loadEvaluationInputs(ctx: TenantContext, evaluatedAt: string): Promise<{
+    forecasts: ForecastRecord[];
+    observations: ForecastObservation[];
+    excludedLegacyForecasts: number;
+  }>;
+}
+
 export interface OpportunityRecord {
   id: string;
   tenantId: TenantId;
@@ -150,6 +185,7 @@ export interface TenantRepositories {
   budgets: BudgetReservationRepository;
   proposals: ProposalRepository;
   opportunities: OpportunityRepository;
+  forecasts: ForecastRepository;
   actions: ActionRepository;
   executions: ExecutionRepository;
   audit: AuditRepository;
