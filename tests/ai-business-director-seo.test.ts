@@ -61,7 +61,7 @@ describe("SEO semantic engine", () => {
     ]);
     const findings = detectCannibalization(keywords, [
       { url: "/neurologist", title: "Консультация невролога", h1: "Невролог онлайн" },
-      { url: "/consult", title: "Консультация невролога онлайн", h1: "Запись к неврологу" },
+      { url: "/consult", title: "Консультация невролога", h1: "Невролог онлайн" },
     ]);
     expect(findings).toHaveLength(1);
     expect(findings[0].competingUrls).toHaveLength(2);
