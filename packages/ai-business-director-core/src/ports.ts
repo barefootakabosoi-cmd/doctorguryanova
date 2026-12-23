@@ -63,7 +63,7 @@ export interface BudgetReservationRequest {
 export type BudgetReservationResult =
   | { outcome: "reserved"; reservationId: string }
   | { outcome: "already_reserved"; reservationId: string }
-  | { outcome: "denied"; reason: "budget_exceeded" | "currency_mismatch" | "budget_inactive" };
+  | { outcome: "denied"; reason: "budget_exceeded" | "currency_mismatch" | "budget_inactive" | "idempotency_conflict" };
 
 export interface BudgetReservationRepository {
   /** Must lock/check the budget and insert reservation + ledger entry atomically. */
