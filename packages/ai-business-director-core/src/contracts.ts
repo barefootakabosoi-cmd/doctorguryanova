@@ -106,6 +106,8 @@ export interface BusinessAction {
   parameters: Record<string, unknown>;
   estimatedCost?: Money;
   idempotencyKey: string;
+  /** SHA-256 of the canonical immutable action payload, computed by trusted infrastructure. */
+  fingerprint: string;
   requestedBy: "ai" | "owner" | "system";
   proposalId?: ProposalId;
   createdAt: ISODateTime;
