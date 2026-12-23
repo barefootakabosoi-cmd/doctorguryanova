@@ -2,6 +2,7 @@ import type { TenantContext } from "../../ai-business-director-core/src/ports";
 import type { SqlConnection } from "./sql";
 import type {
   OwnerConsoleAlert,
+  OwnerConsoleAuditEvent,
   OwnerConsoleBudget,
   OwnerConsoleExecution,
   OwnerConsoleInput,
@@ -44,7 +45,7 @@ export class PostgresOwnerConsoleReader {
   async read(context: TenantContext): Promise<OwnerConsoleInput> {
     const tenantId = context.tenantId;
 
-    const [proposalRows, executionRows, integrationRows, budgetRows] = await Promise.all([
+    const [proposalRows, executionRows, integrationRows, budgetRows, auditRows] = await Promise.all([
       this.connection.query<Row>(
         `SELECT id, tenant_id, title, status, created_at, scenarios
          FROM proposals WHERE tenant_id = $1
@@ -76,6 +77,13 @@ export class PostgresOwnerConsoleReader {
          FROM budgets b
          WHERE b.tenant_id = $1 AND b.status = 'active'
          ORDER BY b.created_at DESC`,
+        [tenantId],
+      ),
+      this.connection.query<Row>(
+        `SELECT id, tenant_id, actor_type, event_type, entity_type, entity_id,
+                occurred_at, safe_summary
+         FROM audit_events WHERE tenant_id = $1
+         ORDER BY occurred_at DESC, id DESC LIMIT 30`,
         [tenantId],
       ),
     ]);
@@ -130,6 +138,17 @@ export class PostgresOwnerConsoleReader {
       spentMinor: integer(row.spent_minor, "budget spent amount"),
     }));
 
+    const auditEvents: OwnerConsoleAuditEvent[] = auditRows.rows.map(row => ({
+      tenantId: str(row.tenant_id, "audit tenant"),
+      id: str(row.id, "audit event ID"),
+      actorType: str(row.actor_type, "audit actor type") as OwnerConsoleAuditEvent["actorType"],
+      eventType: str(row.event_type, "audit event type"),
+      entityType: str(row.entity_type, "audit entity type"),
+      entityId: str(row.entity_id, "audit entity ID"),
+      occurredAt: date(row.occurred_at, "audit occurred_at"),
+      safeSummary: str(row.safe_summary, "audit safe summary"),
+    }));
+
     const alerts: OwnerConsoleAlert[] = [
       ...integrations.filter(item => item.status !== "connected").map(item => ({
         tenantId, id: `integration:${item.id}`, severity: item.status === "reauthorization_required" ? "critical" as const : "warning" as const,
@@ -150,6 +169,7 @@ export class PostgresOwnerConsoleReader {
       integrations,
       budgets,
       alerts,
+      auditEvents,
     };
   }
 }
