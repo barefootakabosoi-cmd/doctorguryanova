@@ -82,7 +82,9 @@ function validateCandidate(candidate: StrategyCandidate): void {
   if (candidate.confidence < 0 || candidate.confidence > 1) throw new Error("Candidate confidence must be between 0 and 1.");
   if (!Number.isSafeInteger(candidate.estimatedCostMinor) || candidate.estimatedCostMinor < 0) throw new Error("Candidate cost must be a non-negative integer in minor currency units.");
   if (!Number.isInteger(candidate.durationDays) || candidate.durationDays <= 0) throw new Error("Candidate duration must be a positive whole number of days.");
-  if (!candidate.id || !candidate.title || !candidate.currency) throw new Error("Candidate identity, title and currency are required.");
+  if (!candidate.id || !candidate.title || !candidate.currency || !/^[A-Z]{3}$/.test(candidate.currency)) throw new Error("Candidate identity, title and ISO currency code are required.");
+  if (!candidate.summary.trim()) throw new Error("Candidate summary is required.");
+  if (candidate.evidence.some((item) => !item.source.trim() || !item.summary.trim() || !/^\\d{4}-\\d{2}-\\d{2}(T.*Z)?$/.test(item.observedAt) || !Number.isFinite(new Date(item.observedAt).getTime()))) throw new Error("Candidate evidence requires a source, summary and valid observation timestamp.");
 }
 export function rankStrategicOptions(input: {
   tenantId: TenantId;
@@ -102,6 +104,9 @@ export function rankStrategicOptions(input: {
   const maximumCandidateCost = Math.max(0, ...input.candidates.map((candidate) => candidate.estimatedCostMinor));
   const rankedOptions = input.candidates.map((candidate): RankedStrategyOption => {
     const disqualifiers: string[] = [];
+    if (candidate.evidence.length === 0) disqualifiers.push("No evidence references supplied; validate the opportunity before recommendation.");
+    if (candidate.assumptions.length === 0) disqualifiers.push("Explicit assumptions are missing.");
+    if (candidate.risks.length === 0) disqualifiers.push("Explicit risks are missing.");
     if (constraints.maxBudgetMinor !== undefined && candidate.estimatedCostMinor > constraints.maxBudgetMinor) disqualifiers.push("Exceeds owner-defined budget limit.");
     if (constraints.currency && candidate.currency !== constraints.currency) disqualifiers.push("Currency does not match the objective budget currency.");
     if (constraints.maxDurationDays !== undefined && candidate.durationDays > constraints.maxDurationDays) disqualifiers.push("Exceeds owner-defined time horizon.");
