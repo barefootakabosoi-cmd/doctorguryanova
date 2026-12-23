@@ -7,7 +7,7 @@ The Economics Engine provides deterministic calculations for the Commercial Dire
 - Gross profit = revenue − cost of goods, or a separately verified gross-profit input.
 - Gross margin = gross profit / revenue.
 - Net operating result = gross profit − operating costs.
-- ROAS = revenue / advertising spend. This is not ROMI and does not establish causal attribution.
+- ROAS = explicitly attributed revenue / advertising spend. This is not ROMI; it depends on the owner-supplied attribution model and does not prove causality.
 - CAC = advertising spend / new customers.
 - Cost per conversion = advertising spend / attributable conversions.
 - Incremental net impact = expected incremental revenue − expected incremental costs.
