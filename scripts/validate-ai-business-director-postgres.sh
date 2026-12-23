@@ -88,7 +88,7 @@ VALUES
    'sha256:ci-action-2', 'ai', 'proposed')
 RETURNING id AS action_currency_mismatch \gset
 
-DO $
+DO $currency$
 DECLARE v_tenant uuid;
 DECLARE v_budget uuid;
 DECLARE v_policy uuid;
@@ -107,10 +107,10 @@ BEGIN
   EXCEPTION WHEN foreign_key_violation THEN
     NULL;
   END;
-END $;
+END $currency$;
 
 -- Reservation idempotency key must match the persisted action key.
-DO $
+DO $idempotency$
 DECLARE v_tenant uuid;
 DECLARE v_budget uuid;
 DECLARE v_policy uuid;
@@ -129,10 +129,10 @@ BEGIN
   EXCEPTION WHEN foreign_key_violation THEN
     NULL;
   END;
-END $;
+END $idempotency$;
 
 -- One reservation cannot have two reserve ledger postings.
-DO $
+DO $ledger$
 DECLARE v_tenant uuid;
 DECLARE v_budget uuid;
 DECLARE v_policy uuid;
@@ -155,7 +155,7 @@ BEGIN
   EXCEPTION WHEN unique_violation THEN
     NULL;
   END;
-END $;
+END $ledger$;
 
 INSERT INTO audit_events
   (tenant_id, actor_type, actor_id, event_type, entity_type, entity_id, safe_summary, correlation_id)
