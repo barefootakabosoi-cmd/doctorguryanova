@@ -65,6 +65,12 @@ export function evaluateActionPermission(
     return { outcome: "deny", reason: "No active policy grants this capability for the requested resource." };
   }
 
+  for (const limit of [policy.maxAmount, policy.approvalThreshold, policy.budgetLimit]) {
+    if (limit && !isValidMoney(limit)) {
+      return { outcome: "deny", reason: "Policy contains an invalid monetary limit." };
+    }
+  }
+
   if (action.estimatedCost) {
     if (!isValidMoney(action.estimatedCost)) {
       return { outcome: "deny", reason: "Invalid estimated cost." };
@@ -85,7 +91,11 @@ export function evaluateActionPermission(
       if (!isValidMoney(spent) || !sameMoneyUnit(spent, policy.budgetLimit)) {
         return { outcome: "deny", reason: "Invalid or mismatched budget usage." };
       }
-      if (spent.amountMinor + action.estimatedCost.amountMinor > policy.budgetLimit.amountMinor) {
+      const projectedSpend = spent.amountMinor + action.estimatedCost.amountMinor;
+      if (!Number.isSafeInteger(projectedSpend)) {
+        return { outcome: "deny", reason: "Projected budget usage exceeds the safe integer range." };
+      }
+      if (projectedSpend > policy.budgetLimit.amountMinor) {
         return { outcome: "deny", reason: "Action exceeds the remaining authorized budget." };
       }
     }
