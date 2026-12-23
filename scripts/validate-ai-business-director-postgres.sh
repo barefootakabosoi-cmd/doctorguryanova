@@ -174,6 +174,19 @@ VALUES
   (:'tenant_a'::uuid, 'owner', :'owner_a', 'ci.test', 'tenant', :'tenant_a',
    'CI immutable audit event', 'ci-correlation');
 
+INSERT INTO business_opportunities
+  (tenant_id, id, category, title, description, detected_at, status, assessment,
+   affected_metric_keys, evidence, assumptions, risks, suggested_next_step)
+VALUES
+  (:'tenant_a'::uuid, gen_random_uuid(), 'growth', 'Tenant A opportunity', 'A test opportunity.', now(), 'observed',
+   '{"impact":80,"urgency":50,"confidence":70,"effort":20,"reversibility":"easy"}'::jsonb,
+   '["leads"]'::jsonb, '[{"source":"ci","observedAt":"2026-12-24T10:00:00Z","summary":"Test evidence"}]'::jsonb,
+   '["test assumption"]'::jsonb, '["test risk"]'::jsonb, 'Review the test opportunity'),
+  (:'tenant_b'::uuid, gen_random_uuid(), 'growth', 'Tenant B opportunity', 'Another test opportunity.', now(), 'observed',
+   '{"impact":20,"urgency":10,"confidence":50,"effort":20,"reversibility":"easy"}'::jsonb,
+   '["sales"]'::jsonb, '[{"source":"ci","observedAt":"2026-12-24T10:00:00Z","summary":"Test evidence"}]'::jsonb,
+   '["test assumption"]'::jsonb, '["test risk"]'::jsonb, 'Review the test opportunity');
+
 DO $$
 BEGIN
   BEGIN
@@ -229,8 +242,8 @@ BEGIN
   END IF;
 
   SELECT count(*) INTO visible_profiles FROM business_opportunities;
-  IF visible_profiles <> 0 THEN
-    RAISE EXCEPTION 'opportunity RLS leak: expected 0 rows, saw %', visible_profiles;
+  IF visible_profiles <> 1 THEN
+    RAISE EXCEPTION 'opportunity RLS leak: expected 1 row, saw %', visible_profiles;
   END IF;
 
   SELECT count(*) INTO visible_profiles
