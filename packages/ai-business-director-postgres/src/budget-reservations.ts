@@ -6,6 +6,13 @@ import type {
 } from "../../ai-business-director-core/src/ports";
 import type { SqlConnection } from "./sql";
 
+interface ActionLockRow {
+  idempotency_key: string;
+  action_fingerprint: string;
+  estimated_amount_minor: string | number | null;
+  currency: string | null;
+}
+
 interface BudgetLockRow {
   budget_limit_minor: string | number;
   spent_minor: string | number;
@@ -72,15 +79,25 @@ export class PostgresBudgetReservationRepository implements BudgetReservationRep
     // Serialize attempts for the same persisted action before locking its
     // budget. This also makes repeated idempotency keys deterministic when a
     // caller accidentally supplies a different budget on a later attempt.
-    const actionLock = await this.connection.query<{ idempotency_key: string }>(
-      `SELECT idempotency_key
+    const actionLock = await this.connection.query<ActionLockRow>(
+      `SELECT idempotency_key, action_fingerprint, estimated_amount_minor, currency
        FROM business_actions
        WHERE tenant_id = $1 AND id = $2
        FOR UPDATE`,
       [context.tenantId, request.actionId],
     );
-    if (actionLock.rows.length !== 1 || actionLock.rows[0].idempotency_key !== request.idempotencyKey) {
+    const persistedAction = actionLock.rows[0];
+    if (
+      !persistedAction ||
+      persistedAction.idempotency_key !== request.idempotencyKey ||
+      persistedAction.action_fingerprint !== request.actionFingerprint ||
+      persistedAction.estimated_amount_minor === null ||
+      integer(persistedAction.estimated_amount_minor) !== request.amountMinor
+    ) {
       return { outcome: "denied", reason: "idempotency_conflict" };
+    }
+    if (persistedAction.currency !== request.currency) {
+      return { outcome: "denied", reason: "currency_mismatch" };
     }
 
     // Lock the budget before checking active reservations. Concurrent callers
