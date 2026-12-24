@@ -69,6 +69,7 @@ DECLARE
   missing_rls text;
   inherited_roles integer;
   owned_tables integer;
+  site_objects text;
 BEGIN
   SELECT rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolbypassrls, rolcanlogin
   INTO role_row
@@ -116,6 +117,35 @@ BEGIN
 
   IF missing_rls IS NOT NULL THEN
     RAISE EXCEPTION 'RLS is not enabled on required runtime tables: %', missing_rls;
+  END IF;
+
+  -- A role-specific REVOKE cannot cancel privileges inherited from PUBLIC.
+  -- Refuse provisioning if any non-director application schema is readable or writable.
+  SELECT string_agg(format('%I.%I', n.nspname, c.relname), ', ' ORDER BY n.nspname, c.relname)
+  INTO site_objects
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname NOT IN ('ai_business_director', 'pg_catalog', 'information_schema')
+    AND n.nspname NOT LIKE 'pg_toast%'
+    AND n.nspname NOT LIKE 'pg_temp_%'
+    AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+    AND has_schema_privilege('ai_bd_runtime_readonly', n.oid, 'USAGE')
+    AND (
+      has_table_privilege('ai_bd_runtime_readonly', c.oid, 'SELECT')
+      OR has_any_column_privilege('ai_bd_runtime_readonly', c.oid, 'SELECT')
+      OR has_table_privilege('ai_bd_runtime_readonly', c.oid, 'INSERT')
+      OR has_any_column_privilege('ai_bd_runtime_readonly', c.oid, 'INSERT')
+      OR has_table_privilege('ai_bd_runtime_readonly', c.oid, 'UPDATE')
+      OR has_any_column_privilege('ai_bd_runtime_readonly', c.oid, 'UPDATE')
+      OR has_table_privilege('ai_bd_runtime_readonly', c.oid, 'DELETE')
+      OR has_table_privilege('ai_bd_runtime_readonly', c.oid, 'TRUNCATE')
+      OR has_table_privilege('ai_bd_runtime_readonly', c.oid, 'REFERENCES')
+      OR has_any_column_privilege('ai_bd_runtime_readonly', c.oid, 'REFERENCES')
+      OR has_table_privilege('ai_bd_runtime_readonly', c.oid, 'TRIGGER')
+    );
+
+  IF site_objects IS NOT NULL THEN
+    RAISE EXCEPTION 'runtime role has privileges on non-director database objects: %', site_objects;
   END IF;
 
   IF has_table_privilege('ai_bd_runtime_readonly', 'ai_business_director.integration_instances', 'SELECT')
