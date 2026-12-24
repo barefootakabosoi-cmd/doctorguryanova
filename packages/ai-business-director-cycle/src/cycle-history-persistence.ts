@@ -34,8 +34,14 @@ export async function persistBusinessCycleHistory(
   if (report.tenantId !== context.tenantId) throw new Error("Cross-tenant cycle history rejected.");
   const runId = dependencies.createId();
   if (!uuidV4(runId)) throw new Error("Cycle history ID generator must return UUIDv4.");
+  if (!Number.isFinite(Date.parse(report.generatedAt))) throw new Error("Cycle generation timestamp is invalid.");
   const completedAt = report.auditTrail.at(-1)?.occurredAt ?? report.generatedAt;
-  if (Date.parse(completedAt) < Date.parse(report.generatedAt)) throw new Error("Cycle completion cannot precede generation.");
+  if (!Number.isFinite(Date.parse(completedAt)) || Date.parse(completedAt) < Date.parse(report.generatedAt)) throw new Error("Cycle completion timestamp is invalid.");
+  const safeReport = {
+    ...report,
+    auditTrail: report.auditTrail.map(item => ({ ...item, summary: safeSummary(item.summary) })),
+    simulation: report.simulation.map(item => ({ ...item, safeSummary: safeSummary(item.safeSummary) })),
+  };
   return dependencies.unitOfWork.run(context, async repositories => {
     if (report.proposalDraft) {
       const proposal = await repositories.proposals.get(context, report.proposalDraft.id);
@@ -50,7 +56,7 @@ export async function persistBusinessCycleHistory(
       completedAt,
       ...(report.proposalDraft ? { proposalId: report.proposalDraft.id } : {}),
       ...(report.selectedCandidateId ? { selectedCandidateId: report.selectedCandidateId } : {}),
-      report: report as unknown as Record<string, unknown>,
+      report: safeReport as unknown as Record<string, unknown>,
     });
     for (let index = 0; index < report.auditTrail.length; index += 1) {
       const item = report.auditTrail[index];
