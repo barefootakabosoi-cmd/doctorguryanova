@@ -13,7 +13,8 @@ for migration in \
   006_budget_policy_attribution.sql \
   007_integration_lifecycle.sql \
   008_opportunities_and_forecast_evidence.sql \
-  009_business_cycle_history.sql
+  009_business_cycle_history.sql \
+  010_durable_jobs.sql
 do
   echo "Applying $migration"
   psql -v ON_ERROR_STOP=1 -f "$MIGRATIONS_DIR/$migration"
