@@ -11,7 +11,6 @@ export interface ModelProvider {
   generate<T>(request: ModelRequest, signal: AbortSignal): Promise<ModelResponse<T>>;
 }
 export interface ModelBudget {
-  /** Atomically reserve a tenant-scoped maximum cost before contacting the provider. */
   reserve(tenantId: string, amountMinor: number, currency: string, idempotencyKey: string): Promise<boolean>;
   settle(tenantId: string, idempotencyKey: string, actualAmountMinor: number): Promise<void>;
   release(tenantId: string, idempotencyKey: string): Promise<void>;
@@ -19,20 +18,15 @@ export interface ModelBudget {
 export interface ModelOutputValidator<T> { parse(value: unknown): T; }
 export interface ModelGatewayConfig {
   provider: ModelProvider; budget: ModelBudget; allowedModels: ReadonlySet<string>;
-  currency: string; maxInputChars: number; maxOutputTokens: number;
-  maximumCostMinor: number;
+  currency: string; maxInputChars: number; maxOutputTokens: number; maximumCostMinor: number;
 }
 export class ModelGatewayError extends Error {
-  constructor(readonly code: "model_not_allowed" | "input_too_large" | "budget_denied" | "timeout" | "provider_failed" | "invalid_output" | "invalid_usage") {
+  constructor(readonly code: "model_not_allowed" | "input_too_large" | "budget_denied" | "timeout" | "provider_failed" | "invalid_output" | "invalid_usage" | "settlement_pending") {
     super(code); this.name = "ModelGatewayError";
   }
 }
 
-/**
- * Provider-neutral structured generation boundary. Untrusted business/web text
- * is passed separately from trusted instructions and must never be promoted
- * into system policy or tool authority by an adapter.
- */
+/** Structured generation boundary. Untrusted business/web text never grants policy or tool authority. */
 export class ModelGateway {
   constructor(private readonly config: ModelGatewayConfig) {
     if (!config.currency || config.maxInputChars < 1 || config.maxOutputTokens < 1 ||
@@ -50,24 +44,30 @@ export class ModelGateway {
     if (!reserved) throw new ModelGatewayError("budget_denied");
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(),request.timeoutMs);
+    let response: ModelResponse<T>;
     try {
-      const result = await this.config.provider.generate<T>(request,controller.signal);
-      const usage = result.usage;
-      if (!Number.isSafeInteger(usage.inputTokens) || usage.inputTokens < 0 ||
-          !Number.isSafeInteger(usage.outputTokens) || usage.outputTokens < 0 ||
-          !Number.isSafeInteger(usage.costMinor) || usage.costMinor < 0 ||
-          usage.costMinor > this.config.maximumCostMinor || usage.currency !== this.config.currency) {
-        throw new ModelGatewayError("invalid_usage");
-      }
-      let value: T;
-      try { value = validator.parse(result.value); } catch { throw new ModelGatewayError("invalid_output"); }
-      await this.config.budget.settle(request.tenantId,idempotencyKey,usage.costMinor);
-      return { value, usage, ...(result.providerRequestId ? { providerRequestId: result.providerRequestId } : {}) };
-    } catch (error) {
-      await this.config.budget.release(request.tenantId,idempotencyKey);
-      if (error instanceof ModelGatewayError) throw error;
-      if (controller.signal.aborted) throw new ModelGatewayError("timeout");
-      throw new ModelGatewayError("provider_failed");
+      response = await this.config.provider.generate<T>(request,controller.signal);
+    } catch {
+      // Provider outcome may be ambiguous: keep the reservation for reconciliation.
+      throw new ModelGatewayError(controller.signal.aborted ? "timeout" : "provider_failed");
     } finally { clearTimeout(timeout); }
+
+    const usage = response.usage;
+    if (!Number.isSafeInteger(usage.inputTokens) || usage.inputTokens < 0 ||
+        !Number.isSafeInteger(usage.outputTokens) || usage.outputTokens < 0 ||
+        !Number.isSafeInteger(usage.costMinor) || usage.costMinor < 0 ||
+        usage.costMinor > this.config.maximumCostMinor || usage.currency !== this.config.currency) {
+      // Do not release a reservation after a provider may have incurred cost.
+      throw new ModelGatewayError("invalid_usage");
+    }
+    try {
+      await this.config.budget.settle(request.tenantId,idempotencyKey,usage.costMinor);
+    } catch {
+      // The reserved amount remains held until a reconciler confirms actual cost.
+      throw new ModelGatewayError("settlement_pending");
+    }
+    let value: T;
+    try { value = validator.parse(response.value); } catch { throw new ModelGatewayError("invalid_output"); }
+    return { value, usage, ...(response.providerRequestId ? { providerRequestId: response.providerRequestId } : {}) };
   }
 }
