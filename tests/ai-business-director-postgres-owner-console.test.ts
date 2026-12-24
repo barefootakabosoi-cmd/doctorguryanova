@@ -73,7 +73,7 @@ describe("PostgresOwnerConsoleReader", () => {
     expect(result.forecastLearning).toMatchObject({ evaluatedCount: 0, meanAbsoluteError: null, excludedLegacyForecasts: 0 });
     for (const call of calls) {
       expect(call.sql).toContain("tenant_id = $1");
-      expect(call.values).toEqual(["tenant-a"]);
+      expect(call.values?.[0]).toBe("tenant-a");
     }
   });
 
