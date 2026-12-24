@@ -104,4 +104,31 @@ describe("Owner Console overview", () => {
     expect(() => buildOwnerConsoleOverview(invalidCoverage)).toThrow(/interval coverage/);
   });
 
+  it("shows recent cycle history in newest-first order and keeps simulation distinct", () => {
+    const input = {
+      ...base,
+      cycleRuns: [
+        { tenantId: "tenant-a", id: "older", state: "simulated" as const, generatedAt: "2026-12-22T10:00:00.000Z", completedAt: "2026-12-22T10:01:00.000Z", eventCount: 4 },
+        { tenantId: "tenant-a", id: "newer", state: "awaiting_owner_approval" as const, generatedAt: "2026-12-23T10:00:00.000Z", completedAt: "2026-12-23T10:01:00.000Z", proposalId: "draft-1", eventCount: 2 },
+      ],
+    };
+    const result = buildOwnerConsoleOverview(input);
+    expect(result.cycleRuns.map(run => run.id)).toEqual(["newer", "older"]);
+    expect(result.cycleRuns[0].proposalId).toBe("draft-1");
+    expect(result.cycleRuns[1].state).toBe("simulated");
+  });
+
+  it("rejects cross-tenant cycle history and invalid event counts", () => {
+    const crossTenant = { ...base, cycleRuns: [{
+      tenantId: "tenant-b", id: "foreign", state: "simulated" as const,
+      generatedAt: "2026-12-23T10:00:00.000Z", completedAt: "2026-12-23T10:01:00.000Z", eventCount: 1,
+    }] };
+    expect(() => buildOwnerConsoleOverview(crossTenant)).toThrow(/Cross-tenant/);
+    const invalidCount = { ...base, cycleRuns: [{
+      tenantId: "tenant-a", id: "bad", state: "simulated" as const,
+      generatedAt: "2026-12-23T10:00:00.000Z", completedAt: "2026-12-23T10:01:00.000Z", eventCount: -1,
+    }] };
+    expect(() => buildOwnerConsoleOverview(invalidCount)).toThrow(/event count/);
+  });
+
 });
