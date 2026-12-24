@@ -67,7 +67,7 @@ export default function BusinessDirectorPage() {
           {loading
             ? "Выполняется безопасный запрос SELECT 1."
             : connected
-              ? "Neon отвечает на запросы приложения."
+              ? "Neon отвечает на запросы приложения. Это подтверждает сетевое подключение, но не готовность Production-контура."
               : status?.code === "DATABASE_URL_NOT_CONFIGURED"
                 ? "В окружении деплоя не найдена строка подключения."
                 : "Не удалось выполнить проверочный запрос. Секреты и текст ошибки не раскрываются."}
@@ -99,16 +99,18 @@ export default function BusinessDirectorPage() {
       </section>
 
       <section className="rounded-2xl border border-sage/70 bg-porcelain p-6">
-        <h2 className="font-serif text-lg text-pine">Следующие этапы</h2>
+        <h2 className="font-serif text-lg text-pine">Подготовка Production</h2>
         <ol className="mt-4 list-inside list-decimal space-y-2 text-sm leading-6 text-ink/70">
-          <li>Подтвердить отдельную Preview-базу и изоляцию от Production.</li>
-          <li>Проверить и применить миграции к чистой базе Preview.</li>
-          <li>Создать tenant и членство владельца доверенным серверным bootstrap-процессом.</li>
-          <li>Подключить read-only источники аналитики и показать первые наблюдения.</li>
+          <li>Подтвердить точную базу и сделать резервную копию с проверкой восстановления.</li>
+          <li>Подготовить отдельные migration и runtime роли; runtime не должен быть владельцем таблиц или иметь BYPASSRLS.</li>
+          <li>Подключить реальный PostgreSQL pool и доверенную серверную проверку членства владельца.</li>
+          <li>Провести bootstrap tenant и владельца только серверным процессом.</li>
+          <li>Применить миграции по одной, проверить RLS и только затем включить read-only пилот.</li>
         </ol>
         <p className="mt-4 text-xs leading-5 text-ink/50">
-          До завершения этих этапов директор не запускает фоновые задания, не меняет сайт,
-          не публикует материалы и не управляет рекламными бюджетами.
+          Подключение базы само по себе не означает готовность Production. До прохождения проверок
+          миграции не запускаются, фоновые задания и исполнение действий остаются отключёнными.
+          Медицинские и пациентские данные в контур директора не передаются.
         </p>
       </section>
     </main>
