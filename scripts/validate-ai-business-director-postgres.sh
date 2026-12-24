@@ -282,7 +282,7 @@ SELECT set_config('app.tenant_id', :'tenant_a', true);
 SELECT set_config('app.actor_subject', 'ci-owner-a', true);
 SELECT set_config('app.tenant_id', '', true);
 
-DO $
+DO $membership$
 DECLARE own_memberships integer;
 DECLARE other_memberships integer;
 BEGIN
@@ -313,7 +313,7 @@ BEGIN
   IF other_memberships <> 0 THEN
     RAISE EXCEPTION 'revoked membership was treated as active';
   END IF;
-END $;
+END $membership$;
 
 SELECT set_config('app.tenant_id', :'tenant_a', true);
 
