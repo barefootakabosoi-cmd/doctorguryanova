@@ -39,7 +39,7 @@ export function getBusinessDirectorBootstrapPool(): SqlPool {
 }
 
 /** Read-only connectivity probe. No migrations, tenant creation or data reads. */
-export async function checkBusinessDirectorDatabase(): Promise<void> {
+export async function checkBusinessDirectorDatabase(): Promise<{ migrationsApplied: boolean; migrationCount: number }> {
   const connection = await getRuntimePool().connect();
   try {
     const result = await connection.query<{ director_database_ready: number }>(
@@ -48,6 +48,17 @@ export async function checkBusinessDirectorDatabase(): Promise<void> {
     if (result.rows[0]?.director_database_ready !== 1) {
       throw new Error("DATABASE_HEALTHCHECK_FAILED");
     }
+
+    const ledger = await connection.query<{ ledger_exists: boolean }>(
+      "SELECT to_regclass('ai_business_director.ai_business_director_schema_migrations') IS NOT NULL AS ledger_exists",
+    );
+    if (!ledger.rows[0]?.ledger_exists) return { migrationsApplied: false, migrationCount: 0 };
+
+    const migrations = await connection.query<{ migration_count: number | string }>(
+      "SELECT count(*)::int AS migration_count FROM ai_business_director_schema_migrations",
+    );
+    const migrationCount = Number(migrations.rows[0]?.migration_count ?? 0);
+    return { migrationsApplied: migrationCount >= 14, migrationCount };
   } finally {
     connection.release();
   }

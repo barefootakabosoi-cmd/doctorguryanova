@@ -41,7 +41,6 @@ GRANT SELECT ON
   tenant_memberships,
   proposals,
   action_executions,
-  integration_instances,
   budgets,
   budget_reservations,
   audit_events,
@@ -49,8 +48,16 @@ GRANT SELECT ON
   business_cycle_run_events,
   business_opportunities,
   forecasts,
-  actual_results
+  actual_results,
+  ai_business_director_schema_migrations
 TO ai_bd_runtime_readonly;
+
+-- Integration credentials are encrypted and never needed by the read-only
+-- Owner Console. Grant only the non-secret columns it actually reads.
+GRANT SELECT (
+  id, tenant_id, provider, display_name, status, capabilities,
+  connected_at, last_verified_at, created_at
+) ON integration_instances TO ai_bd_runtime_readonly;
 
 DO $verify$
 DECLARE
@@ -105,6 +112,12 @@ BEGIN
 
   IF missing_rls IS NOT NULL THEN
     RAISE EXCEPTION 'RLS is not enabled on required runtime tables: %', missing_rls;
+  END IF;
+
+  IF has_column_privilege('ai_bd_runtime_readonly', 'ai_business_director.integration_instances', 'credential_ciphertext', 'SELECT')
+     OR has_column_privilege('ai_bd_runtime_readonly', 'ai_business_director.integration_instances', 'credential_key_version', 'SELECT')
+     OR NOT has_column_privilege('ai_bd_runtime_readonly', 'ai_business_director.integration_instances', 'provider', 'SELECT') THEN
+    RAISE EXCEPTION 'runtime role must not read encrypted integration credentials';
   END IF;
 
   IF EXISTS (

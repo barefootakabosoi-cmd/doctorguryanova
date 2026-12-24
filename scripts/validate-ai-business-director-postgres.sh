@@ -503,6 +503,11 @@ BEGIN
     RAISE EXCEPTION 'runtime role must not read or create objects in the site public schema';
   END IF;
 
+  IF has_column_privilege(current_user, 'ai_business_director.integration_instances', 'credential_ciphertext', 'SELECT')
+     OR has_column_privilege(current_user, 'ai_business_director.integration_instances', 'credential_key_version', 'SELECT') THEN
+    RAISE EXCEPTION 'read-only runtime must not read encrypted integration credentials';
+  END IF;
+
   IF NOT has_table_privilege(current_user, 'ai_business_director.proposals', 'SELECT')
      OR has_table_privilege(current_user, 'ai_business_director.proposals', 'INSERT')
      OR has_table_privilege(current_user, 'ai_business_director.proposals', 'UPDATE')
