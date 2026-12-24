@@ -220,6 +220,19 @@ BEGIN
   END;
 END $$;
 
+INSERT INTO business_cycle_runs
+  (tenant_id,id,state,generated_at,completed_at,selected_candidate_id,report)
+VALUES
+  (:'tenant_a'::uuid,gen_random_uuid(),'simulated',now(),now(),'ci-candidate',
+   '{"executionBoundary":"simulation_only_real_actions_require_central_dispatcher"}'::jsonb)
+RETURNING id AS cycle_run_a \\gset
+
+INSERT INTO business_cycle_run_events
+  (tenant_id,run_id,id,sequence,event,entity_id,safe_summary,occurred_at)
+VALUES
+  (:'tenant_a'::uuid,:'cycle_run_a'::uuid,gen_random_uuid(),1,'cycle.started',
+   :'cycle_run_a','CI cycle history event',now());
+
 CREATE ROLE ai_bd_runtime NOLOGIN NOBYPASSRLS;
 GRANT USAGE ON SCHEMA public TO ai_bd_runtime;
 GRANT SELECT ON tenants TO ai_bd_runtime;
@@ -263,8 +276,12 @@ BEGIN
   END IF;
 
   SELECT count(*) INTO visible_profiles FROM business_cycle_runs;
-  IF visible_profiles <> 0 THEN
-    RAISE EXCEPTION 'cycle history unexpectedly visible without a run';
+  IF visible_profiles <> 1 THEN
+    RAISE EXCEPTION 'cycle history RLS leak: expected 1 row, saw %', visible_profiles;
+  END IF;
+  SELECT count(*) INTO visible_profiles FROM business_cycle_run_events;
+  IF visible_profiles <> 1 THEN
+    RAISE EXCEPTION 'cycle event RLS leak: expected 1 row, saw %', visible_profiles;
   END IF;
 
   SELECT count(*) INTO visible_profiles
@@ -293,6 +310,12 @@ BEGIN
   WHERE tenant_id = current_setting('ci.tenant_b')::uuid;
   IF visible_profiles <> 0 THEN
     RAISE EXCEPTION 'cross-tenant cycle history became visible';
+  END IF;
+  SELECT count(*) INTO visible_profiles
+  FROM business_cycle_run_events
+  WHERE tenant_id = current_setting('ci.tenant_b')::uuid;
+  IF visible_profiles <> 0 THEN
+    RAISE EXCEPTION 'cross-tenant cycle events became visible';
   END IF;
 
   BEGIN
