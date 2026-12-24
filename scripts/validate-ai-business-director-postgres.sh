@@ -4,25 +4,20 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MIGRATIONS_DIR="$ROOT_DIR/packages/ai-business-director-core/migrations"
 
-for migration in \
-  001_initial_tenant_schema.sql \
-  002_budget_ledger_and_audit_guards.sql \
-  003_policy_budget_binding.sql \
-  004_financial_currency_and_idempotency_constraints.sql \
-  005_tenant_execution_control.sql \
-  006_budget_policy_attribution.sql \
-  007_integration_lifecycle.sql \
-  008_opportunities_and_forecast_evidence.sql \
-  009_business_cycle_history.sql \
-  010_durable_jobs.sql \
-  011_memory_retention_guards.sql \
-  012_membership_self_lookup.sql \
-  013_owner_self_lookup.sql \
-  014_tenant_self_lookup.sql
-do
-  echo "Applying $migration"
-  psql -v ON_ERROR_STOP=1 -f "$MIGRATIONS_DIR/$migration"
-done
+# CI provisions the same non-superuser/BYPASSRLS migration role required by
+# the production runner, then applies the complete sequence twice to prove
+# checksum validation and idempotent skipping.
+psql -v ON_ERROR_STOP=1 <<'SQL'
+CREATE ROLE ai_bd_migrator
+  LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS
+  PASSWORD 'ci-migrator-password';
+GRANT CONNECT, CREATE ON DATABASE ai_business_director_test TO ai_bd_migrator;
+GRANT USAGE, CREATE ON SCHEMA public TO ai_bd_migrator;
+SQL
+
+export AI_BD_MIGRATION_DATABASE_URL="postgres://ai_bd_migrator:ci-migrator-password@${PGHOST:-localhost}:${PGPORT:-5432}/${PGDATABASE:-ai_business_director_test}"
+bash "$ROOT_DIR/scripts/apply-ai-business-director-migrations.sh"
+bash "$ROOT_DIR/scripts/apply-ai-business-director-migrations.sh"
 
 echo "Checking tenant constraints, financial invariants, immutable records, and RLS"
 
