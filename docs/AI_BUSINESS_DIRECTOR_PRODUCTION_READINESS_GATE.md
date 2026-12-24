@@ -32,22 +32,22 @@ Before migrations:
 
 ### 2. Real runtime adapter
 
-The portable PostgreSQL package currently defines injected node-postgres-compatible interfaces. The web application only has a `postgres.js` connectivity probe. A `postgres.js` pool adapter wiring to `SqlPool`/`SqlConnection` is implemented and passed disposable PostgreSQL integration tests. The Business Director runtime now requires an explicit `AI_BD_RUNTIME_DATABASE_URL` and refuses to reuse generic site database credentials; unit tests cover fail-closed behavior. Migration 013 adds RLS self-lookup on `owners`, and the disposable PostgreSQL validation now checks owner-row isolation plus a SELECT-only pilot runtime role. Production database identity, grants and Preview/Production isolation are still unverified.
+The portable PostgreSQL package currently defines injected node-postgres-compatible interfaces. The web application only has a `postgres.js` connectivity probe. A `postgres.js` pool adapter wiring to `SqlPool`/`SqlConnection` is implemented and passed disposable PostgreSQL integration tests. The Business Director runtime now requires an explicit `AI_BD_RUNTIME_DATABASE_URL` and refuses to reuse generic site database credentials; unit tests cover fail-closed behavior. Migrations 013–014 add self-lookup policies on `owners` and `tenants`, so the authenticated owner can discover only their own active business before a tenant context exists. The disposable PostgreSQL validation checks owner-row isolation, tenant self-discovery and a SELECT-only pilot runtime role. Production database identity, grants and Preview/Production isolation are still unverified.
 
 ### 3. Trusted owner identity and tenant bootstrap
 
-The Business Director now derives a pseudonymous subject from verified Basic Auth credentials and includes `PostgresTenantMembershipAuthorizer`, which resolves the active owner membership from the database, rejects zero/multiple tenant matches, and rechecks/locks the exact membership inside the tenant transaction. Migration 012 adds RLS-scoped self-discovery through `app.actor_subject`. CI covers owner isolation, revoked membership, unit behavior and transaction locking. The authorizer is now wired into a read-only Owner Console API and UI; the UI requests a tenant snapshot only after the server verifies active owner membership. The bootstrap endpoint remains disabled by default, and no tenant creation or live migration has been run.
+The Business Director now derives a pseudonymous subject from verified Basic Auth credentials and includes `PostgresTenantMembershipAuthorizer`, which resolves the active owner membership from the database, rejects zero/multiple tenant matches, and rechecks/locks the exact membership inside the tenant transaction. Migrations 012–014 add RLS-scoped self-discovery through `app.actor_subject` for memberships, owners and tenants. CI covers owner and tenant isolation, revoked membership, unit behavior and transaction locking. The authorizer is now wired into a read-only Owner Console API and UI; the UI requests a tenant snapshot only after the server verifies active owner membership. The bootstrap endpoint remains disabled by default, and no tenant creation or live migration has been run.
 
 Required:
 - keep Basic Auth as the first owner identity source and preserve the pseudonymous subject mapping;
-- apply migration 012 and grant the runtime role `SELECT` on `owners`, `tenants`, and `tenant_memberships` (the runtime role must remain non-owner and `NOBYPASSRLS`);
+- apply migrations 012–014 and grant the runtime role `SELECT` on the read-only pilot tables (the runtime role must remain non-owner, `NOINHERIT` and `NOBYPASSRLS`);
 - wire the authorizer into the Owner Console API and UI;
 - enable one-time bootstrap only after database identity, backup and grants are verified;
 - ensure normal runtime SQL executes under the restricted runtime role and transaction-local RLS context.
 
 ### 4. Migration sequence
 
-Migrations 001–012 passed on a fresh disposable PostgreSQL 16 database in GitHub Actions run `51652843617` for final branch head `c0b192e8dd9da58a7e339323f96a14b8722300b6`. This validates the disposable test database only, not the live Neon database. That does not prove they are safe on an arbitrary existing database.
+Migrations 001–012 passed on a fresh disposable PostgreSQL 16 database in GitHub Actions run `51652843617` for branch head `c0b192e8dd9da58a7e339323f96a14b8722300b6`. Migrations 013–014 and the new read-only role validation are newer and await a completed CI run. Even a green disposable-database run does not prove migrations are safe on an arbitrary existing database.
 
 - Migration 006 makes `budget_reservations.policy_id` NOT NULL and requires policy attribution for non-adjustment ledger rows. It is safe on the clean empty schema tested in CI; any pre-existing rows from 001–005 require a reviewed backfill.
 - Migration 008 updates existing forecast rows to set a 30-day horizon. This is a data update and must be considered when applying to a non-empty schema.
@@ -69,7 +69,7 @@ Before production schema changes:
 3. Provision least-privilege migration/runtime roles and distinct credentials; run `scripts/provision-ai-business-director-readonly-role.sql` on the dedicated database, set the role password in Neon, and set `AI_BD_RUNTIME_DATABASE_URL` only after verifying the restricted role grants.
 4. Confirm the `postgres.js` pool adapter and owner membership authorizer against disposable PostgreSQL under production-equivalent restricted roles.
 5. Keep bootstrap disabled until database identity, backup/restore and runtime grants are verified; the read-only Owner Console API/UI is wired but still awaits a provisioned tenant.
-6. Apply migrations 001–013 to the isolated Preview/test database; run adapter, membership and Owner Console tests under the restricted runtime role.
+6. Apply migrations 001–014 to the isolated Preview/test database; run adapter, membership and Owner Console tests under the restricted runtime role.
 7. Review PR #2, remove Draft only after acceptance, and obtain explicit merge/deploy approval.
 8. Apply migrations to Production in a controlled maintenance window, one at a time, with verification after each.
 9. Bootstrap the owner tenant and verify RLS isolation.
