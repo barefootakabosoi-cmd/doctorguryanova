@@ -234,6 +234,12 @@ VALUES
   (:'tenant_a'::uuid,:'cycle_run_a'::uuid,gen_random_uuid(),1,'cycle.started',
    :'cycle_run_a','CI cycle history event',now());
 
+INSERT INTO ai_business_director_jobs
+  (tenant_id,id,job_type,payload,dedupe_key,run_after)
+VALUES
+  (:'tenant_a'::uuid,gen_random_uuid(),'seo.daily_scan','{}'::jsonb,'ci-tenant-a:daily-scan',now()),
+  (:'tenant_b'::uuid,gen_random_uuid(),'seo.daily_scan','{}'::jsonb,'ci-tenant-b:daily-scan',now());
+
 DO $cycle_immutability$
 BEGIN
   BEGIN
@@ -254,7 +260,7 @@ GRANT SELECT, INSERT, UPDATE ON business_profiles, integration_instances,
   action_executions, forecasts, actual_results, memory_records,
   budget_reservations, tenant_execution_controls,
   integration_connection_lifecycle, business_opportunities,
-  business_cycle_runs TO ai_bd_runtime;
+  business_cycle_runs, ai_business_director_jobs TO ai_bd_runtime;
 GRANT SELECT, INSERT ON budget_ledger, audit_events, business_cycle_run_events TO ai_bd_runtime;
 
 SELECT set_config('ci.tenant_b', :'tenant_b', false);
@@ -295,6 +301,10 @@ BEGIN
   IF visible_profiles <> 1 THEN
     RAISE EXCEPTION 'cycle event RLS leak: expected 1 row, saw %', visible_profiles;
   END IF;
+  SELECT count(*) INTO visible_profiles FROM ai_business_director_jobs;
+  IF visible_profiles <> 1 THEN
+    RAISE EXCEPTION 'job queue RLS leak: expected 1 row, saw %', visible_profiles;
+  END IF;
 
   SELECT count(*) INTO visible_profiles
   FROM business_profiles
@@ -328,6 +338,12 @@ BEGIN
   WHERE tenant_id = current_setting('ci.tenant_b')::uuid;
   IF visible_profiles <> 0 THEN
     RAISE EXCEPTION 'cross-tenant cycle events became visible';
+  END IF;
+  SELECT count(*) INTO visible_profiles
+  FROM ai_business_director_jobs
+  WHERE tenant_id = current_setting('ci.tenant_b')::uuid;
+  IF visible_profiles <> 0 THEN
+    RAISE EXCEPTION 'cross-tenant jobs became visible';
   END IF;
 
   BEGIN
