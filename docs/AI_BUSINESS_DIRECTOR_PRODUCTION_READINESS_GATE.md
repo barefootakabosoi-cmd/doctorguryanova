@@ -30,7 +30,7 @@ The portable PostgreSQL package currently defines injected node-postgres-compati
 
 ### 3. Trusted owner identity and tenant bootstrap
 
-The Business Director now derives a pseudonymous subject from verified Basic Auth credentials and includes `PostgresTenantMembershipAuthorizer`, which resolves the active owner membership from the database, rejects zero/multiple tenant matches, and rechecks/locks the exact membership inside the tenant transaction. Migration 012 adds RLS-scoped self-discovery through `app.actor_subject`. CI covers owner isolation, revoked membership, unit behavior and transaction locking. The bootstrap endpoint remains disabled by default; the authorizer is not yet wired into the Owner Console API/UI.
+The Business Director now derives a pseudonymous subject from verified Basic Auth credentials and includes `PostgresTenantMembershipAuthorizer`, which resolves the active owner membership from the database, rejects zero/multiple tenant matches, and rechecks/locks the exact membership inside the tenant transaction. Migration 012 adds RLS-scoped self-discovery through `app.actor_subject`. CI covers owner isolation, revoked membership, unit behavior and transaction locking. The authorizer is now wired into a read-only Owner Console API and UI; the UI requests a tenant snapshot only after the server verifies active owner membership. The bootstrap endpoint remains disabled by default, and no tenant creation or live migration has been run.
 
 Required:
 - keep Basic Auth as the first owner identity source and preserve the pseudonymous subject mapping;
@@ -61,8 +61,8 @@ Before production schema changes:
 1. Confirm database identity and backup/restore.
 2. Provision least-privilege migration/runtime roles and distinct credentials.
 3. Implement and integration-test the `postgres.js` pool adapter.
-4. Keep bootstrap disabled; finish wiring the tested owner membership authorizer into the Owner Console API/UI.
-5. Apply migrations 001–012 to an isolated disposable database using the same roles as production; run adapter and membership tests under the restricted runtime role.
+4. Keep bootstrap disabled until database identity, backup/restore and runtime grants are verified; the read-only Owner Console API/UI is wired but still awaits a provisioned tenant.
+5. Apply migrations 001–012 to an isolated disposable database using the same roles as production; run adapter, membership and Owner Console tests under the restricted runtime role.
 6. Review PR #2, remove Draft only after acceptance, and obtain explicit merge/deploy approval.
 7. Apply migrations to Production in a controlled maintenance window, one at a time, with verification after each.
 8. Bootstrap the owner tenant and verify RLS isolation.
