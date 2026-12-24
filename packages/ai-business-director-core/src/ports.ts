@@ -172,6 +172,35 @@ export interface OpportunityRepository {
   transition(ctx: TenantContext, id: string, expected: string[], next: string): Promise<boolean>;
 }
 
+
+export interface BusinessCycleRunRecord {
+  id: string;
+  tenantId: TenantId;
+  state: "no_opportunities" | "no_viable_strategy" | "awaiting_owner_approval" | "blocked" | "simulated" | "simulation_verification_failed";
+  generatedAt: string;
+  completedAt: string;
+  proposalId?: string;
+  selectedCandidateId?: string;
+  report: Record<string, unknown>;
+}
+export interface BusinessCycleRunEvent {
+  id: string;
+  tenantId: TenantId;
+  runId: string;
+  sequence: number;
+  event: string;
+  entityId: string;
+  summary: string;
+  occurredAt: string;
+}
+export interface BusinessCycleRunRepository {
+  create(ctx: TenantContext, run: BusinessCycleRunRecord): Promise<void>;
+  get(ctx: TenantContext, runId: string): Promise<BusinessCycleRunRecord | null>;
+  list(ctx: TenantContext, limit?: number): Promise<BusinessCycleRunRecord[]>;
+  appendEvent(ctx: TenantContext, event: BusinessCycleRunEvent): Promise<void>;
+  listEvents(ctx: TenantContext, runId: string): Promise<BusinessCycleRunEvent[]>;
+}
+
 export interface TenantUnitOfWork {
   /** Executes callback in a DB transaction with tenant context applied transaction-locally. */
   run<T>(ctx: TenantContext, callback: (repositories: TenantRepositories) => Promise<T>): Promise<T>;
@@ -186,6 +215,7 @@ export interface TenantRepositories {
   proposals: ProposalRepository;
   opportunities: OpportunityRepository;
   forecasts: ForecastRepository;
+  cycleRuns: BusinessCycleRunRepository;
   actions: ActionRepository;
   executions: ExecutionRepository;
   audit: AuditRepository;
