@@ -99,11 +99,28 @@ BEGIN
     RAISE EXCEPTION 'RLS is not enabled on required runtime tables: %', missing_rls;
   END IF;
 
-  IF NOT has_table_privilege('ai_bd_runtime_readonly', 'public.proposals', 'SELECT')
-     OR has_table_privilege('ai_bd_runtime_readonly', 'public.proposals', 'INSERT')
-     OR has_table_privilege('ai_bd_runtime_readonly', 'public.proposals', 'UPDATE')
-     OR has_table_privilege('ai_bd_runtime_readonly', 'public.proposals', 'DELETE') THEN
-    RAISE EXCEPTION 'read-only privilege verification failed';
+  IF EXISTS (
+    SELECT 1
+    FROM unnest(ARRAY[
+      'tenants','owners','tenant_memberships','proposals','action_executions',
+      'integration_instances','budgets','budget_reservations','audit_events',
+      'business_cycle_runs','business_cycle_run_events','business_opportunities',
+      'forecasts','actual_results'
+    ]) AS required(table_name)
+    WHERE NOT has_table_privilege(
+      'ai_bd_runtime_readonly', format('public.%I', required.table_name), 'SELECT'
+    )
+       OR has_table_privilege(
+      'ai_bd_runtime_readonly', format('public.%I', required.table_name), 'INSERT'
+    )
+       OR has_table_privilege(
+      'ai_bd_runtime_readonly', format('public.%I', required.table_name), 'UPDATE'
+    )
+       OR has_table_privilege(
+      'ai_bd_runtime_readonly', format('public.%I', required.table_name), 'DELETE'
+    )
+  ) THEN
+    RAISE EXCEPTION 'read-only privilege verification failed for one or more runtime tables';
   END IF;
 END
 $verify$;
