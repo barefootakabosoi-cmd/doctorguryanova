@@ -21,8 +21,8 @@ export async function GET(request: NextRequest) {
       execution: "disabled",
     });
   } catch (error) {
-    const code = error instanceof Error && error.message === "DATABASE_URL_NOT_CONFIGURED"
-      ? "DATABASE_URL_NOT_CONFIGURED"
+    const code = error instanceof Error && error.message === "BUSINESS_DIRECTOR_RUNTIME_DATABASE_URL_NOT_CONFIGURED"
+      ? "RUNTIME_DATABASE_URL_NOT_CONFIGURED"
       : "DATABASE_UNAVAILABLE";
     return NextResponse.json({
       status: "unavailable",
