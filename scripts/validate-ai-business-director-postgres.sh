@@ -14,6 +14,14 @@ bash "$ROOT_DIR/scripts/apply-ai-business-director-migrations.sh"
 
 # Exercise the exact least-privilege role scripts intended for the operator.
 psql -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS public.ai_bd_site_canary (secret text NOT NULL)"
+# PUBLIC grants cannot be cancelled by a role-specific REVOKE. The runtime
+# provisioning script must detect and reject this unsafe inherited access.
+psql -v ON_ERROR_STOP=1 -c "GRANT SELECT ON public.ai_bd_site_canary TO PUBLIC"
+if psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-readonly-role.sql" >/tmp/ai-bd-public-acl-test.log 2>&1; then
+  echo "Runtime provisioning accepted a PUBLIC grant on a site-schema table." >&2
+  exit 1
+fi
+psql -v ON_ERROR_STOP=1 -c "REVOKE SELECT ON public.ai_bd_site_canary FROM PUBLIC"
 psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-readonly-role.sql"
 psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-bootstrap-role.sql"
 psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/disable-ai-business-director-bootstrap-role.sql"
