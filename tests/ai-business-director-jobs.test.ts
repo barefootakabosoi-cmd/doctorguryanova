@@ -6,7 +6,7 @@ const tenant = "11111111-1111-4111-8111-111111111111";
 const jobId = "22222222-2222-4222-8222-222222222222";
 function connection(rows: Record<string, unknown>[] = []): SqlConnection {
   return {
-    query: vi.fn(async <Row>() => ({ rows: rows as Row[], rowCount: rows.length })),
+    query: vi.fn(async () => ({ rows, rowCount: rows.length })) as unknown as SqlConnection["query"],
     release: vi.fn(),
   };
 }
