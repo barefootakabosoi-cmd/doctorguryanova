@@ -13,6 +13,7 @@ import type {
 } from "../../ai-business-director-core/src/contracts";
 import type {
   BusinessProfileRecord,
+  BusinessCycleRunRepository,
   TenantContext,
   TenantRepositories,
 } from "../../ai-business-director-core/src/ports";
@@ -21,6 +22,7 @@ import { PostgresIntegrationLifecycleStore } from "./integration-lifecycle";
 import { PostgresOpportunityRepository } from "./opportunities";
 import { PostgresForecastRepository } from "./forecasts";
 import { PostgresForecastLearningService } from "./forecast-learning";
+import { PostgresBusinessCycleRunRepository } from "./cycle-runs";
 import type { SqlConnection } from "./sql";
 
 type Row = Record<string, unknown>;
@@ -148,6 +150,7 @@ export class PostgresTenantRepositories implements TenantRepositories {
   readonly opportunities: PostgresOpportunityRepository;
   readonly forecasts: PostgresForecastRepository;
   readonly forecastLearning: PostgresForecastLearningService;
+  readonly cycleRuns: BusinessCycleRunRepository;
 
   constructor(private readonly connection: SqlConnection) {
     this.budgets = new PostgresBudgetReservationRepository(connection);
@@ -155,6 +158,7 @@ export class PostgresTenantRepositories implements TenantRepositories {
     this.opportunities = new PostgresOpportunityRepository(connection);
     this.forecasts = new PostgresForecastRepository(connection);
     this.forecastLearning = new PostgresForecastLearningService(this.forecasts);
+    this.cycleRuns = new PostgresBusinessCycleRunRepository(connection);
   }
 
   readonly profiles = {
