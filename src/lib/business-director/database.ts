@@ -38,7 +38,7 @@ export function getBusinessDirectorBootstrapPool(): SqlPool {
   return bootstrapPool;
 }
 
-/** Read-only connectivity probe. No migrations, tenant creation or data reads. */
+/** Read-only connectivity and migration-ledger probe. Never applies migrations or creates a tenant. */
 export async function checkBusinessDirectorDatabase(): Promise<{ migrationsApplied: boolean; migrationCount: number }> {
   const connection = await getRuntimePool().connect();
   try {

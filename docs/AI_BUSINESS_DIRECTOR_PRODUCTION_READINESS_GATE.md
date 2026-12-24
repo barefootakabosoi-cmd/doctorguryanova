@@ -19,14 +19,14 @@ Status: not production-ready. This document is a release gate, not permission to
 
 ### 1. Database identity and roles
 
-The health probe uses the configured connection string and does not establish whether the database is dedicated to this application, whether it contains existing application data, or which privilege class the connection uses. Vercel currently targets the same Neon integration configuration at both Preview and Production. Until separate Neon branch/database identities are demonstrated, Preview must be considered potentially connected to the live Production database.
+The health probe uses the configured connection string and does not establish whether the database contains existing application data or which privilege class the connection uses. Vercel currently targets the same Neon integration configuration at both Preview and Production. Therefore no `AI_BD_*` credential may be added to Preview; the Director must remain unavailable there.
 
 Before migrations:
-- create a separate Neon branch/database for Preview and configure Preview-only connection variables; retain Production connection variables only on Production;
+- keep all `AI_BD_*` credentials out of Preview; provision `AI_BD_RUNTIME_DATABASE_URL` for Production only after the production database identity and backup/restore have been verified; Preview must remain fail-closed;
 - verify the resolved Neon project/database/branch identity independently for Preview and Production without exposing connection strings;
 - identify the exact Neon project/database/branch used by Production;
 - take a provider-level backup/restore point and verify that restore is possible;
-- create a dedicated migration-only role: non-superuser, `BYPASSRLS`, no `CREATEROLE`/`CREATEDB`, and `CREATE` only on the dedicated database/schema; it may own the Business Director objects but must never be used by the app runtime;
+- create a dedicated migration-only role: non-superuser, `BYPASSRLS`, no `CREATEROLE`/`CREATEDB`, no database-level `CREATE`, and `CREATE` only on the isolated `ai_business_director` schema inside the existing site database; it may own only Business Director objects and must never be used by the app runtime;
 - create a separate runtime role that is not table owner, is not superuser, and has no `BYPASSRLS`; for the first pilot, use the provided SELECT-only role provisioning script;
 - configure only that role's connection string as `AI_BD_RUNTIME_DATABASE_URL`, separately for Preview and Production;
 - configure `AI_BD_MIGRATION_DATABASE_URL` only for the controlled migration window, then remove it and set the migration role to `NOLOGIN` while retaining object ownership;
@@ -60,7 +60,7 @@ Migrations 001–012 passed on a fresh disposable PostgreSQL 16 database in GitH
 
 Before production schema changes:
 - verify backup completion and point-in-time recovery availability;
-- perform a restore drill into a separate database;
+- perform a restore drill into an isolated non-production restore target before any Production DDL; this is a verification step, not a permanent second database for another tenant;
 - record the current production commit and database identity;
 - define a maintenance window and an operator rollback/forward-repair procedure;
 - validate public site, admin, booking and YooKassa payment flow after the change.

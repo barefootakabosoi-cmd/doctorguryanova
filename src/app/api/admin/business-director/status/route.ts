@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { PostgresTenantMembershipAuthorizer } from "../../../../../../packages/ai-business-director-postgres/src";
-import { getBusinessDirectorRuntimePool } from "@/lib/business-director/database";
 import { getBusinessDirectorOwnerIdentity } from "@/lib/business-director/owner-identity";
-import { checkBusinessDirectorDatabase } from "@/lib/business-director/database";
+import { checkBusinessDirectorDatabase, getBusinessDirectorRuntimePool } from "@/lib/business-director/database";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
