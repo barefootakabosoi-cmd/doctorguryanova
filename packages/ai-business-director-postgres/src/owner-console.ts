@@ -250,21 +250,21 @@ export class PostgresOwnerConsoleReader {
   /** Loads one tenant-owned immutable cycle snapshot and its ordered timeline. */
   async readCycleRun(context: TenantContext, runId: string): Promise<OwnerConsoleCycleRunDetail | null> {
     const runResult = await this.connection.query<Row>(
-      \`SELECT id, tenant_id, state, generated_at, completed_at, proposal_id,
+      `SELECT id, tenant_id, state, generated_at, completed_at, proposal_id,
               selected_candidate_id, report,
               (SELECT COUNT(*) FROM business_cycle_run_events e
                WHERE e.tenant_id = r.tenant_id AND e.run_id = r.id) AS event_count
        FROM business_cycle_runs r
-       WHERE tenant_id = $1 AND id = $2 LIMIT 1\`,
+       WHERE r.tenant_id = $1 AND r.id = $2 LIMIT 1`,
       [context.tenantId, runId],
     );
     const row = runResult.rows[0];
     if (!row) return null;
     const eventResult = await this.connection.query<Row>(
-      \`SELECT id, tenant_id, run_id, sequence, event, entity_id, safe_summary, occurred_at
+      `SELECT id, tenant_id, run_id, sequence, event, entity_id, safe_summary, occurred_at
        FROM business_cycle_run_events
        WHERE tenant_id = $1 AND run_id = $2
-       ORDER BY sequence ASC\`,
+       ORDER BY sequence ASC`,
       [context.tenantId, runId],
     );
     const events: OwnerConsoleCycleEvent[] = eventResult.rows.map(event => ({
@@ -290,5 +290,4 @@ export class PostgresOwnerConsoleReader {
       events,
     };
   }
-}
 }
