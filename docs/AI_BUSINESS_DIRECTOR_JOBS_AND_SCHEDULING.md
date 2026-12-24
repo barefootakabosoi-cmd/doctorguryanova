@@ -6,7 +6,7 @@ The jobs package adds a tenant-scoped PostgreSQL queue and a one-job worker invo
 
 - Every operation is performed using a SQL connection already bound by `PostgresTenantUnitOfWork`; the queue constructor validates and pins one tenant ID.
 - RLS is enabled and forced on `ai_business_director_jobs`. The table has a tenant/dedupe unique key and bounded JSON payloads.
-- Claim uses `FOR UPDATE SKIP LOCKED`, a bounded lease, and a compare-by-lease-owner completion/failure update.
+- Claim uses `FOR UPDATE SKIP LOCKED`, a bounded lease, periodic lease renewal, and a compare-by-lease-owner completion/failure update.
 - Expired leases are recovered; exhausted attempts become dead-letter records. Retry delay uses bounded exponential backoff.
 - Error storage accepts only short safe codes. Provider exception text and payloads are not persisted by the worker.
 - A dedupe key is stable across retries and scheduled invocations. Handlers must still be idempotent because a worker can lose its lease after an external side effect.
