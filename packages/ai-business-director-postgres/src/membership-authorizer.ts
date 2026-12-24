@@ -40,8 +40,7 @@ implements TenantMembershipAuthorizer<TenantContext> {
            AND m.role = 'owner'
            AND t.status = 'active'
          ORDER BY m.created_at ASC, m.tenant_id ASC
-         LIMIT 2
-         FOR SHARE OF m`,
+         LIMIT 2`,
         [this.externalSubject],
       );
       if (result.rows.length !== 1) {
@@ -111,8 +110,7 @@ implements TenantMembershipAuthorizer<TenantContext> {
          AND m.owner_id = $3::uuid
          AND m.status = 'active'
          AND m.role = 'owner'
-         AND t.status = 'active'
-       FOR SHARE OF m`,
+         AND t.status = 'active'`,
       [this.externalSubject, context.tenantId, context.actor.id],
     );
     if (result.rows.length !== 1) {
