@@ -10,6 +10,7 @@ type Status = {
   migrations: "applied" | "not_applied";
   migrationCount?: number;
   tenant: "provisioned" | "not_provisioned" | "selection_required";
+  bootstrapAvailable?: boolean;
   execution: "disabled";
 };
 
@@ -77,6 +78,7 @@ export default function BusinessDirectorPage() {
   const [snapshot, setSnapshot] = useState<OwnerConsoleSnapshot | null>(null);
   const [consoleMessage, setConsoleMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [bootstrapLoading, setBootstrapLoading] = useState(false);
 
   async function refresh() {
     setLoading(true);
@@ -128,6 +130,34 @@ export default function BusinessDirectorPage() {
       setConsoleMessage("Не удалось получить состояние Owner Console.");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function createTenant() {
+    if (!window.confirm("Создать единственный tenant AI Business Director для doctorguryanova.ru? Это однократная операция. Продолжить?")) return;
+    setBootstrapLoading(true);
+    try {
+      const response = await fetch("/api/admin/business-director/bootstrap", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+      });
+      const result = await response.json() as { status?: string; error?: string };
+      if (response.ok && result.status === "created") {
+        await refresh();
+        setConsoleMessage("Tenant создан. Теперь удалите AI_BD_BOOTSTRAP_DATABASE_URL и AI_BD_BOOTSTRAP_ENABLED из Production и выполните disable-ai-business-director-bootstrap-role.sql в Neon.");
+      } else if (result.status === "already_initialized") {
+        await refresh();
+        setConsoleMessage("Tenant уже существует. Удалите временные bootstrap-переменные и отключите роль в Neon.");
+      } else {
+        setConsoleMessage(result.error === "Bootstrap is disabled."
+          ? "Bootstrap отключён. Проверьте временные Production-переменные."
+          : "Создать tenant не удалось. Внутренние ошибки и секреты не раскрываются.");
+      }
+    } catch {
+      setConsoleMessage("Запрос bootstrap не выполнен. Проверьте соединение и состояние панели.");
+    } finally {
+      setBootstrapLoading(false);
     }
   }
 
@@ -195,6 +225,20 @@ export default function BusinessDirectorPage() {
             <div><dt className="text-xs text-ink/50">Tenant</dt><dd className="mt-1 text-sm text-ink">{status?.tenant === "provisioned" ? "Создан" : status?.tenant === "selection_required" ? "Требуется выбор" : "Не создан"}</dd></div>
             <div><dt className="text-xs text-ink/50">Исполнение</dt><dd className="mt-1 text-sm text-ink">Отключено</dd></div>
           </dl>
+          {status?.status === "connected" && status.migrations === "applied"
+            && status.tenant === "not_provisioned" && status.bootstrapAvailable && (
+              <div className="mt-5 border-t border-sage pt-4">
+                <p className="mb-3 text-xs leading-5 text-ink/60">Однократное создание tenant доступно только при включённом временном bootstrap-доступе. После создания временные переменные и роль нужно сразу отключить.</p>
+                <button
+                  type="button"
+                  onClick={() => void createTenant()}
+                  disabled={bootstrapLoading || loading}
+                  className="rounded-full bg-pine px-5 py-2.5 text-sm text-white transition hover:bg-spruce disabled:opacity-50"
+                >
+                  {bootstrapLoading ? "Создаём tenant…" : "Создать tenant"}
+                </button>
+              </div>
+            )}
         </article>
         <article className="rounded-2xl border border-sage bg-porcelain p-5">
           <p className="text-xs text-ink/50">Режим работы</p>

@@ -39,6 +39,8 @@ export async function GET(request: NextRequest) {
       migrations: database.migrationsApplied ? "applied" : "not_applied",
       migrationCount: database.migrationCount,
       tenant,
+      bootstrapAvailable: process.env.AI_BD_BOOTSTRAP_ENABLED === "true"
+        && Boolean(process.env.AI_BD_BOOTSTRAP_DATABASE_URL?.trim()),
       execution: "disabled",
     });
   } catch (error) {
