@@ -59,4 +59,49 @@ describe("Owner Console overview", () => {
     expect(result.status).toBe("unknown");
     expect(result.dataQuality.complete).toBe(false);
   });
+  it("shows forecast calibration without overstating an empty sample", () => {
+    const input = {
+      ...base,
+      forecastLearning: {
+        tenantId: "tenant-a",
+        evaluatedCount: 0,
+        meanAbsoluteError: null,
+        meanAbsolutePercentageError: null,
+        intervalCoverage: null,
+        excludedLegacyForecasts: 2,
+        limitations: ["No completed forecast horizons have observations."],
+      },
+    };
+    const result = buildOwnerConsoleOverview(input);
+    expect(result.forecastLearning?.evaluatedCount).toBe(0);
+    expect(result.forecastLearning?.meanAbsoluteError).toBeNull();
+    expect(result.dataQuality.warnings).toContain("Forecast accuracy is not yet measurable: no completed forecast has an actual result.");
+    expect(result.dataQuality.warnings).toContain("Some legacy forecasts were excluded from accuracy evaluation.");
+  });
+
+  it("rejects cross-tenant forecast learning summaries and invalid coverage", () => {
+    const crossTenant = {
+      ...base,
+      forecastLearning: {
+        tenantId: "tenant-b",
+        evaluatedCount: 1,
+        meanAbsoluteError: 2,
+        meanAbsolutePercentageError: 0.1,
+        intervalCoverage: 0.8,
+        excludedLegacyForecasts: 0,
+        limitations: [],
+      },
+    };
+    expect(() => buildOwnerConsoleOverview(crossTenant)).toThrow(/Cross-tenant/);
+    const invalidCoverage = {
+      ...base,
+      forecastLearning: {
+        ...crossTenant.forecastLearning,
+        tenantId: "tenant-a",
+        intervalCoverage: 1.2,
+      },
+    };
+    expect(() => buildOwnerConsoleOverview(invalidCoverage)).toThrow(/interval coverage/);
+  });
+
 });
