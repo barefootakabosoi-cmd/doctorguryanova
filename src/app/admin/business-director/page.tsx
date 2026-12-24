@@ -7,8 +7,9 @@ type Status = {
   database?: string;
   code?: string;
   environment?: string;
-  migrations: "not_applied";
-  tenant: "not_provisioned";
+  migrations: "applied" | "not_applied";
+  migrationCount?: number;
+  tenant: "provisioned" | "not_provisioned" | "selection_required";
   execution: "disabled";
 };
 
@@ -89,7 +90,7 @@ export default function BusinessDirectorPage() {
       const data = await response.json() as Status;
       setStatus(data);
 
-      if (response.ok && data.status === "connected") {
+      if (response.ok && data.status === "connected" && data.migrations === "applied" && data.tenant === "provisioned") {
         const consoleResponse = await fetch("/api/admin/business-director/overview", {
           cache: "no-store",
           credentials: "same-origin",
@@ -105,6 +106,12 @@ export default function BusinessDirectorPage() {
               ? "Для этой учётной записи требуется выбрать бизнес."
               : "Контур владельца пока не подготовлен. Миграции и bootstrap автоматически не запускаются.");
         }
+      } else if (response.ok && data.status === "connected") {
+        setConsoleMessage(data.migrations !== "applied"
+          ? "База доступна, но миграции AI Business Director ещё не применены."
+          : data.tenant === "selection_required"
+            ? "Для учётной записи найдено несколько бизнесов. Требуется отдельный выбор tenant."
+            : "Миграции применены, но tenant владельца ещё не создан.");
       } else {
         setConsoleMessage(data.code === "RUNTIME_DATABASE_URL_NOT_CONFIGURED"
           ? "Отдельное подключение runtime-роли пока не настроено. Основная DATABASE_URL не используется как запасной вариант."
@@ -184,8 +191,8 @@ export default function BusinessDirectorPage() {
           </p>
           <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-sage pt-4 sm:grid-cols-4">
             <div><dt className="text-xs text-ink/50">Окружение</dt><dd className="mt-1 text-sm text-ink">{status?.environment ?? "—"}</dd></div>
-            <div><dt className="text-xs text-ink/50">Миграции</dt><dd className="mt-1 text-sm text-ink">Не применялись</dd></div>
-            <div><dt className="text-xs text-ink/50">Tenant</dt><dd className="mt-1 text-sm text-ink">Не создан</dd></div>
+            <div><dt className="text-xs text-ink/50">Миграции</dt><dd className="mt-1 text-sm text-ink">{status?.migrations === "applied" ? `Применены (${status.migrationCount ?? 14}/14)` : "Не применялись"}</dd></div>
+            <div><dt className="text-xs text-ink/50">Tenant</dt><dd className="mt-1 text-sm text-ink">{status?.tenant === "provisioned" ? "Создан" : status?.tenant === "selection_required" ? "Требуется выбор" : "Не создан"}</dd></div>
             <div><dt className="text-xs text-ink/50">Исполнение</dt><dd className="mt-1 text-sm text-ink">Отключено</dd></div>
           </dl>
         </article>
