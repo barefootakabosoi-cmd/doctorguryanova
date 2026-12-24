@@ -307,12 +307,14 @@ BEGIN
     RAISE EXCEPTION 'owner self-lookup leaked another owner membership';
   END IF;
 
+  PERFORM set_config('app.actor_subject', 'ci-owner-revoked', true);
   SELECT count(*) INTO other_memberships
   FROM tenant_memberships m JOIN owners o ON o.id = m.owner_id
   WHERE o.external_subject = 'ci-owner-revoked' AND m.status = 'active';
   IF other_memberships <> 0 THEN
     RAISE EXCEPTION 'revoked membership was treated as active';
   END IF;
+  PERFORM set_config('app.actor_subject', 'ci-owner-a', true);
 END $membership$;
 
 SELECT set_config('app.tenant_id', :'tenant_a', true);
