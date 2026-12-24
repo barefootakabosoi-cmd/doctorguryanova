@@ -5,10 +5,10 @@ Status: not production-ready. This document is a release gate, not permission to
 ## Verified on 2026-12-24
 
 - Feature branch: `feat/ai-business-director-foundation-2026-12-23`.
-- Candidate commit before this gate update: `48bef4911a15d724ca5b4fd1cfdbcf432322d72c`.
+- Current implementation branch head at last review: `6ace0c8cf76547199547585992732d433dda04eb`.
 - PR #2 is open and Draft; `main` and Production have not been changed by this work.
-- Preview's protected status endpoint successfully executed `SELECT 1` against Neon. This proves connectivity only.
-- GitHub Actions run 568 for that exact commit passed: PostgreSQL 16 migration validation for migrations 001–011, RLS/tenant isolation and financial constraint checks, lint, unit tests, TypeScript and production build.
+- Preview's protected status endpoint successfully executed `SELECT 1` against Neon. This proves connectivity only. The latest Preview for the current branch head is building; no live tenant/bootstrap operation has been run.
+- The previously verified baseline commit passed PostgreSQL 16 migration validation for migrations 001–011, RLS/tenant isolation, financial constraints, lint, unit tests, TypeScript and production build. The new migration 012 and membership authorizer have a fresh CI run in progress; do not treat the latest branch head as fully green until that run completes.
 - The Vercel Preview build was READY. Preview and Production currently share Neon environment-variable targets; physical database isolation has not been demonstrated.
 
 ## Production blockers
@@ -26,23 +26,22 @@ Before migrations:
 
 ### 2. Real runtime adapter
 
-The portable PostgreSQL package currently defines injected node-postgres-compatible interfaces. The web application only has a `postgres.js` connectivity probe. A production pool adapter wiring `postgres.js` to `SqlPool`/`SqlConnection`, including safe connection reservation/release and error disposal, is not yet implemented or integration-tested.
+The portable PostgreSQL package currently defines injected node-postgres-compatible interfaces. The web application only has a `postgres.js` connectivity probe. A `postgres.js` pool adapter wiring to `SqlPool`/`SqlConnection` is implemented and has passed disposable PostgreSQL integration tests. Production database identity, grants and Preview/Production isolation are still unverified.
 
 ### 3. Trusted owner identity and tenant bootstrap
 
-The current admin route guard checks shared Basic Auth / optional bearer secret. It does not resolve an authenticated external owner subject or an active `tenant_memberships` row. It must not be reused as tenant authorization.
+The Business Director now derives a pseudonymous subject from verified Basic Auth credentials and includes `PostgresTenantMembershipAuthorizer`, which resolves the active owner membership from the database, rejects zero/multiple tenant matches, and rechecks/locks the exact membership inside the tenant transaction. Migration 012 adds RLS-scoped self-discovery through `app.actor_subject`. CI covers owner isolation, revoked membership, unit behavior and transaction locking. The bootstrap endpoint remains disabled by default; the authorizer is not yet wired into the Owner Console API/UI.
 
 Required:
-- choose a trusted owner identity source;
-- map its immutable subject to `owners.external_subject`;
-- implement privileged, one-time tenant + owner membership bootstrap on the server;
-- derive tenant ID and role from the authenticated membership, never from browser input;
-- re-check and lock active membership within the tenant transaction;
+- keep Basic Auth as the first owner identity source and preserve the pseudonymous subject mapping;
+- apply migration 012 and grant the runtime role `SELECT` on `owners`, `tenants`, and `tenant_memberships` (the runtime role must remain non-owner and `NOBYPASSRLS`);
+- wire the authorizer into the Owner Console API and UI;
+- enable one-time bootstrap only after database identity, backup and grants are verified;
 - ensure normal runtime SQL executes under the restricted runtime role and transaction-local RLS context.
 
 ### 4. Migration sequence
 
-All 11 migrations passed on a fresh disposable PostgreSQL 16 database in CI. That does not prove they are safe on an arbitrary existing database.
+Migrations 001–011 passed on a fresh disposable PostgreSQL 16 database in the baseline CI. Migration 012 is now included in the branch and its RLS assertions have passed in the latest observed CI run; the full run for the final branch head is still pending. That does not prove they are safe on an arbitrary existing database.
 
 - Migration 006 makes `budget_reservations.policy_id` NOT NULL and requires policy attribution for non-adjustment ledger rows. It is safe on the clean empty schema tested in CI; any pre-existing rows from 001–005 require a reviewed backfill.
 - Migration 008 updates existing forecast rows to set a 30-day horizon. This is a data update and must be considered when applying to a non-empty schema.
@@ -62,8 +61,8 @@ Before production schema changes:
 1. Confirm database identity and backup/restore.
 2. Provision least-privilege migration/runtime roles and distinct credentials.
 3. Implement and integration-test the `postgres.js` pool adapter.
-4. Implement trusted owner authentication, bootstrap and membership authorizer.
-5. Apply migrations 001–011 to an isolated disposable database using the same roles as production; run adapter integration tests under the restricted runtime role.
+4. Keep bootstrap disabled; finish wiring the tested owner membership authorizer into the Owner Console API/UI.
+5. Apply migrations 001–012 to an isolated disposable database using the same roles as production; run adapter and membership tests under the restricted runtime role.
 6. Review PR #2, remove Draft only after acceptance, and obtain explicit merge/deploy approval.
 7. Apply migrations to Production in a controlled maintenance window, one at a time, with verification after each.
 8. Bootstrap the owner tenant and verify RLS isolation.
