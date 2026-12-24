@@ -106,7 +106,7 @@ export default function BusinessDirectorPage() {
             ? "Выполняется безопасный запрос SELECT 1."
             : connected
               ? "Neon отвечает на запросы приложения. Это подтверждает сетевое подключение, но не готовность Production-контура."
-              : status?.code === "DATABASE_URL_NOT_CONFIGURED"
+              : status?.code === "RUNTIME_DATABASE_URL_NOT_CONFIGURED"
                 ? "В окружении деплоя не найдена строка подключения."
                 : "Не удалось выполнить проверочный запрос. Секреты и текст ошибки не раскрываются."}
         </p>
