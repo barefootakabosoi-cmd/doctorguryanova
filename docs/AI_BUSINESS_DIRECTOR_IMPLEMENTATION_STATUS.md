@@ -47,7 +47,7 @@ Pull request: Draft PR #2. No merge or production deployment is authorized by th
 4. **Owner-facing application**: actual mobile-first screens, server routes, authentication/RBAC, approval commands, policy/budget management and audit browsing. The Owner Console currently supplies read-model contracts, not a deployed UI.
 5. **Deployed scheduler/worker operations**: the tenant-scoped durable PostgreSQL queue, leases, bounded retries, dead-letter state, expired-lease recovery and one-job worker invocation now exist. A protected cron endpoint/worker deployment, lease heartbeat in the host, dead-letter UI, global scheduling service and production runbooks remain host infrastructure work.
 6. **Live model operations**: the provider-neutral Model Gateway contract, owner model allow-list, structured output validation, tenant budget reservation/settlement and ambiguous-outcome reservation handling now exist. No live model adapter, production budget ledger adapter, prompt registry UI, evaluation dataset, model failover or provider credentials are connected.
-7. **Persistent Memory & Learning loop**: durable tenant-scoped memory stores, retention/forgetting policies, provenance and approved use of forecast calibration. Forecast evaluation primitives exist, but no autonomous learning is enabled.
+7. **Autonomous learning remains disabled**: tenant-scoped memory persistence, provenance, expiry and bounded retention are now implemented. Forecast calibration remains descriptive; no model training, autonomous preference inference or policy mutation is enabled.
 8. **Operational deployment and observability**: monitoring, alerting, tracing, backup/restore drills, incident procedures and production security review.
 9. **Multi-tenant validation**: independent pilot tenants with separate data, credentials, permissions, budgets and histories, including negative isolation tests across all future adapters.
 
@@ -131,3 +131,13 @@ The portable domain foundation and local testable planning/simulation layers can
 - No actual Owner Console web UI, authentication/approval screens, job dashboard or operational monitoring/alerting deployment exists yet.
 - Therefore the repository is ready for an offline acceptance and staged integration review, but it is not yet a turnkey production SaaS or a connected doctor-site pilot. The next step is a deliberately read-only host integration after owner review, not enabling automatic execution.
 - Doctor pilot boundaries and phased connection plan: `docs/AI_BUSINESS_DIRECTOR_DOCTOR_PILOT_READINESS.md`.
+
+
+## Tenant-scoped Business Memory (24 December 2026)
+- Added a PostgreSQL-backed memory store using the existing tenant-isolated `memory_records` table. It must be constructed with a transaction-bound connection and trusted tenant ID.
+- Supports business, decision, execution, forecast, strategy and owner-preference records with source reference, confidence, observed time and optional expiry.
+- Validates tenant binding, UUID identity, retention windows, confidence, source length, object payload shape, payload byte size and rejects common credential/clinical-data key names and bearer tokens.
+- Recall excludes expired records; pruning uses bounded tenant-scoped batches and `SKIP LOCKED`.
+- Migration 011 adds database constraints for JSON object shape, maximum payload size, source-reference size and valid retention windows. CI now applies migrations 001–011 and verifies memory RLS isolation across two tenants.
+- This is a persistence primitive, not an autonomous learner. Host-side allow-listed schemas and data minimization remain mandatory; it is not a general PII detector.
+- Medical pilot excludes patient identities, questionnaires, symptoms, consultation notes, diagnoses, images, payment data and other clinical records. Only aggregated business/SEO decisions and outcomes may be considered.
