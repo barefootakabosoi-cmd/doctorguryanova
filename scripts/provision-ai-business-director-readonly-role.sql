@@ -86,14 +86,14 @@ BEGIN
   SELECT string_agg(required.table_name, ', ')
   INTO missing_rls
   FROM unnest(ARRAY[
-    'tenants','tenant_memberships','proposals','action_executions',
+    'tenants','owners','tenant_memberships','proposals','action_executions',
     'integration_instances','budgets','budget_reservations','audit_events',
     'business_cycle_runs','business_cycle_run_events','business_opportunities',
     'forecasts','actual_results'
   ]) AS required(table_name)
   LEFT JOIN pg_class c ON c.relname = required.table_name
   LEFT JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
-  WHERE c.oid IS NULL OR NOT c.relrowsecurity;
+  WHERE n.oid IS NULL OR NOT c.relrowsecurity;
 
   IF missing_rls IS NOT NULL THEN
     RAISE EXCEPTION 'RLS is not enabled on required runtime tables: %', missing_rls;
