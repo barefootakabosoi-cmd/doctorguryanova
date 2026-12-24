@@ -2,8 +2,6 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-MIGRATIONS_DIR="$ROOT_DIR/packages/ai-business-director-core/migrations"
-
 # CI provisions the same non-superuser/BYPASSRLS migration role required by
 # the production runner, then applies the complete sequence twice to prove
 # checksum validation and idempotent skipping.
