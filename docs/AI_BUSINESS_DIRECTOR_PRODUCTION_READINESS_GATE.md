@@ -2,17 +2,18 @@
 
 Status: not production-ready. This document is a release gate, not permission to deploy or migrate.
 
-## Verified on 2026-12-24
+## Verified on 2026-12-24 (latest inspection)
 
 - Feature branch: `feat/ai-business-director-foundation-2026-12-23`.
-- Current implementation branch head at last review: `c0b192e8dd9da58a7e339323f96a14b8722300b6`.
-- PR #2 is open and Draft; `main` and Production have not been changed by this work.
-- Latest branch-head Preview deployment `dpl_ELYs9SEYkECAuP9ghkg4DThsFmSq` is READY for commit `c0b192e8dd9da58a7e339323f96a14b8722300b6`.
-- GitHub Actions run `51652843617` passed on that exact commit: PostgreSQL 16 migrations 001–013, RLS/tenant isolation, financial constraints, lint, unit and PostgreSQL adapter tests, TypeScript and production build.
-- Unauthenticated requests to `/admin/business-director`, `/api/admin/business-director/status`, and `/api/admin/business-director/overview` returned HTTP 401 with `WWW-Authenticate: Basic realm=Admin`. This confirms an outer Basic Auth gate only; it does not verify authenticated application-level owner authorization or a tenant snapshot.
-- Current Production deployment remains on `main` commit `011831128d3351371e598a12e5e28cfc1e105e67`; the feature PR is not merged.
-- Vercel environment inventory shows Neon integration variables (`DATABASE_URL`, `POSTGRES_URL`, `POSTGRES_PRISMA_URL`, `POSTGRES_URL_NON_POOLING`) configured for both `preview` and `production` from the same integration configuration. The actual resolved database identity was not read, so physical Preview/Production separation is unproven and must be treated as a blocker.
-- No `AI_BD_RUNTIME_DATABASE_URL`, `AI_BD_BOOTSTRAP_DATABASE_URL`, or `AI_BD_BOOTSTRAP_ENABLED` project environment variable is configured. The Business Director runtime now fails closed unless its dedicated `AI_BD_RUNTIME_DATABASE_URL` is supplied; it will not fall back to the site's generic `DATABASE_URL`/`POSTGRES_*` credentials. Bootstrap remains unavailable/disabled.
+- Current feature branch HEAD: `65c8dee6dbb7221ef2cc5263a23c4b004950d0da`.
+- PR #2 remains open and Draft; it is not merged.
+- GitHub Actions run `51657927681` passed on the exact feature branch HEAD, including PostgreSQL 16 migrations 001–014, migration runner and role provisioning checks, RLS/tenant isolation, financial constraints, lint, unit/PostgreSQL adapter tests, TypeScript and production build.
+- Latest observed READY Preview deployment is commit `7a9156a72b59d32e75fb78e8e7256f6417f0d11e`, not the current feature HEAD. There is no verified READY Preview for HEAD `65c8dee6dbb7221ef2cc5263a23c4b004950d0da` yet.
+- Unauthenticated requests to the Owner Console and its APIs previously returned HTTP 401 with `WWW-Authenticate: Basic realm=Admin`. This confirms the outer Basic Auth gate only; authenticated owner authorization and tenant snapshot have not been proven against a provisioned tenant.
+- GitHub `main` currently points to `011831128d3351371e598a12e5e28cfc1e105e67`, but the latest Vercel deployment aliased to `doctorguryanova.ru` and `www.doctorguryanova.ru` is Production deployment `dpl_HU5J2AB2BH8GNWhNvA7XaDYjdX97` at commit `d77fd1a64dba131d3115412deb386a131d853f9c`. That deployment's Git metadata says `main`, while GitHub `main` is three commits behind it. The three commits add tenant self-lookup migration 014, the checksummed migration runner and migrator-role provisioning script. This GitHub-main/Vercel-production divergence must be reconciled before the next Production deployment; do not assume `main` currently describes the live artifact.
+- Verified project domains are `doctorguryanova.ru` and `www.doctorguryanova.ru`; `www` redirects to the apex domain.
+- Vercel environment inventory (names and targets only; secret values were not requested) shows Neon integration variables including `DATABASE_URL`, `POSTGRES_URL`, `POSTGRES_PRISMA_URL`, `POSTGRES_URL_NON_POOLING`, `PGHOST`, `PGDATABASE`, `PGUSER`, and `PGPASSWORD` scoped to both `preview` and `production` and tied to the same Neon integration store/configuration. Actual resolved database identity remains unknown. Treat Preview/Production DB separation as unproven and a blocker.
+- No `AI_BD_RUNTIME_DATABASE_URL`, `AI_BD_MIGRATION_DATABASE_URL`, `AI_BD_BOOTSTRAP_DATABASE_URL`, or `AI_BD_BOOTSTRAP_ENABLED` variable is configured. The Business Director runtime fails closed without its dedicated runtime URL and does not fall back to generic site DB credentials. Bootstrap remains disabled/unavailable.
 
 ## Production blockers
 
