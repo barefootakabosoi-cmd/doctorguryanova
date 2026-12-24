@@ -40,7 +40,7 @@ function safeReportValue(value: unknown, depth = 0): unknown {
   if (typeof value === "string") return value
     .replace(/[\x00-\x1f\x7f]/g, " ")
     .replace(/Bearer\s+[^\s,;]+/gi, "Bearer [REDACTED]")
-    .replace(/\b(access_token|refresh_token|client_secret|api[_-]?key|password)\b\s*[:=]\s*[^\s,;]+/gi, "$1=[REDACTED]");
+    .replace(/\b(access_token|refresh_token|token|client_secret|api[_-]?key|password)\b\s*[:=]\s*[^\s,;]+/gi, "$1=[REDACTED]");
   if (Array.isArray(value)) return value.slice(0, 1000).map(item => safeReportValue(item, depth + 1));
   if (value && typeof value === "object") return Object.fromEntries(Object.entries(value as Record<string, unknown>).slice(0, 1000).map(([key, item]) => [key, safeReportValue(item, depth + 1)]));
   return value;
