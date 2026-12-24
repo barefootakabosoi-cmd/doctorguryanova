@@ -30,6 +30,7 @@ INSERT INTO tenants (slug, display_name) VALUES ('ci-tenant-b', 'CI Tenant B') R
 
 INSERT INTO owners (external_subject, display_name) VALUES ('ci-owner-a', 'CI Owner A') RETURNING id AS owner_a \gset
 INSERT INTO owners (external_subject, display_name) VALUES ('ci-owner-b', 'CI Owner B') RETURNING id AS owner_b \gset
+INSERT INTO owners (external_subject, display_name) VALUES ('ci-owner-revoked', 'CI Revoked Owner') RETURNING id AS owner_revoked \gset
 
 INSERT INTO tenant_memberships (tenant_id, owner_id, role, status)
 VALUES (:'tenant_a'::uuid, :'owner_a'::uuid, 'owner', 'active');
