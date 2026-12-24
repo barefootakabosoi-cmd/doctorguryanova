@@ -15,7 +15,8 @@ for migration in \
   008_opportunities_and_forecast_evidence.sql \
   009_business_cycle_history.sql \
   010_durable_jobs.sql \
-  011_memory_retention_guards.sql \\\n  012_membership_self_lookup.sql
+  011_memory_retention_guards.sql \
+  012_membership_self_lookup.sql
 do
   echo "Applying $migration"
   psql -v ON_ERROR_STOP=1 -f "$MIGRATIONS_DIR/$migration"
@@ -275,8 +276,35 @@ SELECT set_config('ci.tenant_b', :'tenant_b', false);
 BEGIN;
 SET LOCAL ROLE ai_bd_runtime;
 SELECT set_config('app.tenant_id', :'tenant_a', true);
+SELECT set_config('app.actor_subject', 'ci-owner-a', true);
 
-DO $$
+DO $
+DECLARE own_memberships integer;
+DECLARE other_memberships integer;
+BEGIN
+  SELECT count(*) INTO own_memberships
+  FROM tenant_memberships m JOIN owners o ON o.id = m.owner_id
+  WHERE o.external_subject = 'ci-owner-a' AND m.tenant_id = current_setting('ci.tenant_b')::uuid;
+  IF own_memberships <> 0 THEN
+    RAISE EXCEPTION 'owner self-lookup exposed a membership for another subject';
+  END IF;
+
+  SELECT count(*) INTO own_memberships
+  FROM tenant_memberships m JOIN owners o ON o.id = m.owner_id
+  WHERE o.external_subject = 'ci-owner-a';
+  IF own_memberships <> 1 THEN
+    RAISE EXCEPTION 'owner self-lookup should expose exactly the authenticated owner membership';
+  END IF;
+
+  SELECT count(*) INTO other_memberships
+  FROM tenant_memberships m JOIN owners o ON o.id = m.owner_id
+  WHERE o.external_subject = 'ci-owner-b';
+  IF other_memberships <> 0 THEN
+    RAISE EXCEPTION 'owner self-lookup leaked another owner membership';
+  END IF;
+END $;
+
+DO $
 DECLARE visible_tenants integer;
 DECLARE visible_profiles integer;
 BEGIN
