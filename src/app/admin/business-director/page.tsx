@@ -27,6 +27,50 @@ type OwnerConsoleSnapshot = {
   };
 };
 
+const sources = [
+  { name: "Яндекс Метрика", detail: "Посещения и агрегированные конверсии" },
+  { name: "Яндекс Вебмастер", detail: "Индексация и поисковые запросы" },
+  { name: "Google Search Console", detail: "Показы, клики и позиции в поиске" },
+  { name: "Яндекс Директ", detail: "Статистика рекламных кампаний — без управления расходами" },
+  { name: "Сайт и SEO-аудит", detail: "Страницы, метаданные, индексация и технические сигналы" },
+];
+
+function labelStatus(value: string) {
+  const labels: Record<string, string> = {
+    pending: "Ожидает",
+    awaiting_approval: "Ожидает согласования",
+    approved: "Одобрено",
+    rejected: "Отклонено",
+    active: "Активно",
+    connected: "Подключено",
+    healthy: "Работает",
+    failed: "Ошибка",
+    paused: "Приостановлено",
+    completed: "Завершено",
+    draft: "Черновик",
+    blocked: "Заблокировано",
+    running: "Выполняется",
+  };
+  return labels[value] ?? value.replaceAll("_", " ");
+}
+
+function formatDate(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Дата не указана" : date.toLocaleString("ru-RU");
+}
+
+function formatMoney(minor: number, currency: string) {
+  return new Intl.NumberFormat("ru-RU", {
+    style: "currency",
+    currency,
+    maximumFractionDigits: 2,
+  }).format(minor / 100);
+}
+
+function EmptyState({ children }: { children: React.ReactNode }) {
+  return <p className="rounded-xl bg-porcelain px-4 py-3 text-sm leading-6 text-ink/60">{children}</p>;
+}
+
 export default function BusinessDirectorPage() {
   const [status, setStatus] = useState<Status | null>(null);
   const [snapshot, setSnapshot] = useState<OwnerConsoleSnapshot | null>(null);
@@ -61,6 +105,10 @@ export default function BusinessDirectorPage() {
               ? "Для этой учётной записи требуется выбрать бизнес."
               : "Контур владельца пока не подготовлен. Миграции и bootstrap автоматически не запускаются.");
         }
+      } else {
+        setConsoleMessage(data.code === "RUNTIME_DATABASE_URL_NOT_CONFIGURED"
+          ? "Отдельное подключение runtime-роли пока не настроено. Основная DATABASE_URL не используется как запасной вариант."
+          : "Проверка соединения не пройдена. Секреты и текст внутренней ошибки не раскрываются.");
       }
     } catch {
       setStatus({
@@ -81,124 +129,241 @@ export default function BusinessDirectorPage() {
   }, []);
 
   const connected = status?.status === "connected";
+  const overview = snapshot?.overview;
+  const metrics = overview ? [
+    { label: "Возможности", value: overview.opportunities.length },
+    { label: "Предложения", value: overview.proposals.length },
+    { label: "Интеграции", value: overview.integrations.length },
+    { label: "Предупреждения", value: overview.alerts.length },
+    { label: "Исполнения", value: overview.executions.length },
+    { label: "Бюджеты", value: overview.budgets.length },
+    { label: "Циклы анализа", value: overview.cycleRuns.length },
+    { label: "События аудита", value: overview.auditEvents.length },
+  ] : [];
 
   return (
-    <main className="mx-auto max-w-4xl space-y-8 px-5 py-10">
-      <header className="space-y-2">
-        <p className="text-sm text-spruce">AI Business Director</p>
-        <h1 className="font-serif text-3xl text-pine">Центр управления бизнесом</h1>
-        <p className="max-w-2xl text-sm leading-6 text-ink/65">
-          Read-only контур владельца. Директор читает только собственные рабочие данные,
-          не получает доступ к пациентским данным и не выполняет действий от имени бизнеса.
-        </p>
+    <main className="mx-auto max-w-6xl space-y-7 px-5 py-8 sm:px-7 sm:py-10">
+      <header className="flex flex-col gap-5 border-b border-sage pb-7 sm:flex-row sm:items-end sm:justify-between">
+        <div className="space-y-2">
+          <p className="text-sm font-medium text-spruce">AI Business Director</p>
+          <h1 className="font-serif text-3xl text-pine sm:text-4xl">Центр управления бизнесом</h1>
+          <p className="max-w-2xl text-sm leading-6 text-ink/65">
+            Единая панель наблюдения, аналитики и решений. Сейчас директор работает в безопасном режиме чтения.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full border border-sage bg-white px-3 py-1.5 text-xs text-pine">Без автодействий</span>
+          <span className="rounded-full border border-sage bg-white px-3 py-1.5 text-xs text-pine">Без расходов</span>
+          <button
+            type="button"
+            onClick={() => void refresh()}
+            disabled={loading}
+            className="rounded-full bg-pine px-5 py-2.5 text-sm text-white transition hover:bg-spruce disabled:opacity-50"
+          >
+            {loading ? "Проверяем…" : "Обновить данные"}
+          </button>
+        </div>
       </header>
 
-      <section className="rounded-2xl border border-sage bg-white p-6 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-serif text-xl text-pine">Подключение PostgreSQL</h2>
-          <span className={connected ? "rounded-full bg-sage px-3 py-1 text-xs text-pine" : "rounded-full bg-amber-50 px-3 py-1 text-xs text-amber-800"}>
-            {loading ? "Проверяем…" : connected ? "Доступна" : "Не подтверждено"}
-          </span>
-        </div>
-
-        <p className="mt-3 text-sm text-ink/70">
-          {loading
-            ? "Выполняется безопасный запрос SELECT 1."
-            : connected
-              ? "Neon отвечает на запросы приложения. Это подтверждает сетевое подключение, но не готовность Production-контура."
-              : status?.code === "RUNTIME_DATABASE_URL_NOT_CONFIGURED"
-                ? "В окружении деплоя не найдена строка подключения."
-                : "Не удалось выполнить проверочный запрос. Секреты и текст ошибки не раскрываются."}
-        </p>
-
-        <dl className="mt-6 grid gap-4 border-t border-sage pt-5 sm:grid-cols-3">
-          <div>
-            <dt className="text-xs text-ink/50">Окружение</dt>
-            <dd className="mt-1 text-sm text-ink">{status?.environment ?? "—"}</dd>
+      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <article className="rounded-2xl border border-sage bg-white p-5 shadow-sm lg:col-span-2">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-serif text-lg text-pine">Состояние ядра</h2>
+            <span className={connected
+              ? "rounded-full bg-sage px-3 py-1 text-xs text-pine"
+              : "rounded-full bg-amber-50 px-3 py-1 text-xs text-amber-800"}>
+              {loading ? "Проверяем" : connected ? "База отвечает" : "Ожидает подключения"}
+            </span>
           </div>
-          <div>
-            <dt className="text-xs text-ink/50">Миграции</dt>
-            <dd className="mt-1 text-sm text-ink">Не применялись</dd>
-          </div>
-          <div>
-            <dt className="text-xs text-ink/50">Исполнение действий</dt>
-            <dd className="mt-1 text-sm text-ink">Отключено</dd>
-          </div>
-        </dl>
-
-        <button
-          type="button"
-          onClick={() => void refresh()}
-          disabled={loading}
-          className="mt-6 rounded-full bg-pine px-5 py-2.5 text-sm text-white transition hover:bg-spruce disabled:opacity-50"
-        >
-          Проверить снова
-        </button>
+          <p className="mt-3 text-sm leading-6 text-ink/65">
+            {loading
+              ? "Проверяем отдельное подключение AI Business Director."
+              : consoleMessage ?? (connected
+                ? "Соединение доступно. Готовность tenant, RLS и рабочих данных проверяется отдельно."
+                : "Рабочее подключение директора пока не подтверждено.")}
+          </p>
+          <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-sage pt-4 sm:grid-cols-4">
+            <div><dt className="text-xs text-ink/50">Окружение</dt><dd className="mt-1 text-sm text-ink">{status?.environment ?? "—"}</dd></div>
+            <div><dt className="text-xs text-ink/50">Миграции</dt><dd className="mt-1 text-sm text-ink">Не применялись</dd></div>
+            <div><dt className="text-xs text-ink/50">Tenant</dt><dd className="mt-1 text-sm text-ink">Не создан</dd></div>
+            <div><dt className="text-xs text-ink/50">Исполнение</dt><dd className="mt-1 text-sm text-ink">Отключено</dd></div>
+          </dl>
+        </article>
+        <article className="rounded-2xl border border-sage bg-porcelain p-5">
+          <p className="text-xs text-ink/50">Режим работы</p>
+          <p className="mt-2 font-serif text-2xl text-pine">Read-only</p>
+          <p className="mt-2 text-sm leading-5 text-ink/60">Только проверка и подготовка предложений. Без публикаций и изменений.</p>
+        </article>
+        <article className="rounded-2xl border border-sage bg-porcelain p-5">
+          <p className="text-xs text-ink/50">Последнее обновление</p>
+          <p className="mt-2 font-serif text-xl text-pine">{snapshot ? formatDate(snapshot.generatedAt) : "Пока нет снимка"}</p>
+          <p className="mt-2 text-sm leading-5 text-ink/60">Время формирования серверного снимка Owner Console.</p>
+        </article>
       </section>
 
-      <section className="rounded-2xl border border-sage bg-white p-6 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-serif text-xl text-pine">Состояние бизнеса</h2>
-          <span className="rounded-full bg-sage px-3 py-1 text-xs text-pine">Только чтение</span>
+      <section className="space-y-4">
+        <div>
+          <h2 className="font-serif text-2xl text-pine">Источники данных</h2>
+          <p className="mt-1 text-sm text-ink/60">Наличие ключа или настройки ещё не означает успешное подключение к API.</p>
         </div>
-        {snapshot ? (
-          <>
-            <p className="mt-2 text-xs text-ink/50">Tenant: {snapshot.tenantId} · Снимок: {new Date(snapshot.generatedAt).toLocaleString("ru-RU")}</p>
-            <dl className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-4">
-              {[
-                ["Возможности", snapshot.overview.opportunities.length],
-                ["Предложения", snapshot.overview.proposals.length],
-                ["Интеграции", snapshot.overview.integrations.length],
-                ["Предупреждения", snapshot.overview.alerts.length],
-                ["Исполнения", snapshot.overview.executions.length],
-                ["Бюджеты", snapshot.overview.budgets.length],
-                ["Циклы", snapshot.overview.cycleRuns.length],
-                ["События аудита", snapshot.overview.auditEvents.length],
-              ].map(([label, value]) => (
-                <div key={label}>
-                  <dt className="text-xs text-ink/50">{label}</dt>
-                  <dd className="mt-1 text-2xl font-semibold text-pine">{value}</dd>
-                </div>
-              ))}
-            </dl>
-            {snapshot.overview.opportunities.length > 0 && (
-              <div className="mt-6 border-t border-sage pt-4">
-                <h3 className="text-sm font-medium text-pine">Последние возможности для роста</h3>
-                <ul className="mt-3 space-y-2 text-sm text-ink/70">
-                  {snapshot.overview.opportunities.slice(0, 5).map(item => (
-                    <li key={item.id} className="flex items-center justify-between gap-3">
-                      <span>{item.title}</span>
-                      <span className="shrink-0 text-xs text-ink/50">{item.status}</span>
-                    </li>
-                  ))}
-                </ul>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {sources.map(source => (
+            <article key={source.name} className="rounded-xl border border-sage bg-white p-4">
+              <div className="flex items-start justify-between gap-3">
+                <h3 className="text-sm font-medium text-pine">{source.name}</h3>
+                <span className="shrink-0 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] text-amber-800">Не подтверждено</span>
               </div>
-            )}
-          </>
+              <p className="mt-2 text-xs leading-5 text-ink/55">{source.detail}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="space-y-4">
+        <div className="flex items-end justify-between gap-3">
+          <div>
+            <h2 className="font-serif text-2xl text-pine">Рабочая картина</h2>
+            <p className="mt-1 text-sm text-ink/60">Сводка по выбранному бизнесу после подтверждения доступа владельца.</p>
+          </div>
+          {snapshot && <span className="text-xs text-ink/45">Бизнес: {snapshot.tenantId}</span>}
+        </div>
+        {overview ? (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {metrics.map(metric => (
+              <article key={metric.label} className="rounded-xl border border-sage bg-white p-4">
+                <p className="text-xs text-ink/55">{metric.label}</p>
+                <p className="mt-2 font-serif text-3xl text-pine">{metric.value}</p>
+              </article>
+            ))}
+          </div>
         ) : (
-          <p className="mt-3 text-sm leading-6 text-ink/65">
-            {consoleMessage ?? (loading ? "Проверяем членство владельца и доступность его tenant…" : "Данные Owner Console пока недоступны.")}
-          </p>
+          <EmptyState>{loading ? "Получаем данные Owner Console…" : consoleMessage ?? "Снимок бизнеса пока недоступен. Данные не подменяются демонстрационными значениями."}</EmptyState>
         )}
-        <p className="mt-5 border-t border-sage pt-4 text-xs leading-5 text-ink/50">
-          Все изменения, расходы, публикации, бронирования и платежи остаются отключёнными.
-          Для чтения необходимы подтверждённая личность владельца и активное членство в бизнесе.
-        </p>
+      </section>
+
+      <section className="grid gap-5 lg:grid-cols-2">
+        <article className="rounded-2xl border border-sage bg-white p-5 shadow-sm">
+          <h2 className="font-serif text-xl text-pine">Возможности для роста</h2>
+          <p className="mb-4 mt-1 text-xs text-ink/50">Идеи и проблемы, подтверждённые данными.</p>
+          {overview?.opportunities.length ? (
+            <ul className="space-y-3">
+              {overview.opportunities.slice(0, 6).map(item => (
+                <li key={item.id} className="flex items-start justify-between gap-3 border-t border-sage pt-3">
+                  <span className="text-sm leading-5 text-ink">{item.title}</span>
+                  <span className="shrink-0 rounded-full bg-porcelain px-2.5 py-1 text-[11px] text-ink/60">{labelStatus(item.status)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : <EmptyState>Пока нет загруженных возможностей. После подключения источников директор сможет фиксировать проблемы и точки роста с указанием доказательств.</EmptyState>}
+        </article>
+
+        <article className="rounded-2xl border border-sage bg-white p-5 shadow-sm">
+          <h2 className="font-serif text-xl text-pine">Предложения и согласования</h2>
+          <p className="mb-4 mt-1 text-xs text-ink/50">Ни одно предложение не исполняется автоматически.</p>
+          {overview?.proposals.length ? (
+            <ul className="space-y-3">
+              {overview.proposals.slice(0, 6).map(item => (
+                <li key={item.id} className="flex items-start justify-between gap-3 border-t border-sage pt-3">
+                  <span className="text-sm leading-5 text-ink">{item.title}</span>
+                  <span className="shrink-0 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] text-amber-800">{labelStatus(item.status)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : <EmptyState>Нет предложений, ожидающих рассмотрения. Сначала нужны подтверждённые данные и анализ.</EmptyState>}
+        </article>
+
+        <article className="rounded-2xl border border-sage bg-white p-5 shadow-sm">
+          <h2 className="font-serif text-xl text-pine">Интеграции</h2>
+          <p className="mb-4 mt-1 text-xs text-ink/50">Статус берётся из tenant-scoped реестра интеграций.</p>
+          {overview?.integrations.length ? (
+            <ul className="space-y-3">
+              {overview.integrations.map(item => (
+                <li key={item.id} className="flex items-center justify-between gap-3 border-t border-sage pt-3">
+                  <span className="text-sm text-ink">{item.provider}</span>
+                  <span className="text-xs text-ink/55">{labelStatus(item.status)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : <EmptyState>Реестр интеграций пока пуст. Каталог провайдеров не считается подключением.</EmptyState>}
+        </article>
+
+        <article className="rounded-2xl border border-sage bg-white p-5 shadow-sm">
+          <h2 className="font-serif text-xl text-pine">Бюджеты</h2>
+          <p className="mb-4 mt-1 text-xs text-ink/50">Данные показываются только из подтверждённого финансового реестра.</p>
+          {overview?.budgets.length ? (
+            <ul className="space-y-3">
+              {overview.budgets.map(item => (
+                <li key={item.id} className="border-t border-sage pt-3">
+                  <div className="flex justify-between gap-3 text-sm text-ink">
+                    <span>Лимит</span><strong>{formatMoney(item.limitMinor, item.currency)}</strong>
+                  </div>
+                  <div className="mt-1 flex justify-between gap-3 text-xs text-ink/55">
+                    <span>Потрачено: {formatMoney(item.spentMinor, item.currency)}</span>
+                    <span>Резерв: {formatMoney(item.committedMinor, item.currency)}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : <EmptyState>Бюджеты не настроены. Автоматические расходы запрещены независимо от состояния этого блока.</EmptyState>}
+        </article>
+      </section>
+
+      <section className="grid gap-5 lg:grid-cols-2">
+        <article className="rounded-2xl border border-sage bg-white p-5 shadow-sm">
+          <h2 className="font-serif text-xl text-pine">Предупреждения</h2>
+          {overview?.alerts.length ? (
+            <ul className="mt-4 space-y-3">
+              {overview.alerts.slice(0, 8).map(item => (
+                <li key={item.id} className="border-t border-sage pt-3">
+                  <p className="text-sm text-ink">{item.title}</p>
+                  <p className="mt-1 text-xs text-ink/50">Важность: {labelStatus(item.severity)}</p>
+                </li>
+              ))}
+            </ul>
+          ) : <div className="mt-4"><EmptyState>{overview ? "Активных предупреждений в снимке нет." : "Предупреждения появятся после подключения Owner Console."}</EmptyState></div>}
+        </article>
+        <article className="rounded-2xl border border-sage bg-white p-5 shadow-sm">
+          <h2 className="font-serif text-xl text-pine">Циклы анализа</h2>
+          {overview?.cycleRuns.length ? (
+            <ul className="mt-4 space-y-3">
+              {overview.cycleRuns.slice(0, 6).map(item => (
+                <li key={item.id} className="flex items-center justify-between gap-3 border-t border-sage pt-3">
+                  <span className="text-xs text-ink/55">{formatDate(item.generatedAt)}</span>
+                  <span className="text-sm text-ink">{labelStatus(item.state)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : <div className="mt-4"><EmptyState>Циклы ещё не запускались. Планировщик и worker не подключены к Production.</EmptyState></div>}
+        </article>
+      </section>
+
+      <section className="rounded-2xl border border-sage bg-white p-5 shadow-sm">
+        <h2 className="font-serif text-xl text-pine">Журнал действий</h2>
+        <p className="mt-1 text-xs text-ink/50">Только безопасные сводные события. Секреты и чувствительные данные не должны попадать в журнал.</p>
+        {overview?.auditEvents.length ? (
+          <ul className="mt-4 space-y-3">
+            {overview.auditEvents.slice(0, 10).map(item => (
+              <li key={item.id} className="flex flex-col gap-1 border-t border-sage pt-3 sm:flex-row sm:items-center sm:justify-between">
+                <span className="text-sm text-ink">{labelStatus(item.eventType)}</span>
+                <time className="text-xs text-ink/50">{formatDate(item.occurredAt)}</time>
+              </li>
+            ))}
+          </ul>
+        ) : <div className="mt-4"><EmptyState>Событий пока нет. Журнал не заполняется искусственными записями.</EmptyState></div>}
       </section>
 
       <section className="rounded-2xl border border-sage/70 bg-porcelain p-6">
-        <h2 className="font-serif text-lg text-pine">Подготовка Production</h2>
+        <h2 className="font-serif text-xl text-pine">Что требуется до подключения рабочих данных</h2>
         <ol className="mt-4 list-inside list-decimal space-y-2 text-sm leading-6 text-ink/70">
-          <li>Подтвердить точную базу и сделать резервную копию с проверкой восстановления.</li>
-          <li>Подготовить отдельные migration и runtime роли; runtime не должен быть владельцем таблиц или иметь BYPASSRLS.</li>
-          <li>Применить миграции и проверить членство владельца, RLS и изоляцию tenant.</li>
-          <li>Провести bootstrap tenant и владельца только серверным процессом после проверки базы.</li>
-          <li>Включить read-only пилот только после отдельного подтверждения всех Production gates.</li>
+          <li>Подтвердить точную базу и резервную копию с проверкой восстановления.</li>
+          <li>Подготовить отдельные migration и runtime роли; runtime не должен владеть таблицами или иметь BYPASSRLS.</li>
+          <li>Согласовать схему и права, затем отдельно проверить миграции и tenant RLS в изолированной среде.</li>
+          <li>Подготовить tenant и членство владельца только серверным процессом после прохождения проверок.</li>
+          <li>Подключать аналитические источники по одному, начиная с минимальных read-only scopes.</li>
         </ol>
         <p className="mt-4 text-xs leading-5 text-ink/50">
-          Подключение базы само по себе не означает готовность Production. До прохождения проверок
-          миграции не запускаются, фоновые задания и исполнение действий остаются отключёнными.
-          Медицинские и пациентские данные в контур директора не передаются.
+          До прохождения этих шагов миграции, bootstrap, фоновые задания и исполнение действий остаются отключёнными.
+          Медицинские и пациентские данные, бронирования и платежи не входят в контур директора.
         </p>
       </section>
     </main>
