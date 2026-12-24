@@ -23,6 +23,10 @@ ALTER ROLE ai_bd_runtime_readonly
 
 SET search_path TO ai_business_director, pg_catalog;
 
+-- Remove any previous table-level or column-level grants before rebuilding
+-- the narrow allowlist. In particular, never expose encrypted credentials.
+REVOKE ALL PRIVILEGES ON integration_instances FROM ai_bd_runtime_readonly;
+REVOKE SELECT (credential_ciphertext, credential_key_version) ON integration_instances FROM ai_bd_runtime_readonly;
 REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM ai_bd_runtime_readonly;
 REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM ai_bd_runtime_readonly;
 REVOKE ALL PRIVILEGES ON SCHEMA public FROM ai_bd_runtime_readonly;
@@ -114,7 +118,11 @@ BEGIN
     RAISE EXCEPTION 'RLS is not enabled on required runtime tables: %', missing_rls;
   END IF;
 
-  IF has_column_privilege('ai_bd_runtime_readonly', 'ai_business_director.integration_instances', 'credential_ciphertext', 'SELECT')
+  IF has_table_privilege('ai_bd_runtime_readonly', 'ai_business_director.integration_instances', 'SELECT')
+     OR has_table_privilege('ai_bd_runtime_readonly', 'ai_business_director.integration_instances', 'INSERT')
+     OR has_table_privilege('ai_bd_runtime_readonly', 'ai_business_director.integration_instances', 'UPDATE')
+     OR has_table_privilege('ai_bd_runtime_readonly', 'ai_business_director.integration_instances', 'DELETE')
+     OR has_column_privilege('ai_bd_runtime_readonly', 'ai_business_director.integration_instances', 'credential_ciphertext', 'SELECT')
      OR has_column_privilege('ai_bd_runtime_readonly', 'ai_business_director.integration_instances', 'credential_key_version', 'SELECT')
      OR NOT has_column_privilege('ai_bd_runtime_readonly', 'ai_business_director.integration_instances', 'provider', 'SELECT') THEN
     RAISE EXCEPTION 'runtime role must not read encrypted integration credentials';
