@@ -1,0 +1,38 @@
+import { NextRequest, NextResponse } from "next/server";
+import { isAdminAuthorized } from "@/lib/admin-auth";
+import { checkBusinessDirectorDatabase } from "@/lib/business-director/database";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function GET(request: NextRequest) {
+  if (!isAdminAuthorized(request)) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  try {
+    await checkBusinessDirectorDatabase();
+
+    return NextResponse.json({
+      status: "connected",
+      database: "reachable",
+      environment: process.env.VERCEL_ENV ?? "unknown",
+      migrations: "not_applied",
+      tenant: "not_provisioned",
+      execution: "disabled",
+    });
+  } catch (error) {
+    const code = error instanceof Error && error.message === "DATABASE_URL_NOT_CONFIGURED"
+      ? "DATABASE_URL_NOT_CONFIGURED"
+      : "DATABASE_UNAVAILABLE";
+
+    return NextResponse.json({
+      status: "unavailable",
+      code,
+      environment: process.env.VERCEL_ENV ?? "unknown",
+      migrations: "not_applied",
+      tenant: "not_provisioned",
+      execution: "disabled",
+    }, { status: 503 });
+  }
+}
