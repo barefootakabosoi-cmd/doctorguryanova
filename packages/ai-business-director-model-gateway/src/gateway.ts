@@ -43,14 +43,26 @@ export class ModelGateway {
     const reserved = await this.config.budget.reserve(request.tenantId,this.config.maximumCostMinor,this.config.currency,idempotencyKey);
     if (!reserved) throw new ModelGatewayError("budget_denied");
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(),request.timeoutMs);
+    let timeout: ReturnType<typeof setTimeout> | undefined;
     let response: ModelResponse<T>;
     try {
-      response = await this.config.provider.generate<T>(request,controller.signal);
-    } catch {
+      const timeoutPromise = new Promise<never>((_resolve, reject) => {
+        timeout = setTimeout(() => {
+          controller.abort();
+          reject(new ModelGatewayError("timeout"));
+        }, request.timeoutMs);
+      });
+      response = await Promise.race([
+        this.config.provider.generate<T>(request,controller.signal),
+        timeoutPromise,
+      ]);
+    } catch (error) {
       // Provider outcome may be ambiguous: keep the reservation for reconciliation.
-      throw new ModelGatewayError(controller.signal.aborted ? "timeout" : "provider_failed");
-    } finally { clearTimeout(timeout); }
+      if (error instanceof ModelGatewayError && error.code === "timeout") throw error;
+      throw new ModelGatewayError("provider_failed");
+    } finally {
+      if (timeout) clearTimeout(timeout);
+    }
 
     const usage = response.usage;
     if (!Number.isSafeInteger(usage.inputTokens) || usage.inputTokens < 0 ||
