@@ -17,6 +17,21 @@ function safeSummary(value: string): string {
     .replace(/\b(access_token|refresh_token|client_secret|api[_-]?key|password)\b\s*[:=]\s*[^\s,;]+/gi, "$1=[REDACTED]")
     .slice(0, 500);
 }
+
+function sanitizeSnapshot(value: unknown, depth = 0): unknown {
+  if (depth > 30) return "[DEPTH_LIMIT]";
+  if (typeof value === "string") return value
+    .replace(/[\x00-\x1f\x7f]/g, " ")
+    .replace(/Bearer\s+[^\s,;]+/gi, "Bearer [REDACTED]")
+    .replace(/\b(access_token|refresh_token|client_secret|api[_-]?key|password)\b\s*[:=]\s*[^\s,;]+/gi, "$1=[REDACTED]");
+  if (Array.isArray(value)) return value.slice(0, 1000).map(item => sanitizeSnapshot(item, depth + 1));
+  if (value && typeof value === "object") return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).slice(0, 1000)
+      .map(([key, item]) => [key, sanitizeSnapshot(item, depth + 1)]),
+  );
+  return value;
+}
+
 function uuidV4(value: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
@@ -37,11 +52,7 @@ export async function persistBusinessCycleHistory(
   if (!Number.isFinite(Date.parse(report.generatedAt))) throw new Error("Cycle generation timestamp is invalid.");
   const completedAt = report.auditTrail.at(-1)?.occurredAt ?? report.generatedAt;
   if (!Number.isFinite(Date.parse(completedAt)) || Date.parse(completedAt) < Date.parse(report.generatedAt)) throw new Error("Cycle completion timestamp is invalid.");
-  const safeReport = {
-    ...report,
-    auditTrail: report.auditTrail.map(item => ({ ...item, summary: safeSummary(item.summary) })),
-    simulation: report.simulation.map(item => ({ ...item, safeSummary: safeSummary(item.safeSummary) })),
-  };
+  const safeReport = sanitizeSnapshot(report) as BusinessCycleReport;
   return dependencies.unitOfWork.run(context, async repositories => {
     if (report.proposalDraft) {
       const proposal = await repositories.proposals.get(context, report.proposalDraft.id);
