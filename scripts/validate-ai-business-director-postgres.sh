@@ -268,6 +268,7 @@ GRANT SELECT, INSERT, UPDATE ON business_profiles, integration_instances,
   integration_connection_lifecycle, business_opportunities,
   business_cycle_runs, ai_business_director_jobs TO ai_bd_runtime;
 GRANT SELECT, INSERT ON budget_ledger, audit_events, business_cycle_run_events TO ai_bd_runtime;
+GRANT DELETE ON memory_records TO ai_bd_runtime;
 
 SELECT set_config('ci.tenant_b', :'tenant_b', false);
 
