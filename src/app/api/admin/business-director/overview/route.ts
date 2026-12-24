@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { createPostgresTenantRepositoryFactory, PostgresTenantUnitOfWork, PostgresTenantMembershipAuthorizer, PostgresOwnerConsoleReader } from "@/../packages/ai-business-director-postgres/src";
+import { createPostgresTenantRepositoryFactory, PostgresTenantUnitOfWork, PostgresTenantMembershipAuthorizer, PostgresOwnerConsoleReader } from "../../../../../../packages/ai-business-director-postgres/src";
 import { getBusinessDirectorOwnerIdentity } from "@/lib/business-director/owner-identity";
 import { getBusinessDirectorRuntimePool } from "@/lib/business-director/database";
 
