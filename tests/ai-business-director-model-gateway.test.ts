@@ -8,7 +8,7 @@ function setup(providerOverride?: Partial<ModelProvider>, budgetOverride?: Parti
   };
   const provider: ModelProvider = {
     id: "fake", models: ["safe-model"],
-    generate: vi.fn(async () => ({ value: { ok: true }, usage: { inputTokens: 10, outputTokens: 5, costMinor: 12, currency: "RUB" } })),
+    generate: vi.fn(async <T>() => ({ value: { ok: true } as T, usage: { inputTokens: 10, outputTokens: 5, costMinor: 12, currency: "RUB" } })),
     ...providerOverride,
   };
   const gateway = new ModelGateway({
@@ -43,7 +43,7 @@ describe("ModelGateway", () => {
     expect(budget.reserve).not.toHaveBeenCalled();
   });
   it("does not release reservations when provider outcome is ambiguous", async () => {
-    const { gateway, budget } = setup({ generate: vi.fn(async () => { throw new Error("private provider error"); }) });
+    const { gateway, budget } = setup({ generate: vi.fn(async <T>() => { throw new Error("private provider error"); }) });
     await expect(gateway.generate(request, validator, "idem-3")).rejects.toMatchObject({ code: "provider_failed" });
     expect(budget.release).not.toHaveBeenCalled();
   });
@@ -53,15 +53,15 @@ describe("ModelGateway", () => {
     expect(budget.release).not.toHaveBeenCalled();
   });
   it("charges reported usage before rejecting malformed structured output", async () => {
-    const { gateway, budget } = setup({ generate: vi.fn(async () => ({
-      value: { ok: false }, usage: { inputTokens: 10, outputTokens: 5, costMinor: 12, currency: "RUB" },
+    const { gateway, budget } = setup({ generate: vi.fn(async <T>() => ({
+      value: { ok: false } as T, usage: { inputTokens: 10, outputTokens: 5, costMinor: 12, currency: "RUB" },
     })) });
     await expect(gateway.generate(request, validator, "idem-5")).rejects.toBeInstanceOf(ModelGatewayError);
     expect(budget.settle).toHaveBeenCalledWith("tenant-1", "idem-5", 12);
   });
   it("rejects provider-reported cost above the reservation ceiling", async () => {
-    const { gateway, budget } = setup({ generate: vi.fn(async () => ({
-      value: { ok: true }, usage: { inputTokens: 1, outputTokens: 1, costMinor: 101, currency: "RUB" },
+    const { gateway, budget } = setup({ generate: vi.fn(async <T>() => ({
+      value: { ok: true } as T, usage: { inputTokens: 1, outputTokens: 1, costMinor: 101, currency: "RUB" },
     })) });
     await expect(gateway.generate(request, validator, "idem-6")).rejects.toMatchObject({ code: "invalid_usage" });
     expect(budget.release).not.toHaveBeenCalled();
