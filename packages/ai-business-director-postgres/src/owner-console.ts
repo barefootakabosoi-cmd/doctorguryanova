@@ -10,6 +10,9 @@ import type {
   OwnerConsoleInput,
   OwnerConsoleIntegration,
   OwnerConsoleProposal,
+  OwnerConsoleCycleRun,
+  OwnerConsoleCycleRunDetail,
+  OwnerConsoleCycleEvent,
 } from "../../ai-business-director-owner-console/src/overview";
 
 type Row = Record<string, unknown>;
@@ -32,6 +35,16 @@ function json(value: unknown): unknown {
   if (typeof value === "string") return JSON.parse(value) as unknown;
   return value;
 }
+function safeReportValue(value: unknown, depth = 0): unknown {
+  if (depth > 30) return "[DEPTH_LIMIT]";
+  if (typeof value === "string") return value
+    .replace(/[\x00-\x1f\x7f]/g, " ")
+    .replace(/Bearer\s+[^\s,;]+/gi, "Bearer [REDACTED]")
+    .replace(/\b(access_token|refresh_token|client_secret|api[_-]?key|password)\b\s*[:=]\s*[^\s,;]+/gi, "$1=[REDACTED]");
+  if (Array.isArray(value)) return value.slice(0, 1000).map(item => safeReportValue(item, depth + 1));
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value as Record<string, unknown>).slice(0, 1000).map(([key, item]) => [key, safeReportValue(item, depth + 1)]));
+  return value;
+}
 
 /**
  * Read-only Owner Console data source. Construct it only with the transaction-bound
@@ -48,7 +61,7 @@ export class PostgresOwnerConsoleReader {
     const tenantId = context.tenantId;
     const forecastLearningService = new PostgresForecastLearningService(new PostgresForecastRepository(this.connection));
 
-    const [proposalRows, executionRows, integrationRows, budgetRows, auditRows, opportunityRows, forecastLearning] = await Promise.all([
+    const [proposalRows, executionRows, integrationRows, budgetRows, auditRows, opportunityRows, cycleRunRows, forecastLearning] = await Promise.all([
       this.connection.query<Row>(
         `SELECT id, tenant_id, title, status, created_at, scenarios
          FROM proposals WHERE tenant_id = $1
@@ -87,6 +100,16 @@ export class PostgresOwnerConsoleReader {
                 occurred_at, safe_summary
          FROM audit_events WHERE tenant_id = $1
          ORDER BY occurred_at DESC, id DESC LIMIT 30`,
+        [tenantId],
+      ),
+      this.connection.query<Row>(
+        `SELECT id, tenant_id, state, generated_at, completed_at, proposal_id,
+                selected_candidate_id,
+                (SELECT COUNT(*) FROM business_cycle_run_events e
+                 WHERE e.tenant_id = r.tenant_id AND e.run_id = r.id) AS event_count
+         FROM business_cycle_runs r
+         WHERE tenant_id = $1
+         ORDER BY generated_at DESC, id DESC LIMIT 20`,
         [tenantId],
       ),
       this.connection.query<Row>(
@@ -179,6 +202,17 @@ export class PostgresOwnerConsoleReader {
       };
     });
 
+    const cycleRuns: OwnerConsoleCycleRun[] = cycleRunRows.rows.map(row => ({
+      tenantId: str(row.tenant_id, "cycle run tenant"),
+      id: str(row.id, "cycle run ID"),
+      state: str(row.state, "cycle run state") as OwnerConsoleCycleRun["state"],
+      generatedAt: date(row.generated_at, "cycle generated_at"),
+      completedAt: date(row.completed_at, "cycle completed_at"),
+      ...(row.proposal_id ? { proposalId: str(row.proposal_id, "cycle proposal ID") } : {}),
+      ...(row.selected_candidate_id ? { selectedCandidateId: str(row.selected_candidate_id, "selected candidate ID") } : {}),
+      eventCount: integer(row.event_count, "cycle event count"),
+    }));
+
     const alerts: OwnerConsoleAlert[] = [
       ...integrations.filter(item => item.status !== "connected").map(item => ({
         tenantId, id: `integration:${item.id}`, severity: item.status === "reauthorization_required" ? "critical" as const : "warning" as const,
@@ -200,6 +234,7 @@ export class PostgresOwnerConsoleReader {
       budgets,
       alerts,
       auditEvents,
+      cycleRuns,
       forecastLearning: {
         tenantId,
         evaluatedCount: forecastLearning.evaluatedCount,
@@ -211,4 +246,49 @@ export class PostgresOwnerConsoleReader {
       },
     };
   }
+
+  /** Loads one tenant-owned immutable cycle snapshot and its ordered timeline. */
+  async readCycleRun(context: TenantContext, runId: string): Promise<OwnerConsoleCycleRunDetail | null> {
+    const runResult = await this.connection.query<Row>(
+      \`SELECT id, tenant_id, state, generated_at, completed_at, proposal_id,
+              selected_candidate_id, report,
+              (SELECT COUNT(*) FROM business_cycle_run_events e
+               WHERE e.tenant_id = r.tenant_id AND e.run_id = r.id) AS event_count
+       FROM business_cycle_runs r
+       WHERE tenant_id = $1 AND id = $2 LIMIT 1\`,
+      [context.tenantId, runId],
+    );
+    const row = runResult.rows[0];
+    if (!row) return null;
+    const eventResult = await this.connection.query<Row>(
+      \`SELECT id, tenant_id, run_id, sequence, event, entity_id, safe_summary, occurred_at
+       FROM business_cycle_run_events
+       WHERE tenant_id = $1 AND run_id = $2
+       ORDER BY sequence ASC\`,
+      [context.tenantId, runId],
+    );
+    const events: OwnerConsoleCycleEvent[] = eventResult.rows.map(event => ({
+      tenantId: str(event.tenant_id, "cycle event tenant"),
+      id: str(event.id, "cycle event ID"),
+      runId: str(event.run_id, "cycle event run ID"),
+      sequence: integer(event.sequence, "cycle event sequence"),
+      event: str(event.event, "cycle event type"),
+      entityId: str(event.entity_id, "cycle event entity ID"),
+      summary: str(event.safe_summary, "cycle event summary").replace(/[\x00-\x1f\x7f]/g, " "),
+      occurredAt: date(event.occurred_at, "cycle event timestamp"),
+    }));
+    return {
+      tenantId: str(row.tenant_id, "cycle run tenant"),
+      id: str(row.id, "cycle run ID"),
+      state: str(row.state, "cycle run state") as OwnerConsoleCycleRunDetail["state"],
+      generatedAt: date(row.generated_at, "cycle generated_at"),
+      completedAt: date(row.completed_at, "cycle completed_at"),
+      ...(row.proposal_id ? { proposalId: str(row.proposal_id, "cycle proposal ID") } : {}),
+      ...(row.selected_candidate_id ? { selectedCandidateId: str(row.selected_candidate_id, "selected candidate ID") } : {}),
+      eventCount: integer(row.event_count, "cycle event count"),
+      report: safeReportValue(json(row.report)) as Record<string, unknown>,
+      events,
+    };
+  }
+}
 }
