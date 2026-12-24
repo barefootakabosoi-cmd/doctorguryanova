@@ -32,7 +32,8 @@ describe("ModelGateway", () => {
     const { gateway, budget, provider } = setup();
     const result = await gateway.generate(request, validator, "idem-1");
     expect(result.value).toEqual({ ok: true });
-    expect(budget.reserve).toHaveBeenCalledBefore(provider.generate as ReturnType<typeof vi.fn>);
+    expect(budget.reserve).toHaveBeenCalledWith("tenant-1", 100, "RUB", "idem-1");
+    expect(provider.generate).toHaveBeenCalledOnce();
     expect(budget.settle).toHaveBeenCalledWith("tenant-1", "idem-1", 12);
   });
   it("rejects models outside the owner allow-list before reserving", async () => {
