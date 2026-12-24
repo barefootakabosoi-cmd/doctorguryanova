@@ -49,7 +49,7 @@ export class PostgresBusinessCycleRunRepository implements BusinessCycleRunRepos
     if (run.proposalId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(run.proposalId)) throw new Error("Cycle proposal ID must be a UUID.");
     if (Date.parse(run.completedAt) < Date.parse(run.generatedAt)) throw new Error("Cycle completion cannot precede generation.");
     const serialized = JSON.stringify(run.report);
-    if (!serialized || Buffer.byteLength(serialized, "utf8") > 1_048_576) throw new Error("Cycle report exceeds the 1 MiB persistence limit.");
+    if (!serialized || new TextEncoder().encode(serialized).length > 1_048_576) throw new Error("Cycle report exceeds the 1 MiB persistence limit.");
     await this.connection.query(
       `INSERT INTO business_cycle_runs
         (tenant_id,id,state,generated_at,completed_at,proposal_id,selected_candidate_id,report)
