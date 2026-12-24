@@ -54,11 +54,30 @@ export async function checkBusinessDirectorDatabase(): Promise<{ migrationsAppli
     );
     if (!ledger.rows[0]?.ledger_exists) return { migrationsApplied: false, migrationCount: 0 };
 
-    const migrations = await connection.query<{ migration_count: number | string }>(
-      "SELECT count(*)::int AS migration_count FROM ai_business_director_schema_migrations",
+    const expectedMigrationIds = [
+      "001_initial_tenant_schema.sql",
+      "002_budget_ledger_and_audit_guards.sql",
+      "003_policy_budget_binding.sql",
+      "004_financial_currency_and_idempotency_constraints.sql",
+      "005_tenant_execution_control.sql",
+      "006_budget_policy_attribution.sql",
+      "007_integration_lifecycle.sql",
+      "008_opportunities_and_forecast_evidence.sql",
+      "009_business_cycle_history.sql",
+      "010_durable_jobs.sql",
+      "011_memory_retention_guards.sql",
+      "012_membership_self_lookup.sql",
+      "013_owner_self_lookup.sql",
+      "014_tenant_self_lookup.sql",
+    ];
+    const migrations = await connection.query<{ migration_id: string }>(
+      "SELECT migration_id FROM ai_business_director_schema_migrations ORDER BY migration_id",
     );
-    const migrationCount = Number(migrations.rows[0]?.migration_count ?? 0);
-    return { migrationsApplied: migrationCount >= 14, migrationCount };
+    const actualMigrationIds = migrations.rows.map(row => row.migration_id);
+    const migrationCount = actualMigrationIds.length;
+    const migrationsApplied = migrationCount === expectedMigrationIds.length
+      && expectedMigrationIds.every((migrationId, index) => actualMigrationIds[index] === migrationId);
+    return { migrationsApplied, migrationCount };
   } finally {
     connection.release();
   }
