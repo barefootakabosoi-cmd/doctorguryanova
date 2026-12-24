@@ -17,7 +17,8 @@ for migration in \
   010_durable_jobs.sql \
   011_memory_retention_guards.sql \
   012_membership_self_lookup.sql \
-  013_owner_self_lookup.sql
+  013_owner_self_lookup.sql \
+  014_tenant_self_lookup.sql
 do
   echo "Applying $migration"
   psql -v ON_ERROR_STOP=1 -f "$MIGRATIONS_DIR/$migration"
@@ -296,6 +297,20 @@ DO $membership$
 DECLARE own_memberships integer;
 DECLARE other_memberships integer;
 BEGIN
+  SELECT count(*) INTO own_memberships
+  FROM tenants
+  WHERE slug = 'ci-tenant-a';
+  IF own_memberships <> 1 THEN
+    RAISE EXCEPTION 'owner must discover its own active tenant before tenant context is set';
+  END IF;
+
+  SELECT count(*) INTO other_memberships
+  FROM tenants
+  WHERE slug = 'ci-tenant-b';
+  IF other_memberships <> 0 THEN
+    RAISE EXCEPTION 'owner self-lookup leaked another tenant';
+  END IF;
+
   SELECT count(*) INTO own_memberships
   FROM owners
   WHERE external_subject = 'ci-owner-a';
