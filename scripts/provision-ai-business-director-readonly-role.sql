@@ -1,0 +1,120 @@
+-- Provision the read-only runtime role for the Business Director pilot.
+-- Run only against the verified, dedicated Business Director database after
+-- migrations 001–012 have been applied. Do NOT run against the site's database
+-- until Preview/Production Neon identities and backup/restore have been verified.
+--
+-- This script deliberately does not set a password. Create/set the login secret
+-- for ai_bd_runtime_readonly in the Neon dashboard, then store its connection
+-- string only as AI_BD_RUNTIME_DATABASE_URL in the matching Vercel environment.
+--
+-- The role is intentionally SELECT-only. No sequences, DML, DDL, ownership,
+-- role membership, BYPASSRLS, or superuser privileges are granted.
+
+DO $role$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ai_bd_runtime_readonly') THEN
+    CREATE ROLE ai_bd_runtime_readonly
+      LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+  END IF;
+END
+$role$;
+
+ALTER ROLE ai_bd_runtime_readonly
+  LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+
+REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM ai_bd_runtime_readonly;
+REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM ai_bd_runtime_readonly;
+REVOKE ALL PRIVILEGES ON SCHEMA public FROM ai_bd_runtime_readonly;
+GRANT USAGE ON SCHEMA public TO ai_bd_runtime_readonly;
+
+GRANT SELECT ON
+  tenants,
+  owners,
+  tenant_memberships,
+  proposals,
+  action_executions,
+  integration_instances,
+  budgets,
+  budget_reservations,
+  audit_events,
+  business_cycle_runs,
+  business_cycle_run_events,
+  business_opportunities,
+  forecasts,
+  actual_results
+TO ai_bd_runtime_readonly;
+
+DO $verify$
+DECLARE
+  role_row record;
+  missing_rls text;
+  inherited_roles integer;
+  owned_tables integer;
+BEGIN
+  SELECT rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolbypassrls, rolcanlogin
+  INTO role_row
+  FROM pg_roles
+  WHERE rolname = 'ai_bd_runtime_readonly';
+
+  IF role_row.rolsuper OR role_row.rolcreatedb OR role_row.rolcreaterole
+     OR role_row.rolinherit OR role_row.rolbypassrls OR NOT role_row.rolcanlogin THEN
+    RAISE EXCEPTION 'ai_bd_runtime_readonly has unsafe role attributes';
+  END IF;
+
+  SELECT count(*) INTO inherited_roles
+  FROM pg_auth_members m
+  JOIN pg_roles r ON r.oid = m.roleid
+  JOIN pg_roles member ON member.oid = m.member
+  WHERE member.rolname = 'ai_bd_runtime_readonly';
+
+  IF inherited_roles <> 0 THEN
+    RAISE EXCEPTION 'ai_bd_runtime_readonly must not inherit or SET ROLE to other roles';
+  END IF;
+
+  SELECT count(*) INTO owned_tables
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  JOIN pg_roles r ON r.oid = c.relowner
+  WHERE n.nspname = 'public'
+    AND c.relkind IN ('r','p')
+    AND r.rolname = 'ai_bd_runtime_readonly';
+
+  IF owned_tables <> 0 THEN
+    RAISE EXCEPTION 'ai_bd_runtime_readonly must not own tables';
+  END IF;
+
+  SELECT string_agg(required.table_name, ', ')
+  INTO missing_rls
+  FROM unnest(ARRAY[
+    'tenants','tenant_memberships','proposals','action_executions',
+    'integration_instances','budgets','budget_reservations','audit_events',
+    'business_cycle_runs','business_cycle_run_events','business_opportunities',
+    'forecasts','actual_results'
+  ]) AS required(table_name)
+  LEFT JOIN pg_class c ON c.relname = required.table_name
+  LEFT JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+  WHERE c.oid IS NULL OR NOT c.relrowsecurity;
+
+  IF missing_rls IS NOT NULL THEN
+    RAISE EXCEPTION 'RLS is not enabled on required runtime tables: %', missing_rls;
+  END IF;
+
+  IF NOT has_table_privilege('ai_bd_runtime_readonly', 'public.proposals', 'SELECT')
+     OR has_table_privilege('ai_bd_runtime_readonly', 'public.proposals', 'INSERT')
+     OR has_table_privilege('ai_bd_runtime_readonly', 'public.proposals', 'UPDATE')
+     OR has_table_privilege('ai_bd_runtime_readonly', 'public.proposals', 'DELETE') THEN
+    RAISE EXCEPTION 'read-only privilege verification failed';
+  END IF;
+END
+$verify$;
+
+SELECT
+  rolname,
+  rolcanlogin,
+  rolsuper,
+  rolcreatedb,
+  rolcreaterole,
+  rolinherit,
+  rolbypassrls
+FROM pg_roles
+WHERE rolname = 'ai_bd_runtime_readonly';
