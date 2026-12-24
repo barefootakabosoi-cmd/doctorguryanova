@@ -8,7 +8,7 @@ Status: not production-ready. This document is a release gate, not permission to
 - Current implementation branch head at last review: `c0b192e8dd9da58a7e339323f96a14b8722300b6`.
 - PR #2 is open and Draft; `main` and Production have not been changed by this work.
 - Latest branch-head Preview deployment `dpl_ELYs9SEYkECAuP9ghkg4DThsFmSq` is READY for commit `c0b192e8dd9da58a7e339323f96a14b8722300b6`.
-- GitHub Actions run `51652843617` passed on that exact commit: PostgreSQL 16 migrations 001–012, RLS/tenant isolation, financial constraints, lint, unit and PostgreSQL adapter tests, TypeScript and production build.
+- GitHub Actions run `51652843617` passed on that exact commit: PostgreSQL 16 migrations 001–013, RLS/tenant isolation, financial constraints, lint, unit and PostgreSQL adapter tests, TypeScript and production build.
 - Unauthenticated requests to `/admin/business-director`, `/api/admin/business-director/status`, and `/api/admin/business-director/overview` returned HTTP 401 with `WWW-Authenticate: Basic realm=Admin`. This confirms an outer Basic Auth gate only; it does not verify authenticated application-level owner authorization or a tenant snapshot.
 - Current Production deployment remains on `main` commit `011831128d3351371e598a12e5e28cfc1e105e67`; the feature PR is not merged.
 - Vercel environment inventory shows Neon integration variables (`DATABASE_URL`, `POSTGRES_URL`, `POSTGRES_PRISMA_URL`, `POSTGRES_URL_NON_POOLING`) configured for both `preview` and `production` from the same integration configuration. The actual resolved database identity was not read, so physical Preview/Production separation is unproven and must be treated as a blocker.
@@ -26,13 +26,13 @@ Before migrations:
 - identify the exact Neon project/database/branch used by Production;
 - take a provider-level backup/restore point and verify that restore is possible;
 - create a dedicated migration role with only the required DDL privileges;
-- create a separate runtime role that is not table owner, is not superuser, and has no `BYPASSRLS`;
+- create a separate runtime role that is not table owner, is not superuser, and has no `BYPASSRLS`; for the first pilot, use the provided SELECT-only role provisioning script;
 - configure only that role's connection string as `AI_BD_RUNTIME_DATABASE_URL`, separately for Preview and Production;
 - keep runtime, migration/bootstrap and site's legacy database credentials separate in Vercel.
 
 ### 2. Real runtime adapter
 
-The portable PostgreSQL package currently defines injected node-postgres-compatible interfaces. The web application only has a `postgres.js` connectivity probe. A `postgres.js` pool adapter wiring to `SqlPool`/`SqlConnection` is implemented and passed disposable PostgreSQL integration tests. The Business Director runtime now requires an explicit `AI_BD_RUNTIME_DATABASE_URL` and refuses to reuse generic site database credentials; unit tests cover fail-closed behavior. Production database identity, grants and Preview/Production isolation are still unverified.
+The portable PostgreSQL package currently defines injected node-postgres-compatible interfaces. The web application only has a `postgres.js` connectivity probe. A `postgres.js` pool adapter wiring to `SqlPool`/`SqlConnection` is implemented and passed disposable PostgreSQL integration tests. The Business Director runtime now requires an explicit `AI_BD_RUNTIME_DATABASE_URL` and refuses to reuse generic site database credentials; unit tests cover fail-closed behavior. Migration 013 adds RLS self-lookup on `owners`, and the disposable PostgreSQL validation now checks owner-row isolation plus a SELECT-only pilot runtime role. Production database identity, grants and Preview/Production isolation are still unverified.
 
 ### 3. Trusted owner identity and tenant bootstrap
 
@@ -66,10 +66,10 @@ Before production schema changes:
 
 1. Separate Preview and Production Neon branches/databases and verify their identities.
 2. Confirm Production database identity and backup/restore.
-3. Provision least-privilege migration/runtime roles and distinct credentials; set `AI_BD_RUNTIME_DATABASE_URL` only after verifying the restricted role grants.
+3. Provision least-privilege migration/runtime roles and distinct credentials; run `scripts/provision-ai-business-director-readonly-role.sql` on the dedicated database, set the role password in Neon, and set `AI_BD_RUNTIME_DATABASE_URL` only after verifying the restricted role grants.
 4. Confirm the `postgres.js` pool adapter and owner membership authorizer against disposable PostgreSQL under production-equivalent restricted roles.
 5. Keep bootstrap disabled until database identity, backup/restore and runtime grants are verified; the read-only Owner Console API/UI is wired but still awaits a provisioned tenant.
-6. Apply migrations 001–012 to the isolated Preview/test database; run adapter, membership and Owner Console tests under the restricted runtime role.
+6. Apply migrations 001–013 to the isolated Preview/test database; run adapter, membership and Owner Console tests under the restricted runtime role.
 7. Review PR #2, remove Draft only after acceptance, and obtain explicit merge/deploy approval.
 8. Apply migrations to Production in a controlled maintenance window, one at a time, with verification after each.
 9. Bootstrap the owner tenant and verify RLS isolation.
