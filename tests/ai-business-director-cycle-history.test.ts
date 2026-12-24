@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { persistBusinessCycleHistory } from "../packages/ai-business-director-cycle/src/cycle-history-persistence";
+import { persistBusinessCycleHistory, persistBusinessCycleResult } from "../packages/ai-business-director-cycle/src/cycle-history-persistence";
 import type { BusinessCycleReport } from "../packages/ai-business-director-cycle/src/cycle-orchestrator";
 import type { BusinessProposal, TenantId } from "../packages/ai-business-director-core/src/contracts";
 import type { TenantContext, TenantRepositories, TenantUnitOfWork } from "../packages/ai-business-director-core/src/ports";
@@ -67,4 +67,44 @@ describe("business cycle history persistence", () => {
     await expect(persistBusinessCycleHistory(report, { ...context, tenantId: "tenant-other" as TenantId }, f)).rejects.toThrow(/Cross-tenant/);
     await expect(persistBusinessCycleHistory(report, context, { ...f, createId: () => "not-a-uuid" })).rejects.toThrow(/UUIDv4/);
   });
+  it("atomically persists the draft proposal, audit event and cycle history in one tenant transaction", async () => {
+    const createdProposals: BusinessProposal[] = [];
+    const auditEvents: unknown[] = [];
+    const runs: unknown[] = [];
+    const events: unknown[] = [];
+    let transactionCount = 0;
+    const repositories = {
+      proposals: {
+        get: async () => null,
+        create: async (_ctx: TenantContext, item: BusinessProposal) => { createdProposals.push(item); },
+      },
+      audit: { append: async (_ctx: TenantContext, item: unknown) => { auditEvents.push(item); } },
+      cycleRuns: {
+        create: async (_ctx: TenantContext, item: unknown) => { runs.push(item); },
+        appendEvent: async (_ctx: TenantContext, item: unknown) => { events.push(item); },
+      },
+    } as unknown as TenantRepositories;
+    const unitOfWork = {
+      run: async (_ctx: TenantContext, callback: (repositories: TenantRepositories) => Promise<unknown>) => {
+        transactionCount += 1;
+        return callback(repositories);
+      },
+    } as TenantUnitOfWork;
+    let id = 0;
+    const result = await persistBusinessCycleResult(report, context, {
+      unitOfWork,
+      createId: () => {
+        id += 1;
+        return `550e8400-e29b-41d4-a716-44665544${String(id).padStart(4, "0")}`;
+      },
+      createAuditEventId: () => "550e8400-e29b-41d4-a716-446655440099",
+    });
+    expect(result.proposalOutcome).toBe("persisted");
+    expect(transactionCount).toBe(1);
+    expect(createdProposals).toHaveLength(1);
+    expect(auditEvents).toHaveLength(1);
+    expect(runs).toHaveLength(1);
+    expect(events).toHaveLength(2);
+  });
+
 });
