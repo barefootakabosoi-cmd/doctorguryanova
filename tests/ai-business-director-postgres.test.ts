@@ -97,6 +97,29 @@ describe("PostgreSQL tenant transaction boundary", () => {
     );
   });
 
+  it("exposes the scoped connection only inside the authorized transaction callback", async () => {
+    const connection = {
+      query: vi.fn(async () => ({ rows: [], rowCount: 0 })),
+      release: vi.fn(),
+    } as unknown as SqlConnection;
+    const pool: SqlPool = { connect: vi.fn(async () => connection) };
+    const membership = {
+      assertActiveMembership: vi.fn(async () => undefined),
+      assertActiveMembershipInTransaction: vi.fn(async () => undefined),
+    };
+    const repositories = {} as TenantRepositories;
+    const uow = new PostgresTenantUnitOfWork(pool, membership, () => repositories);
+
+    const result = await uow.runWithConnection(context, async (repos, scopedConnection) => {
+      expect(repos).toBe(repositories);
+      expect(scopedConnection).toBe(connection);
+      return "read-only snapshot";
+    });
+
+    expect(result).toBe("read-only snapshot");
+    expect(connection.release).toHaveBeenCalledOnce();
+  });
+
   it("rolls back on callback failure and always releases the pooled connection", async () => {
     const statements: string[] = [];
     const connection = {
