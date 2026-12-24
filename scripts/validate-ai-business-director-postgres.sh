@@ -464,10 +464,27 @@ DO $readonly$
 DECLARE visible_owners integer;
 DECLARE visible_memberships integer;
 DECLARE visible_proposals integer;
+DECLARE resolved_memberships integer;
 BEGIN
   SELECT count(*) INTO visible_owners FROM owners;
   IF visible_owners <> 1 THEN
     RAISE EXCEPTION 'read-only runtime must see only its own owner record, saw %', visible_owners;
+  END IF;
+
+  PERFORM m.tenant_id
+  FROM tenant_memberships m
+  JOIN owners o ON o.id = m.owner_id
+  JOIN tenants t ON t.id = m.tenant_id
+  WHERE o.external_subject = 'ci-owner-a'
+    AND m.status = 'active'
+    AND m.role = 'owner'
+    AND t.status = 'active'
+  ORDER BY m.created_at ASC, m.tenant_id ASC
+  LIMIT 2
+  FOR SHARE OF m;
+  GET DIAGNOSTICS resolved_memberships = ROW_COUNT;
+  IF resolved_memberships <> 1 THEN
+    RAISE EXCEPTION 'read-only runtime could not resolve and lock its active owner membership';
   END IF;
 
   SELECT count(*) INTO visible_memberships FROM tenant_memberships;
