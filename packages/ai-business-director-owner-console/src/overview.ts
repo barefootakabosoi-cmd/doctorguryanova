@@ -68,6 +68,31 @@ export interface OwnerConsoleAlert extends TenantOwned {
   resolved: boolean;
 }
 
+export interface OwnerConsoleCycleRun extends TenantOwned {
+  id: string;
+  state: "no_opportunities" | "no_viable_strategy" | "awaiting_owner_approval" | "blocked" | "simulated" | "simulation_verification_failed";
+  generatedAt: string;
+  completedAt: string;
+  proposalId?: string;
+  selectedCandidateId?: string;
+  eventCount: number;
+}
+
+export interface OwnerConsoleCycleEvent extends TenantOwned {
+  id: string;
+  runId: string;
+  sequence: number;
+  event: string;
+  entityId: string;
+  summary: string;
+  occurredAt: string;
+}
+
+export interface OwnerConsoleCycleRunDetail extends OwnerConsoleCycleRun {
+  report: Record<string, unknown>;
+  events: OwnerConsoleCycleEvent[];
+}
+
 export interface OwnerConsoleForecastLearning extends TenantOwned {
   evaluatedCount: number;
   meanAbsoluteError: number | null;
@@ -88,6 +113,7 @@ export interface OwnerConsoleInput {
   alerts: OwnerConsoleAlert[];
   auditEvents?: OwnerConsoleAuditEvent[];
   forecastLearning?: OwnerConsoleForecastLearning;
+  cycleRuns?: OwnerConsoleCycleRun[];
 }
 
 export interface OwnerConsoleOverview {
@@ -110,6 +136,7 @@ export interface OwnerConsoleOverview {
   alerts: OwnerConsoleAlert[];
   recentAuditEvents: OwnerConsoleAuditEvent[];
   forecastLearning?: OwnerConsoleForecastLearning;
+  cycleRuns: OwnerConsoleCycleRun[];
   dataQuality: {
     complete: boolean;
     warnings: string[];
@@ -153,6 +180,7 @@ export function buildOwnerConsoleOverview(input: OwnerConsoleInput): OwnerConsol
     ["alert", input.alerts],
     ["audit event", input.auditEvents ?? []],
     ...(input.forecastLearning ? [["forecast learning", [input.forecastLearning]] as [string, TenantOwned[]]] : []),
+    ["business cycle run", input.cycleRuns ?? []],
   ];
   for (const [label, rows] of collections) assertTenant(input.tenantId, rows, label);
 
@@ -222,6 +250,16 @@ export function buildOwnerConsoleOverview(input: OwnerConsoleInput): OwnerConsol
     .slice(0, 30)
     .map(event => ({ ...event, safeSummary: safeText(event.safeSummary) ?? "" }));
 
+  const cycleRuns = (input.cycleRuns ?? []).slice()
+    .sort((a, b) => b.generatedAt.localeCompare(a.generatedAt) || b.id.localeCompare(a.id))
+    .slice(0, 20);
+  for (const run of cycleRuns) {
+    if (!isIsoDate(run.generatedAt) || !isIsoDate(run.completedAt) || Date.parse(run.completedAt) < Date.parse(run.generatedAt)) {
+      warnings.push(`Business cycle ${run.id} has invalid timestamps.`);
+    }
+    if (!Number.isSafeInteger(run.eventCount) || run.eventCount < 0) throw new Error("Cycle event count must be a non-negative integer.");
+  }
+
   const failedExecutions = input.executions.filter(x => x.status === "failed" || x.status === "verification_failed").length;
   const integrationsNeedingAttention = integrations.filter(x => x.status !== "connected").length;
   const unresolvedCritical = alerts.some(x => x.severity === "critical");
@@ -251,6 +289,7 @@ export function buildOwnerConsoleOverview(input: OwnerConsoleInput): OwnerConsol
     alerts,
     recentAuditEvents,
     ...(input.forecastLearning ? { forecastLearning: { ...input.forecastLearning, limitations: input.forecastLearning.limitations.slice() } } : {}),
+    cycleRuns,
     dataQuality: { complete: warnings.length === 0, warnings },
   };
 }
