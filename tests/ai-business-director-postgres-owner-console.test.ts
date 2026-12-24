@@ -34,6 +34,8 @@ describe("PostgresOwnerConsoleReader", () => {
           occurred_at: "2026-12-24T10:30:00.000Z",
           safe_summary: "Owner approved proposal; api_key=secret-value",
         }], rowCount: 1 };
+        if (sql.includes("FROM forecasts")) return { rows: [], rowCount: 0 };
+        if (sql.includes("FROM actual_results")) return { rows: [], rowCount: 0 };
         if (sql.includes("FROM business_opportunities")) return { rows: [{
           id: "opportunity-1", tenant_id: "tenant-a", title: "Improve qualified enquiries",
           detected_at: "2026-12-20T10:00:00.000Z", status: "observed",
@@ -67,7 +69,8 @@ describe("PostgresOwnerConsoleReader", () => {
     const overview = buildOwnerConsoleOverview(result);
     expect(overview.recentAuditEvents[0].safeSummary).toContain("api_key=[REDACTED]");
     expect(overview.recentAuditEvents[0].safeSummary).not.toContain("secret-value");
-    expect(calls).toHaveLength(6);
+    expect(calls).toHaveLength(8);
+    expect(result.forecastLearning).toMatchObject({ evaluatedCount: 0, meanAbsoluteError: null, excludedLegacyForecasts: 0 });
     for (const call of calls) {
       expect(call.sql).toContain("tenant_id = $1");
       expect(call.values).toEqual(["tenant-a"]);
