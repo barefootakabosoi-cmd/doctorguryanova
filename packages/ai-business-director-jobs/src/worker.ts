@@ -9,7 +9,7 @@ export interface WorkerResult {
   jobId?: string;
 }
 
-/** One bounded job per invocation; intended for cron/queue triggers, not a forever loop. */
+/** One bounded job per invocation; intended for authenticated cron/queue triggers. */
 export async function runOneTenantJob(
   queue: PostgresTenantJobQueue,
   workerId: string,
@@ -24,11 +24,22 @@ export async function runOneTenantJob(
     return { outcome, jobId: job.id };
   }
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), leaseSeconds * 1000 - 1000);
+  let heartbeatBusy = false;
+  const heartbeat = setInterval(async () => {
+    if (heartbeatBusy || controller.signal.aborted) return;
+    heartbeatBusy = true;
+    try {
+      if (!(await queue.extend(job.id, workerId, leaseSeconds))) controller.abort();
+    } catch {
+      controller.abort();
+    } finally {
+      heartbeatBusy = false;
+    }
+  }, Math.max(5000, Math.floor(leaseSeconds * 500)));
   try {
     await handler.handle(job, controller.signal);
     if (controller.signal.aborted) {
-      const outcome = await queue.fail(job.id, workerId, "handler_timeout");
+      const outcome = await queue.fail(job.id, workerId, "lease_lost_or_cancelled");
       return { outcome, jobId: job.id };
     }
     const completed = await queue.complete(job.id, workerId);
@@ -37,6 +48,6 @@ export async function runOneTenantJob(
     const outcome = await queue.fail(job.id, workerId, "handler_failed");
     return { outcome, jobId: job.id };
   } finally {
-    clearTimeout(timer);
+    clearInterval(heartbeat);
   }
 }
