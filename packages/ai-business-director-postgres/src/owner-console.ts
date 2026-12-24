@@ -1,5 +1,7 @@
 import type { TenantContext } from "../../ai-business-director-core/src/ports";
 import type { SqlConnection } from "./sql";
+import { PostgresForecastRepository } from "./forecasts";
+import { PostgresForecastLearningService } from "./forecast-learning";
 import type {
   OwnerConsoleAlert,
   OwnerConsoleAuditEvent,
@@ -44,8 +46,9 @@ export class PostgresOwnerConsoleReader {
 
   async read(context: TenantContext): Promise<OwnerConsoleInput> {
     const tenantId = context.tenantId;
+    const forecastLearningService = new PostgresForecastLearningService(new PostgresForecastRepository(this.connection));
 
-    const [proposalRows, executionRows, integrationRows, budgetRows, auditRows, opportunityRows] = await Promise.all([
+    const [proposalRows, executionRows, integrationRows, budgetRows, auditRows, opportunityRows, forecastLearning] = await Promise.all([
       this.connection.query<Row>(
         `SELECT id, tenant_id, title, status, created_at, scenarios
          FROM proposals WHERE tenant_id = $1
@@ -93,6 +96,7 @@ export class PostgresOwnerConsoleReader {
          ORDER BY detected_at DESC, id DESC LIMIT 100`,
         [tenantId],
       ),
+      forecastLearningService.evaluate(context),
     ]);
 
     const proposals: OwnerConsoleProposal[] = proposalRows.rows.map(row => {
@@ -196,6 +200,15 @@ export class PostgresOwnerConsoleReader {
       budgets,
       alerts,
       auditEvents,
+      forecastLearning: {
+        tenantId,
+        evaluatedCount: forecastLearning.evaluatedCount,
+        meanAbsoluteError: forecastLearning.meanAbsoluteError,
+        meanAbsolutePercentageError: forecastLearning.meanAbsolutePercentageError,
+        intervalCoverage: forecastLearning.intervalCoverage,
+        excludedLegacyForecasts: forecastLearning.excludedLegacyForecasts,
+        limitations: forecastLearning.limitations,
+      },
     };
   }
 }
