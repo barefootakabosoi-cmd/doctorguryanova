@@ -70,7 +70,7 @@ describe("PostgresOwnerConsoleReader", () => {
       limitMinor: 100000, spentMinor: 20000, committedMinor: 10000,
     });
     expect(result.alerts).toHaveLength(2);
-    expect(result.cycleRuns[0]).toMatchObject({ id: "run-1", state: "simulated", eventCount: 3 });
+    expect(result.cycleRuns?.[0]).toMatchObject({ id: "run-1", state: "simulated", eventCount: 3 });
     expect(result.auditEvents?.[0].eventType).toBe("proposal.reviewed");
     const overview = buildOwnerConsoleOverview(result);
     expect(overview.recentAuditEvents[0].safeSummary).toContain("api_key=[REDACTED]");
