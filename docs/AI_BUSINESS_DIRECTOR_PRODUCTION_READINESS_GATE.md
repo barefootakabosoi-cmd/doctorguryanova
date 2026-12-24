@@ -25,9 +25,10 @@ Before migrations:
 - verify the resolved Neon project/database/branch identity independently for Preview and Production without exposing connection strings;
 - identify the exact Neon project/database/branch used by Production;
 - take a provider-level backup/restore point and verify that restore is possible;
-- create a dedicated migration role with only the required DDL privileges;
+- create a dedicated migration-only role: non-superuser, `BYPASSRLS`, no `CREATEROLE`/`CREATEDB`, and `CREATE` only on the dedicated database/schema; it may own the Business Director objects but must never be used by the app runtime;
 - create a separate runtime role that is not table owner, is not superuser, and has no `BYPASSRLS`; for the first pilot, use the provided SELECT-only role provisioning script;
 - configure only that role's connection string as `AI_BD_RUNTIME_DATABASE_URL`, separately for Preview and Production;
+- configure `AI_BD_MIGRATION_DATABASE_URL` only for the controlled migration window, then remove it and set the migration role to `NOLOGIN` while retaining object ownership;
 - keep runtime, migration/bootstrap and site's legacy database credentials separate in Vercel;
 - use a temporary, separately controlled bootstrap credential with `BYPASSRLS` only for the one-time first-tenant operation (the bootstrap code must inspect whether any tenant exists); remove that credential and disable the bootstrap flag immediately after successful verification. Never use this credential for normal runtime.
 
@@ -52,7 +53,7 @@ Migrations 001–012 passed on a fresh disposable PostgreSQL 16 database in GitH
 
 - Migration 006 makes `budget_reservations.policy_id` NOT NULL and requires policy attribution for non-adjustment ledger rows. It is safe on the clean empty schema tested in CI; any pre-existing rows from 001–005 require a reviewed backfill.
 - Migration 008 updates existing forecast rows to set a 30-day horizon. This is a data update and must be considered when applying to a non-empty schema.
-- The migration process needs a durable migration ledger, one-at-a-time application, lock/timeout policy, post-migration verification, and a tested rollback/forward-repair plan. Do not blindly rerun non-idempotent DDL.
+- The migration runner `scripts/apply-ai-business-director-migrations.sh` now uses a durable checksum ledger, a PostgreSQL advisory lock, and one transaction per migration; changed checksums fail closed. CI exercises the runner twice under a non-superuser `BYPASSRLS` migrator role to verify apply/skip behavior. Production still needs a reviewed lock/timeout policy, post-migration verification, and a tested rollback/forward-repair plan. Do not blindly rerun non-idempotent DDL.
 
 ### 5. Restore and operational safety
 
@@ -67,7 +68,7 @@ Before production schema changes:
 
 1. Separate Preview and Production Neon branches/databases and verify their identities.
 2. Confirm Production database identity and backup/restore.
-3. Provision least-privilege migration/runtime roles and distinct credentials; run `scripts/provision-ai-business-director-readonly-role.sql` on the dedicated database, set the role password in Neon, and set `AI_BD_RUNTIME_DATABASE_URL` only after verifying the restricted role grants. Keep the one-time bootstrap credential separate and remove it after bootstrap.
+3. Provision separate migration and runtime roles. Use `scripts/provision-ai-business-director-migrator-role.sql` for the temporary non-superuser migrator and `scripts/provision-ai-business-director-readonly-role.sql` for the SELECT-only runtime role. Set passwords in Neon, use `AI_BD_MIGRATION_DATABASE_URL` only during the migration window, and configure `AI_BD_RUNTIME_DATABASE_URL` only after validating the read-only grants. Disable migrator login and remove its URL after migrations. Keep the one-time bootstrap credential separate and remove it after bootstrap.
 4. Confirm the `postgres.js` pool adapter and owner membership authorizer against disposable PostgreSQL under production-equivalent restricted roles.
 5. Keep bootstrap disabled until database identity, backup/restore and runtime grants are verified; the read-only Owner Console API/UI is wired but still awaits a provisioned tenant.
 6. Apply migrations 001–014 to the isolated Preview/test database; run adapter, membership and Owner Console tests under the restricted runtime role.
