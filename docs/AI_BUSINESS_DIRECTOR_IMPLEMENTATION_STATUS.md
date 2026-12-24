@@ -80,7 +80,7 @@ The portable domain foundation and local testable planning/simulation layers can
 - Added a read-only PostgreSQL projection for persisted proposals, execution history, integration health, active budget limits, committed reservations and settled spend.
 - The adapter requires a transaction-bound connection from the tenant unit of work and applies explicit tenant predicates alongside database RLS.
 - Integration and failed-execution conditions become owner-visible alerts; a tenant-scoped recent audit timeline is included with summary redaction. Sensitive provider payloads and credentials are not queried.
-- Opportunity records are deliberately returned as an empty collection until a durable opportunity repository exists; the reader does not fabricate business findings.
+- The initial reader did not include opportunities; this was superseded by the durable opportunity repository and Owner Console projection documented below.
 - Scenario cost is shown only when a proposal has exactly one scenario. Multi-scenario proposals do not get a misleading single-number estimate.
 - This is a data adapter, not an owner-facing UI or an authorization/approval endpoint. Authentication, role enforcement and tenant context creation remain responsibilities of the host application.
 
@@ -108,6 +108,9 @@ The portable domain foundation and local testable planning/simulation layers can
 - Migration 009 adds tenant-isolated `business_cycle_runs` snapshots and append-only ordered `business_cycle_run_events`, both protected by forced PostgreSQL RLS.
 - The portable core exposes a `BusinessCycleRunRepository` port; the PostgreSQL adapter supports tenant-scoped create/get/list and append/list timeline events.
 - Cycle history persistence records the complete decision report, selected candidate, optional already-persisted draft proposal link, and ordered safe audit timeline. A proposal must be persisted first; history persistence cannot approve it.
+- Snapshot sanitization is recursive across nested objects and arrays, including credential-like values outside the event summaries; the Owner Console detail reader applies a second redaction pass before returning report data.
 - Cycle snapshots are immutable at the adapter contract level (create-only; no update/delete methods), report payloads are capped at 1 MiB, event summaries are sanitized and capped, and event ordering is explicit.
 - The history distinguishes recommendations and local simulations from real provider execution. It does not record simulations as actual business outcomes and cannot dispatch actions.
+- The Owner Console PostgreSQL read adapter now returns the 20 most recent cycle summaries with state, timestamps, proposal/candidate references and event counts, and can load a tenant-scoped detail snapshot with its ordered timeline.
+- Cycle history list/detail reads apply explicit tenant predicates alongside forced RLS; cross-tenant IDs return no detail. The framework-neutral overview sorts recent runs and validates timestamps/event counts.
 - PostgreSQL CI seeds a cycle and timeline event and checks tenant RLS isolation. Real approval/execution/result linkage remains a later integration stage behind the central dispatcher and owner approval controls.
