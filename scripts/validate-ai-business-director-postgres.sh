@@ -233,7 +233,7 @@ VALUES
   (:'tenant_a'::uuid,:'cycle_run_a'::uuid,gen_random_uuid(),1,'cycle.started',
    :'cycle_run_a','CI cycle history event',now());
 
-DO $
+DO $cycle_immutability$
 BEGIN
   BEGIN
     UPDATE business_cycle_run_events SET safe_summary = 'tampered'
@@ -242,7 +242,7 @@ BEGIN
   EXCEPTION WHEN SQLSTATE '55000' THEN
     NULL;
   END;
-END $;
+END $cycle_immutability$;
 
 CREATE ROLE ai_bd_runtime NOLOGIN NOBYPASSRLS;
 GRANT USAGE ON SCHEMA public TO ai_bd_runtime;
