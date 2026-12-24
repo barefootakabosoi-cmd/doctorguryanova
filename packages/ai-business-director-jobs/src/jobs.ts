@@ -52,12 +52,18 @@ export class PostgresTenantJobQueue {
       throw new Error("invalid_job_lease");
     }
     const result = await this.db.query<Record<string, unknown>>(
-      `WITH candidate AS (
+      `WITH expired AS (
+        UPDATE ai_business_director_jobs
+        SET status=CASE WHEN attempts>=max_attempts THEN 'dead_letter' ELSE 'retry_wait' END,
+            run_after=now(), lease_owner=NULL, lease_until=NULL,
+            completed_at=CASE WHEN attempts>=max_attempts THEN now() ELSE NULL END,
+            last_error_code='lease_expired', updated_at=now()
+        WHERE tenant_id=$1 AND status='running' AND lease_until<now()
+        RETURNING id
+      ), candidate AS (
         SELECT tenant_id,id FROM ai_business_director_jobs
-        WHERE tenant_id=$1 AND (
-          (status IN ('pending','retry_wait') AND run_after <= now()) OR
-          (status='running' AND lease_until < now())
-        )
+        WHERE tenant_id=$1 AND status IN ('pending','retry_wait')
+          AND run_after<=now() AND attempts<max_attempts
         ORDER BY run_after,created_at,id
         FOR UPDATE SKIP LOCKED LIMIT 1
       )
@@ -100,7 +106,7 @@ export class PostgresTenantJobQueue {
       `UPDATE ai_business_director_jobs SET
        status=CASE WHEN attempts>=max_attempts THEN 'dead_letter' ELSE 'retry_wait' END,
        run_after=CASE WHEN attempts>=max_attempts THEN run_after ELSE
-         now()+LEAST(3600, $4 * power(2, GREATEST(0,attempts-1))) * interval '1 second' END,
+         now()+LEAST(3600, $4::integer * power(2, GREATEST(0,attempts-1))) * interval '1 second' END,
        lease_owner=NULL,lease_until=NULL,last_error_code=$5,updated_at=now(),
        completed_at=CASE WHEN attempts>=max_attempts THEN now() ELSE NULL END
        WHERE tenant_id=$1 AND id=$2 AND status='running' AND lease_owner=$3 AND lease_until>now()
