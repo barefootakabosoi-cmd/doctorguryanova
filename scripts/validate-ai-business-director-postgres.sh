@@ -16,7 +16,11 @@ bash "$ROOT_DIR/scripts/apply-ai-business-director-migrations.sh"
 psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-readonly-role.sql"
 psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-bootstrap-role.sql"
 psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/disable-ai-business-director-bootstrap-role.sql"
-psql -v ON_ERROR_STOP=1 -c "DO \\$verify\\$ BEGIN IF (SELECT rolcanlogin OR rolbypassrls FROM pg_roles WHERE rolname = 'ai_bd_bootstrap') THEN RAISE EXCEPTION 'bootstrap role was not disabled'; END IF; END \\$verify\\$"
+bootstrap_disabled="$(psql -X -tA -v ON_ERROR_STOP=1 -c "SELECT (NOT rolcanlogin AND NOT rolbypassrls) FROM pg_roles WHERE rolname = 'ai_bd_bootstrap'")"
+if [[ "$bootstrap_disabled" != "t" ]]; then
+  echo "Bootstrap role was not disabled after the test." >&2
+  exit 1
+fi
 
 echo "Checking tenant constraints, financial invariants, immutable records, and RLS"
 
