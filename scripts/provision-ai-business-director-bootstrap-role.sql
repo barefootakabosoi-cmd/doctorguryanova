@@ -73,7 +73,13 @@ BEGIN
      OR has_table_privilege('ai_bd_bootstrap', 'public.tenants', 'DELETE')
      OR NOT has_table_privilege('ai_bd_bootstrap', 'public.owners', 'INSERT')
      OR has_table_privilege('ai_bd_bootstrap', 'public.owners', 'UPDATE')
-     OR has_table_privilege('ai_bd_bootstrap', 'public.owners', 'DELETE') THEN
+     OR has_table_privilege('ai_bd_bootstrap', 'public.owners', 'DELETE')
+     OR NOT has_table_privilege('ai_bd_bootstrap', 'public.tenant_memberships', 'INSERT')
+     OR has_table_privilege('ai_bd_bootstrap', 'public.tenant_memberships', 'UPDATE')
+     OR has_table_privilege('ai_bd_bootstrap', 'public.tenant_memberships', 'DELETE')
+     OR NOT has_table_privilege('ai_bd_bootstrap', 'public.business_profiles', 'INSERT')
+     OR has_table_privilege('ai_bd_bootstrap', 'public.business_profiles', 'UPDATE')
+     OR has_table_privilege('ai_bd_bootstrap', 'public.business_profiles', 'DELETE') THEN
     RAISE EXCEPTION 'ai_bd_bootstrap grants exceed the first-tenant operation';
   END IF;
 END
