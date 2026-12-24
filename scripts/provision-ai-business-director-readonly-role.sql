@@ -124,7 +124,7 @@ BEGIN
     SELECT 1
     FROM unnest(ARRAY[
       'tenants','owners','tenant_memberships','proposals','action_executions',
-      'integration_instances','budgets','budget_reservations','audit_events',
+      'budgets','budget_reservations','audit_events',
       'business_cycle_runs','business_cycle_run_events','business_opportunities',
       'forecasts','actual_results'
     ]) AS required(table_name)
