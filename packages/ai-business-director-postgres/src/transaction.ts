@@ -24,6 +24,18 @@ export class PostgresTenantUnitOfWork implements TenantUnitOfWork {
     context: TenantContext,
     callback: (repositories: TenantRepositories) => Promise<T>,
   ): Promise<T> {
+    return this.runWithConnection(context, (repositories) => callback(repositories));
+  }
+
+  /**
+   * Same authorization and transaction boundary as run(), additionally exposing
+   * the scoped connection to read-only infrastructure such as Owner Console.
+   * The connection must never escape the callback.
+   */
+  async runWithConnection<T>(
+    context: TenantContext,
+    callback: (repositories: TenantRepositories, connection: SqlConnection) => Promise<T>,
+  ): Promise<T> {
     await this.membership.assertActiveMembership(context);
 
     const connection = await this.pool.connect();
@@ -40,7 +52,7 @@ export class PostgresTenantUnitOfWork implements TenantUnitOfWork {
       await this.membership.assertActiveMembershipInTransaction(context, connection);
 
       const repositories = this.repositoriesFor(connection, context);
-      const result = await callback(repositories);
+      const result = await callback(repositories, connection);
 
       await connection.query("COMMIT");
       transactionOpen = false;
@@ -50,8 +62,6 @@ export class PostgresTenantUnitOfWork implements TenantUnitOfWork {
         try {
           await connection.query("ROLLBACK");
         } catch {
-          // Preserve the original failure and force the pool to discard a
-          // connection whose transaction could not be rolled back.
           discardConnection = true;
         }
       }
