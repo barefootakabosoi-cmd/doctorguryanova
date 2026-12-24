@@ -15,7 +15,7 @@ for migration in \
   008_opportunities_and_forecast_evidence.sql \
   009_business_cycle_history.sql \
   010_durable_jobs.sql \
-  011_memory_retention_guards.sql
+  011_memory_retention_guards.sql \\\n  012_membership_self_lookup.sql
 do
   echo "Applying $migration"
   psql -v ON_ERROR_STOP=1 -f "$MIGRATIONS_DIR/$migration"
@@ -259,7 +259,7 @@ END $cycle_immutability$;
 
 CREATE ROLE ai_bd_runtime NOLOGIN NOBYPASSRLS;
 GRANT USAGE ON SCHEMA public TO ai_bd_runtime;
-GRANT SELECT ON tenants TO ai_bd_runtime;
+GRANT SELECT ON tenants, owners TO ai_bd_runtime;
 GRANT SELECT ON tenant_memberships TO ai_bd_runtime;
 GRANT SELECT, INSERT, UPDATE ON business_profiles, integration_instances,
   permission_policies, budgets, proposals, approvals, business_actions,
