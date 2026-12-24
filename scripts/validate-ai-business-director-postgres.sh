@@ -473,11 +473,10 @@ BEGIN
     AND m.role = 'owner'
     AND t.status = 'active'
   ORDER BY m.created_at ASC, m.tenant_id ASC
-  LIMIT 2
-  FOR SHARE OF m;
+  LIMIT 2;
   GET DIAGNOSTICS resolved_memberships = ROW_COUNT;
   IF resolved_memberships <> 1 THEN
-    RAISE EXCEPTION 'read-only runtime could not resolve and lock its active owner membership';
+    RAISE EXCEPTION 'read-only runtime could not resolve its active owner membership';
   END IF;
 
   SELECT count(*) INTO visible_memberships FROM tenant_memberships;
