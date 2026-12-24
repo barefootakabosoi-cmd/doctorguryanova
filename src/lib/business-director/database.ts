@@ -52,3 +52,8 @@ export async function checkBusinessDirectorDatabase(): Promise<void> {
     connection.release();
   }
 }
+
+/** Server-only access to the restricted runtime pool; never expose credentials. */
+export function getBusinessDirectorRuntimePool(): SqlPool {
+  return getRuntimePool();
+}
