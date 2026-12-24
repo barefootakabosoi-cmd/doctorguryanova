@@ -15,12 +15,12 @@ function createPool(connectionString: string, max: number): SqlPool {
 
 function getRuntimePool(): SqlPool {
   if (runtimePool) return runtimePool;
-  const connectionString = [
-    process.env.DATABASE_URL,
-    process.env.POSTGRES_PRISMA_URL,
-    process.env.POSTGRES_URL,
-  ].find((value) => typeof value === "string" && value.trim().length > 0);
-  if (!connectionString) throw new Error("DATABASE_URL_NOT_CONFIGURED");
+  // Fail closed: the Business Director must never inherit the site's generic
+  // database credential, which may have broader privileges or production scope.
+  const connectionString = process.env.AI_BD_RUNTIME_DATABASE_URL;
+  if (!connectionString || !connectionString.trim()) {
+    throw new Error("BUSINESS_DIRECTOR_RUNTIME_DATABASE_URL_NOT_CONFIGURED");
+  }
   runtimePool = createPool(connectionString, 2);
   return runtimePool;
 }
@@ -33,7 +33,7 @@ function getRuntimePool(): SqlPool {
 export function getBusinessDirectorBootstrapPool(): SqlPool {
   if (bootstrapPool) return bootstrapPool;
   const connectionString = process.env.AI_BD_BOOTSTRAP_DATABASE_URL;
-  if (!connectionString) throw new Error("BUSINESS_DIRECTOR_BOOTSTRAP_DATABASE_URL_NOT_CONFIGURED");
+  if (!connectionString || !connectionString.trim()) throw new Error("BUSINESS_DIRECTOR_BOOTSTRAP_DATABASE_URL_NOT_CONFIGURED");
   bootstrapPool = createPool(connectionString, 1);
   return bootstrapPool;
 }
