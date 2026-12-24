@@ -40,7 +40,10 @@ jobs:
           PGPASSWORD: postgres
           PGDATABASE: ai_business_director_test
       - run: npm run lint
-      - run: npm test
+      - name: Run unit and PostgreSQL adapter integration tests
+        run: npm test
+        env:
+          AI_BD_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/ai_business_director_test
       - run: npx tsc --noEmit
       - run: npm run build
         env:
