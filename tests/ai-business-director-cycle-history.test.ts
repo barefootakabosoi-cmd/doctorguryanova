@@ -13,6 +13,7 @@ const report = {
   state: "simulated",
   proposalDraft: proposal,
   selectedCandidateId: "candidate-1",
+  limitations: ["Authorization note: client_secret=hidden-secret"],
   auditTrail: [
     { event: "cycle.started", entityId: String(tenantId), summary: "Started.", occurredAt: "2026-12-24T00:00:00.000Z" },
     { event: "simulation.verified", entityId: "task-1", summary: "Simulation verified; token=secret-value", occurredAt: "2026-12-24T00:01:00.000Z" },
@@ -50,8 +51,9 @@ describe("business cycle history persistence", () => {
     expect(f.events).toHaveLength(2);
     expect(f.events[0]).toMatchObject({ sequence: 1, event: "cycle.started" });
     expect(f.events[1]).toMatchObject({ sequence: 2, summary: "Simulation verified; token=[REDACTED]" });
-    const saved = f.runs[0] as { report: { auditTrail: Array<{ summary: string }> } };
+    const saved = f.runs[0] as { report: { auditTrail: Array<{ summary: string }>; limitations: string[] } };
     expect(saved.report.auditTrail[1].summary).toBe("Simulation verified; token=[REDACTED]");
+    expect(saved.report.limitations[0]).toBe("Authorization note: client_secret=[REDACTED]");
   });
 
   it("requires the proposal draft to be persisted before linking history", async () => {
