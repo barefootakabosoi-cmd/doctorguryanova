@@ -35,6 +35,8 @@ INSERT INTO tenant_memberships (tenant_id, owner_id, role, status)
 VALUES (:'tenant_a'::uuid, :'owner_a'::uuid, 'owner', 'active');
 INSERT INTO tenant_memberships (tenant_id, owner_id, role, status)
 VALUES (:'tenant_b'::uuid, :'owner_b'::uuid, 'owner', 'active');
+INSERT INTO tenant_memberships (tenant_id, owner_id, role, status)
+VALUES (:'tenant_a'::uuid, :'owner_revoked'::uuid, 'owner', 'revoked');
 
 INSERT INTO business_profiles (tenant_id, industry, currency, timezone)
 VALUES (:'tenant_a'::uuid, 'test', 'RUB', 'Europe/Moscow');
