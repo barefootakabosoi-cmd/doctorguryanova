@@ -38,8 +38,8 @@ export function getBusinessDirectorBootstrapPool(): SqlPool {
   return bootstrapPool;
 }
 
-/** Read-only connectivity probe. No migrations, tenant creation or data reads. */
-export async function checkBusinessDirectorDatabase(): Promise<void> {
+/** Read-only connectivity and migration-ledger probe. Never applies migrations or creates a tenant. */
+export async function checkBusinessDirectorDatabase(): Promise<{ migrationsApplied: boolean; migrationCount: number }> {
   const connection = await getRuntimePool().connect();
   try {
     const result = await connection.query<{ director_database_ready: number }>(
@@ -48,6 +48,36 @@ export async function checkBusinessDirectorDatabase(): Promise<void> {
     if (result.rows[0]?.director_database_ready !== 1) {
       throw new Error("DATABASE_HEALTHCHECK_FAILED");
     }
+
+    const ledger = await connection.query<{ ledger_exists: boolean }>(
+      "SELECT to_regclass('ai_business_director.ai_business_director_schema_migrations') IS NOT NULL AS ledger_exists",
+    );
+    if (!ledger.rows[0]?.ledger_exists) return { migrationsApplied: false, migrationCount: 0 };
+
+    const expectedMigrationIds = [
+      "001_initial_tenant_schema.sql",
+      "002_budget_ledger_and_audit_guards.sql",
+      "003_policy_budget_binding.sql",
+      "004_financial_currency_and_idempotency_constraints.sql",
+      "005_tenant_execution_control.sql",
+      "006_budget_policy_attribution.sql",
+      "007_integration_lifecycle.sql",
+      "008_opportunities_and_forecast_evidence.sql",
+      "009_business_cycle_history.sql",
+      "010_durable_jobs.sql",
+      "011_memory_retention_guards.sql",
+      "012_membership_self_lookup.sql",
+      "013_owner_self_lookup.sql",
+      "014_tenant_self_lookup.sql",
+    ];
+    const migrations = await connection.query<{ migration_id: string }>(
+      "SELECT migration_id FROM ai_business_director_schema_migrations ORDER BY migration_id",
+    );
+    const actualMigrationIds = migrations.rows.map(row => row.migration_id);
+    const migrationCount = actualMigrationIds.length;
+    const migrationsApplied = migrationCount === expectedMigrationIds.length
+      && expectedMigrationIds.every((migrationId, index) => actualMigrationIds[index] === migrationId);
+    return { migrationsApplied, migrationCount };
   } finally {
     connection.release();
   }

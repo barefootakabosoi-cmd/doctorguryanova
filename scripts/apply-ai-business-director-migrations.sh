@@ -58,9 +58,11 @@ BEGIN
 END
 $migration_role$;
 
+SET search_path TO ai_business_director, pg_catalog;
+
 SELECT pg_advisory_lock(hashtextextended('ai-business-director:migrations', 0));
 
-CREATE TABLE IF NOT EXISTS public.ai_business_director_schema_migrations (
+CREATE TABLE IF NOT EXISTS ai_business_director.ai_business_director_schema_migrations (
   migration_id text PRIMARY KEY,
   checksum char(64) NOT NULL,
   applied_at timestamptz NOT NULL DEFAULT now()
@@ -77,13 +79,13 @@ for migration in "${migrations[@]}"; do
 
   cat >> "$sql_file" <<SQL
 SELECT EXISTS (
-  SELECT 1 FROM public.ai_business_director_schema_migrations
+  SELECT 1 FROM ai_business_director.ai_business_director_schema_migrations
   WHERE migration_id = '$migration'
 ) AS already_applied \\gset
 
 \\if :already_applied
   SELECT checksum = '$checksum' AS checksum_matches
-  FROM public.ai_business_director_schema_migrations
+  FROM ai_business_director.ai_business_director_schema_migrations
   WHERE migration_id = '$migration' \\gset
   \\if :checksum_matches
     \\echo "Skipping already applied migration: $migration"
@@ -95,7 +97,7 @@ SELECT EXISTS (
   \\echo "Applying migration: $migration"
   BEGIN;
   \\i $migration_path
-  INSERT INTO public.ai_business_director_schema_migrations (migration_id, checksum)
+  INSERT INTO ai_business_director.ai_business_director_schema_migrations (migration_id, checksum)
   VALUES ('$migration', '$checksum');
   COMMIT;
 \\endif
@@ -105,7 +107,7 @@ done
 cat >> "$sql_file" <<'SQL'
 SELECT pg_advisory_unlock(hashtextextended('ai-business-director:migrations', 0));
 SELECT migration_id, checksum, applied_at
-FROM public.ai_business_director_schema_migrations
+FROM ai_business_director.ai_business_director_schema_migrations
 ORDER BY migration_id;
 SQL
 

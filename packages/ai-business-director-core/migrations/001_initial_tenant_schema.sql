@@ -4,8 +4,6 @@
 --   SELECT set_config('app.tenant_id', '<tenant UUID>', true);
 -- The third argument makes the setting transaction-local.
 
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
-
 CREATE TABLE tenants (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   slug text NOT NULL UNIQUE,

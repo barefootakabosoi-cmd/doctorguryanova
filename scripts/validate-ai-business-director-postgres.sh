@@ -13,6 +13,15 @@ bash "$ROOT_DIR/scripts/apply-ai-business-director-migrations.sh"
 bash "$ROOT_DIR/scripts/apply-ai-business-director-migrations.sh"
 
 # Exercise the exact least-privilege role scripts intended for the operator.
+psql -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS public.ai_bd_site_canary (secret text NOT NULL)"
+# PUBLIC grants cannot be cancelled by a role-specific REVOKE. The runtime
+# provisioning script must detect and reject this unsafe inherited access.
+psql -v ON_ERROR_STOP=1 -c "GRANT SELECT ON public.ai_bd_site_canary TO PUBLIC"
+if psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-readonly-role.sql" >/tmp/ai-bd-public-acl-test.log 2>&1; then
+  echo "Runtime provisioning accepted a PUBLIC grant on a site-schema table." >&2
+  exit 1
+fi
+psql -v ON_ERROR_STOP=1 -c "REVOKE SELECT ON public.ai_bd_site_canary FROM PUBLIC"
 psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-readonly-role.sql"
 psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-bootstrap-role.sql"
 psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/disable-ai-business-director-bootstrap-role.sql"
@@ -21,6 +30,8 @@ if [[ "$bootstrap_disabled" != "t" ]]; then
   echo "Bootstrap role was not disabled after the test." >&2
   exit 1
 fi
+
+export PGOPTIONS="-c search_path=ai_business_director,pg_catalog"
 
 echo "Checking tenant constraints, financial invariants, immutable records, and RLS"
 
@@ -262,7 +273,7 @@ BEGIN
 END $cycle_immutability$;
 
 CREATE ROLE ai_bd_runtime NOLOGIN NOBYPASSRLS;
-GRANT USAGE ON SCHEMA public TO ai_bd_runtime;
+GRANT USAGE ON SCHEMA ai_business_director TO ai_bd_runtime;
 GRANT SELECT ON tenants, owners TO ai_bd_runtime;
 GRANT SELECT ON tenant_memberships TO ai_bd_runtime;
 GRANT SELECT, INSERT, UPDATE ON business_profiles, integration_instances,
@@ -452,6 +463,7 @@ SELECT set_config('app.tenant_id', '', true);
 SELECT set_config('app.actor_subject', 'ci-owner-a', true);
 DO $readonly$
 DECLARE visible_owners integer;
+DECLARE canary_select boolean;
 DECLARE visible_memberships integer;
 DECLARE visible_proposals integer;
 DECLARE resolved_memberships integer;
@@ -494,16 +506,27 @@ BEGIN
     RAISE EXCEPTION 'read-only runtime unexpectedly sees proposals in empty test tenant';
   END IF;
 
-  IF NOT has_table_privilege(current_user, 'public.proposals', 'SELECT')
-     OR has_table_privilege(current_user, 'public.proposals', 'INSERT')
-     OR has_table_privilege(current_user, 'public.proposals', 'UPDATE')
-     OR has_table_privilege(current_user, 'public.proposals', 'DELETE') THEN
+  SELECT has_table_privilege(current_user, 'public.ai_bd_site_canary', 'SELECT') INTO canary_select;
+  IF canary_select OR has_schema_privilege(current_user, 'public', 'CREATE') THEN
+    RAISE EXCEPTION 'runtime role must not read or create objects in the site public schema';
+  END IF;
+
+  IF has_column_privilege(current_user, 'ai_business_director.integration_instances', 'credential_ciphertext', 'SELECT')
+     OR has_column_privilege(current_user, 'ai_business_director.integration_instances', 'credential_key_version', 'SELECT') THEN
+    RAISE EXCEPTION 'read-only runtime must not read encrypted integration credentials';
+  END IF;
+
+  IF NOT has_table_privilege(current_user, 'ai_business_director.proposals', 'SELECT')
+     OR has_table_privilege(current_user, 'ai_business_director.proposals', 'INSERT')
+     OR has_table_privilege(current_user, 'ai_business_director.proposals', 'UPDATE')
+     OR has_table_privilege(current_user, 'ai_business_director.proposals', 'DELETE') THEN
     RAISE EXCEPTION 'pilot runtime role must be SELECT-only';
   END IF;
 END $readonly$;
 ROLLBACK;
 
-SELECT 'PostgreSQL migrations, financial constraints, immutable records, tenant RLS and read-only role passed.' AS result;
+SELECT 'PostgreSQL migrations, schema isolation, financial constraints, immutable records, tenant RLS and read-only role passed.' AS result;
+DROP TABLE IF EXISTS public.ai_bd_site_canary;
 SQL
 
 # Concurrent reservation simulation: two 60,000 requests compete for one
@@ -621,3 +644,11 @@ if [[ "$concurrent_reserved" != "60000" ]]; then
   exit 1
 fi
 
+
+# The migration credential is a temporary operator credential, not a runtime role.
+psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/disable-ai-business-director-migrator-role.sql"
+migrator_disabled="$(psql -X -tA -v ON_ERROR_STOP=1 -c "SELECT (NOT rolcanlogin AND NOT rolbypassrls) FROM pg_roles WHERE rolname = 'ai_bd_migrator'")"
+if [[ "$migrator_disabled" != "t" ]]; then
+  echo "Migration role was not disabled after the test." >&2
+  exit 1
+fi
