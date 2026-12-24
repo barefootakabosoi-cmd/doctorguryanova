@@ -14,7 +14,8 @@ for migration in \
   007_integration_lifecycle.sql \
   008_opportunities_and_forecast_evidence.sql \
   009_business_cycle_history.sql \
-  010_durable_jobs.sql
+  010_durable_jobs.sql \
+  011_memory_retention_guards.sql
 do
   echo "Applying $migration"
   psql -v ON_ERROR_STOP=1 -f "$MIGRATIONS_DIR/$migration"
@@ -240,6 +241,11 @@ VALUES
   (:'tenant_a'::uuid,gen_random_uuid(),'seo.daily_scan','{}'::jsonb,'ci-tenant-a:daily-scan',now()),
   (:'tenant_b'::uuid,gen_random_uuid(),'seo.daily_scan','{}'::jsonb,'ci-tenant-b:daily-scan',now());
 
+INSERT INTO memory_records (tenant_id,memory_type,content,observed_at,expires_at)
+VALUES
+  (:'tenant_a'::uuid,'strategy','{"objective":"read-only pilot"}'::jsonb,now(),now()+interval '30 days'),
+  (:'tenant_b'::uuid,'strategy','{"objective":"separate tenant"}'::jsonb,now(),now()+interval '30 days');
+
 DO $cycle_immutability$
 BEGIN
   BEGIN
@@ -305,6 +311,10 @@ BEGIN
   IF visible_profiles <> 1 THEN
     RAISE EXCEPTION 'job queue RLS leak: expected 1 row, saw %', visible_profiles;
   END IF;
+  SELECT count(*) INTO visible_profiles FROM memory_records;
+  IF visible_profiles <> 1 THEN
+    RAISE EXCEPTION 'memory RLS leak: expected 1 row, saw %', visible_profiles;
+  END IF;
 
   SELECT count(*) INTO visible_profiles
   FROM business_profiles
@@ -344,6 +354,12 @@ BEGIN
   WHERE tenant_id = current_setting('ci.tenant_b')::uuid;
   IF visible_profiles <> 0 THEN
     RAISE EXCEPTION 'cross-tenant jobs became visible';
+  END IF;
+  SELECT count(*) INTO visible_profiles
+  FROM memory_records
+  WHERE tenant_id = current_setting('ci.tenant_b')::uuid;
+  IF visible_profiles <> 0 THEN
+    RAISE EXCEPTION 'cross-tenant memory became visible';
   END IF;
 
   BEGIN
