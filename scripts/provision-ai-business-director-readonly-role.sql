@@ -21,6 +21,8 @@ $role$;
 ALTER ROLE ai_bd_runtime_readonly
   LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
 
+SET search_path TO ai_business_director, pg_catalog;
+
 REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM ai_bd_runtime_readonly;
 REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM ai_bd_runtime_readonly;
 REVOKE ALL PRIVILEGES ON SCHEMA public FROM ai_bd_runtime_readonly;

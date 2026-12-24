@@ -265,7 +265,7 @@ BEGIN
 END $cycle_immutability$;
 
 CREATE ROLE ai_bd_runtime NOLOGIN NOBYPASSRLS;
-GRANT USAGE ON SCHEMA public TO ai_bd_runtime;
+GRANT USAGE ON SCHEMA ai_business_director TO ai_bd_runtime;
 GRANT SELECT ON tenants, owners TO ai_bd_runtime;
 GRANT SELECT ON tenant_memberships TO ai_bd_runtime;
 GRANT SELECT, INSERT, UPDATE ON business_profiles, integration_instances,

@@ -25,6 +25,7 @@ ALTER ROLE ai_bd_migrator
 DO $database_grants$
 BEGIN
   EXECUTE format('GRANT CONNECT ON DATABASE %I TO ai_bd_migrator', current_database());
+  EXECUTE format('REVOKE CREATE ON DATABASE %I FROM ai_bd_migrator', current_database());
 END
 $database_grants$;
 

@@ -23,6 +23,10 @@ $role$;
 ALTER ROLE ai_bd_bootstrap
   LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS;
 
+SET search_path TO ai_business_director, pg_catalog;
+REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM ai_bd_bootstrap;
+REVOKE ALL PRIVILEGES ON SCHEMA public FROM ai_bd_bootstrap;
+
 DO $database_grants$
 BEGIN
   EXECUTE format('GRANT CONNECT ON DATABASE %I TO ai_bd_bootstrap', current_database());
