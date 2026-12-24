@@ -50,6 +50,8 @@ describe("business cycle history persistence", () => {
     expect(f.events).toHaveLength(2);
     expect(f.events[0]).toMatchObject({ sequence: 1, event: "cycle.started" });
     expect(f.events[1]).toMatchObject({ sequence: 2, summary: "Simulation verified; token=[REDACTED]" });
+    const saved = f.runs[0] as { report: { auditTrail: Array<{ summary: string }> } };
+    expect(saved.report.auditTrail[1].summary).toBe("Simulation verified; token=[REDACTED]");
   });
 
   it("requires the proposal draft to be persisted before linking history", async () => {
