@@ -317,7 +317,7 @@ END $membership$;
 
 SELECT set_config('app.tenant_id', :'tenant_a', true);
 
-DO $
+DO $tenant_rls$
 DECLARE visible_tenants integer;
 DECLARE visible_profiles integer;
 BEGIN
@@ -411,7 +411,7 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN
     NULL;
   END;
-END $$;
+END $tenant_rls$;
 ROLLBACK;
 
 SELECT 'PostgreSQL migrations, financial constraints, immutable records, and tenant RLS passed.' AS result;
