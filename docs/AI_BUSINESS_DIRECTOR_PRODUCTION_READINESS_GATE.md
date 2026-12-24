@@ -28,7 +28,8 @@ Before migrations:
 - create a dedicated migration role with only the required DDL privileges;
 - create a separate runtime role that is not table owner, is not superuser, and has no `BYPASSRLS`; for the first pilot, use the provided SELECT-only role provisioning script;
 - configure only that role's connection string as `AI_BD_RUNTIME_DATABASE_URL`, separately for Preview and Production;
-- keep runtime, migration/bootstrap and site's legacy database credentials separate in Vercel.
+- keep runtime, migration/bootstrap and site's legacy database credentials separate in Vercel;
+- use a temporary, separately controlled bootstrap credential with `BYPASSRLS` only for the one-time first-tenant operation (the bootstrap code must inspect whether any tenant exists); remove that credential and disable the bootstrap flag immediately after successful verification. Never use this credential for normal runtime.
 
 ### 2. Real runtime adapter
 
@@ -42,7 +43,7 @@ Required:
 - keep Basic Auth as the first owner identity source and preserve the pseudonymous subject mapping;
 - apply migrations 012–014 and grant the runtime role `SELECT` on the read-only pilot tables (the runtime role must remain non-owner, `NOINHERIT` and `NOBYPASSRLS`);
 - wire the authorizer into the Owner Console API and UI;
-- enable one-time bootstrap only after database identity, backup and grants are verified;
+- enable one-time bootstrap only after database identity, backup and grants are verified; the bootstrap credential must be separate, temporary and capable of bypassing forced RLS for the guarded first-tenant operation, then be removed;
 - ensure normal runtime SQL executes under the restricted runtime role and transaction-local RLS context.
 
 ### 4. Migration sequence
@@ -66,7 +67,7 @@ Before production schema changes:
 
 1. Separate Preview and Production Neon branches/databases and verify their identities.
 2. Confirm Production database identity and backup/restore.
-3. Provision least-privilege migration/runtime roles and distinct credentials; run `scripts/provision-ai-business-director-readonly-role.sql` on the dedicated database, set the role password in Neon, and set `AI_BD_RUNTIME_DATABASE_URL` only after verifying the restricted role grants.
+3. Provision least-privilege migration/runtime roles and distinct credentials; run `scripts/provision-ai-business-director-readonly-role.sql` on the dedicated database, set the role password in Neon, and set `AI_BD_RUNTIME_DATABASE_URL` only after verifying the restricted role grants. Keep the one-time bootstrap credential separate and remove it after bootstrap.
 4. Confirm the `postgres.js` pool adapter and owner membership authorizer against disposable PostgreSQL under production-equivalent restricted roles.
 5. Keep bootstrap disabled until database identity, backup/restore and runtime grants are verified; the read-only Owner Console API/UI is wired but still awaits a provisioned tenant.
 6. Apply migrations 001–014 to the isolated Preview/test database; run adapter, membership and Owner Console tests under the restricted runtime role.
