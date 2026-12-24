@@ -5,7 +5,9 @@ CREATE POLICY tenant_membership_self_lookup
 ON tenant_memberships
 FOR SELECT
 USING (
-  owner_id IN (
+  status = 'active'
+  AND role = 'owner'
+  AND owner_id IN (
     SELECT id FROM owners
     WHERE external_subject = nullif(current_setting('app.actor_subject', true), '')
   )
