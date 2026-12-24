@@ -50,3 +50,16 @@ CREATE POLICY tenant_isolation ON business_cycle_run_events
   WITH CHECK (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid);
 
 -- Runtime may create/read cycle history; events are append-only.
+
+CREATE FUNCTION reject_business_cycle_history_mutation()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'business cycle history is append-only' USING ERRCODE = '55000';
+END;
+$$;
+CREATE TRIGGER business_cycle_runs_immutable
+  BEFORE UPDATE OR DELETE ON business_cycle_runs
+  FOR EACH ROW EXECUTE FUNCTION reject_business_cycle_history_mutation();
+CREATE TRIGGER business_cycle_run_events_immutable
+  BEFORE UPDATE OR DELETE ON business_cycle_run_events
+  FOR EACH ROW EXECUTE FUNCTION reject_business_cycle_history_mutation();
