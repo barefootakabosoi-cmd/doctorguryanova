@@ -61,7 +61,7 @@ export class PostgresOwnerConsoleReader {
     const tenantId = context.tenantId;
     const forecastLearningService = new PostgresForecastLearningService(new PostgresForecastRepository(this.connection));
 
-    const [proposalRows, executionRows, integrationRows, budgetRows, auditRows, opportunityRows, cycleRunRows, forecastLearning] = await Promise.all([
+    const [proposalRows, executionRows, integrationRows, budgetRows, auditRows, cycleRunRows, opportunityRows, forecastLearning] = await Promise.all([
       this.connection.query<Row>(
         `SELECT id, tenant_id, title, status, created_at, scenarios
          FROM proposals WHERE tenant_id = $1
