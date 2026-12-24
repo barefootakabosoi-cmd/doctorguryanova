@@ -152,7 +152,7 @@ function safeText(value: string | undefined): string | undefined {
   return value
     .replace(/[\x00-\x1f\x7f]/g, " ")
     .replace(/Bearer\s+[^\s,;]+/gi, "Bearer [REDACTED]")
-    .replace(/\b(access_token|refresh_token|client_secret|api[_-]?key|password)\b\s*[:=]\s*[^\s,;]+/gi, "$1=[REDACTED]")
+    .replace(/\b(access_token|refresh_token|token|client_secret|api[_-]?key|password)\b\s*[:=]\s*[^\s,;]+/gi, "$1=[REDACTED]")
     .slice(0, 500);
 }
 
