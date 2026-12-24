@@ -5,17 +5,18 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # CI provisions the same non-superuser/BYPASSRLS migration role required by
 # the production runner, then applies the complete sequence twice to prove
 # checksum validation and idempotent skipping.
-psql -v ON_ERROR_STOP=1 <<'SQL'
-CREATE ROLE ai_bd_migrator
-  LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS
-  PASSWORD 'ci-migrator-password';
-GRANT CONNECT, CREATE ON DATABASE ai_business_director_test TO ai_bd_migrator;
-GRANT USAGE, CREATE ON SCHEMA public TO ai_bd_migrator;
-SQL
+psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-migrator-role.sql"
+psql -v ON_ERROR_STOP=1 -c "ALTER ROLE ai_bd_migrator PASSWORD 'ci-migrator-password'"
 
 export AI_BD_MIGRATION_DATABASE_URL="postgres://ai_bd_migrator:ci-migrator-password@${PGHOST:-localhost}:${PGPORT:-5432}/${PGDATABASE:-ai_business_director_test}"
 bash "$ROOT_DIR/scripts/apply-ai-business-director-migrations.sh"
 bash "$ROOT_DIR/scripts/apply-ai-business-director-migrations.sh"
+
+# Exercise the exact least-privilege role scripts intended for the operator.
+psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-readonly-role.sql"
+psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-bootstrap-role.sql"
+psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/disable-ai-business-director-bootstrap-role.sql"
+psql -v ON_ERROR_STOP=1 -c "DO \\$verify\\$ BEGIN IF (SELECT rolcanlogin OR rolbypassrls FROM pg_roles WHERE rolname = 'ai_bd_bootstrap') THEN RAISE EXCEPTION 'bootstrap role was not disabled'; END IF; END \\$verify\\$"
 
 echo "Checking tenant constraints, financial invariants, immutable records, and RLS"
 
@@ -256,14 +257,6 @@ BEGIN
   END;
 END $cycle_immutability$;
 
-CREATE ROLE ai_bd_runtime_readonly NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
-GRANT USAGE ON SCHEMA public TO ai_bd_runtime_readonly;
-GRANT SELECT ON
-  tenants, owners, tenant_memberships, proposals, action_executions,
-  integration_instances, budgets, budget_reservations, audit_events,
-  business_cycle_runs, business_cycle_run_events, business_opportunities,
-  forecasts, actual_results
-TO ai_bd_runtime_readonly;
 CREATE ROLE ai_bd_runtime NOLOGIN NOBYPASSRLS;
 GRANT USAGE ON SCHEMA public TO ai_bd_runtime;
 GRANT SELECT ON tenants, owners TO ai_bd_runtime;
