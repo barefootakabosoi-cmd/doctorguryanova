@@ -33,7 +33,7 @@ function getDatabaseClient(): DatabaseClient {
  */
 export async function checkBusinessDirectorDatabase(): Promise<void> {
   const sql = getDatabaseClient();
-  const rows = await sql\`SELECT 1 AS director_database_ready\`;
+  const rows = await sql`SELECT 1 AS director_database_ready`;
 
   if (rows[0]?.director_database_ready !== 1) {
     throw new Error("DATABASE_HEALTHCHECK_FAILED");
