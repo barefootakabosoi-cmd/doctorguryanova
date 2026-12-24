@@ -94,3 +94,11 @@ The portable domain foundation and local testable planning/simulation layers can
 - Added a tenant-scoped PostgreSQL forecast repository. It persists forecasts with explicit evidence and assumptions, accepts an actual result only after the forecast horizon and only once, and loads completed forecast/actual pairs for evaluation. Legacy records without evidence or assumptions are counted as excluded.
 - Added tests for tenant boundaries, legal opportunity transitions, forecast evidence, post-horizon observations, duplicate actual prevention, and Owner Console opportunity projection. PostgreSQL CI now applies migration 008 and exercises opportunity RLS with two tenants.
 - No live data providers are connected. Forecast evaluation is descriptive; it does not train a model, guarantee future performance, or trigger business actions.
+
+
+## Owner Console forecast calibration summary
+- The PostgreSQL Owner Console reader now evaluates completed tenant forecasts against persisted actual observations inside the same transaction-bound tenant context.
+- The read model exposes evaluated sample count, MAE, MAPE, prediction-interval coverage, excluded legacy forecast count and explicit limitations; individual forecast observations are not exposed in the dashboard summary.
+- Empty samples remain null/unknown rather than being presented as zero error or 100% accuracy. Missing legacy evidence and zero-valued actuals are disclosed by the evaluation service.
+- Forecast metrics are descriptive only. Small samples are not a reliability guarantee, no model is trained, and no business action is triggered.
+- The read adapter performs tenant-scoped forecast and actual-result queries; the framework-neutral Owner Console validates tenant ownership and metric ranges.
