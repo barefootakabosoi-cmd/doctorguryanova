@@ -1,6 +1,6 @@
 -- Provision the read-only runtime role for the Business Director pilot.
 -- Run only against the verified, dedicated Business Director database after
--- migrations 001–012 have been applied. Do NOT run against the site's database
+-- migrations 001–014 have been applied. Do NOT run against the site's database
 -- until Preview/Production Neon identities and backup/restore have been verified.
 --
 -- This script deliberately does not set a password. Create/set the login secret
