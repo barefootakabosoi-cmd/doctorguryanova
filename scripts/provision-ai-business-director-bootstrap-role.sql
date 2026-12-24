@@ -1,6 +1,6 @@
 -- Provision a short-lived first-tenant bootstrap credential.
 -- Run as the Neon database administrator in the existing site database only after:
---   * Preview/Production database identity is proven separate;
+--   * all `AI_BD_*` credentials are absent from Preview and the Production database identity is verified;
 --   * backup/restore is verified;
 --   * migrations 001–014 are applied and verified.
 --

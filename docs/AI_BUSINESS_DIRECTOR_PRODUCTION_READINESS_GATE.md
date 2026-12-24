@@ -28,8 +28,8 @@ Before migrations:
 - take a provider-level backup/restore point and verify that restore is possible;
 - create a dedicated migration-only role: non-superuser, `BYPASSRLS`, no `CREATEROLE`/`CREATEDB`, no database-level `CREATE`, and `CREATE` only on the isolated `ai_business_director` schema inside the existing site database; it may own only Business Director objects and must never be used by the app runtime;
 - create a separate runtime role that is not table owner, is not superuser, and has no `BYPASSRLS`; for the first pilot, use the provided SELECT-only role provisioning script;
-- configure only that role's connection string as `AI_BD_RUNTIME_DATABASE_URL`, separately for Preview and Production;
-- configure `AI_BD_MIGRATION_DATABASE_URL` only for the controlled migration window, then remove it and set the migration role to `NOLOGIN` while retaining object ownership;
+- configure only that role's connection string as `AI_BD_RUNTIME_DATABASE_URL` in Production; keep the variable absent from Preview;
+- use `AI_BD_MIGRATION_DATABASE_URL` only in the controlled operator migration window, then remove it and run `scripts/disable-ai-business-director-migrator-role.sql` to set the migration role to `NOLOGIN NOBYPASSRLS` while retaining object ownership;
 - keep runtime, migration/bootstrap and site's legacy database credentials separate in Vercel;
 - use a temporary, separately controlled bootstrap credential with `BYPASSRLS` only for the one-time first-tenant operation (the bootstrap code must inspect whether any tenant exists); remove that credential and disable the bootstrap flag immediately after successful verification. Never use this credential for normal runtime.
 

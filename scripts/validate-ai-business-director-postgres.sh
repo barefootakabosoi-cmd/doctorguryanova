@@ -636,3 +636,11 @@ if [[ "$concurrent_reserved" != "60000" ]]; then
   exit 1
 fi
 
+
+# The migration credential is a temporary operator credential, not a runtime role.
+psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/disable-ai-business-director-migrator-role.sql"
+migrator_disabled="$(psql -X -tA -v ON_ERROR_STOP=1 -c "SELECT (NOT rolcanlogin AND NOT rolbypassrls) FROM pg_roles WHERE rolname = 'ai_bd_migrator'")"
+if [[ "$migrator_disabled" != "t" ]]; then
+  echo "Migration role was not disabled after the test." >&2
+  exit 1
+fi
