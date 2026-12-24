@@ -6,12 +6,7 @@ type MembershipRow = {
   tenant_id: string;
   owner_id: string;
   role: string;
-  tenant_status: string;
 };
-
-function isMembershipRole(role: string): role is TenantContext["actor"]["type"] {
-  return role === "owner" || role === "admin" || role === "operator" || role === "analyst" || role === "viewer";
-}
 
 /**
  * Resolves tenant authority exclusively from the authenticated server-side subject.
@@ -36,7 +31,7 @@ implements TenantMembershipAuthorizer<TenantContext> {
       open = true;
       await connection.query("SELECT set_config('app.actor_subject', $1, true)", [this.externalSubject]);
       const result = await connection.query<MembershipRow>(
-        `SELECT m.tenant_id, m.owner_id, m.role, t.status AS tenant_status
+        `SELECT m.tenant_id, m.owner_id, m.role
          FROM tenant_memberships m
          JOIN owners o ON o.id = m.owner_id
          JOIN tenants t ON t.id = m.tenant_id
@@ -55,7 +50,7 @@ implements TenantMembershipAuthorizer<TenantContext> {
           : "BUSINESS_DIRECTOR_TENANT_SELECTION_REQUIRED");
       }
       const membership = result.rows[0];
-      if (!isMembershipRole(membership.role) || membership.role !== "owner") {
+      if (membership.role !== "owner") {
         throw new Error("BUSINESS_DIRECTOR_OWNER_ROLE_REQUIRED");
       }
       await connection.query("COMMIT");
