@@ -36,6 +36,11 @@ describe("PostgresOwnerConsoleReader", () => {
         }], rowCount: 1 };
         if (sql.includes("FROM forecasts")) return { rows: [], rowCount: 0 };
         if (sql.includes("FROM actual_results")) return { rows: [], rowCount: 0 };
+        if (sql.includes("FROM business_cycle_runs")) return { rows: [{
+          id: "run-1", tenant_id: "tenant-a", state: "simulated",
+          generated_at: "2026-12-24T08:00:00.000Z", completed_at: "2026-12-24T08:01:00.000Z",
+          proposal_id: null, selected_candidate_id: "seo-growth", event_count: 3,
+        }], rowCount: 1 };
         if (sql.includes("FROM business_opportunities")) return { rows: [{
           id: "opportunity-1", tenant_id: "tenant-a", title: "Improve qualified enquiries",
           detected_at: "2026-12-20T10:00:00.000Z", status: "observed",
@@ -65,11 +70,12 @@ describe("PostgresOwnerConsoleReader", () => {
       limitMinor: 100000, spentMinor: 20000, committedMinor: 10000,
     });
     expect(result.alerts).toHaveLength(2);
+    expect(result.cycleRuns[0]).toMatchObject({ id: "run-1", state: "simulated", eventCount: 3 });
     expect(result.auditEvents?.[0].eventType).toBe("proposal.reviewed");
     const overview = buildOwnerConsoleOverview(result);
     expect(overview.recentAuditEvents[0].safeSummary).toContain("api_key=[REDACTED]");
     expect(overview.recentAuditEvents[0].safeSummary).not.toContain("secret-value");
-    expect(calls).toHaveLength(8);
+    expect(calls).toHaveLength(9);
     expect(result.forecastLearning).toMatchObject({ evaluatedCount: 0, meanAbsoluteError: null, excludedLegacyForecasts: 0 });
     for (const call of calls) {
       expect(call.sql).toContain("tenant_id = $1");
@@ -100,4 +106,47 @@ describe("PostgresOwnerConsoleReader", () => {
     expect(result.proposals[0].estimatedCostMinor).toBeUndefined();
     expect(result.proposals[0].currency).toBeUndefined();
   });
+  it("loads a tenant-owned cycle detail and ordered event timeline without exposing nested secrets", async () => {
+    const calls: Array<{ sql: string; values?: readonly unknown[] }> = [];
+    const connection = {
+      query: vi.fn(async (sql: string, values?: readonly unknown[]) => {
+        calls.push({ sql, values });
+        if (sql.includes("FROM business_cycle_runs")) return { rows: [{
+          id: "run-1", tenant_id: "tenant-a", state: "simulated",
+          generated_at: "2026-12-24T08:00:00.000Z", completed_at: "2026-12-24T08:01:00.000Z",
+          proposal_id: null, selected_candidate_id: "seo-growth", event_count: 2,
+          report: { auditTrail: [{ summary: "api_key=private-value" }], nested: { note: "Bearer hidden-value" }, executionBoundary: "simulation_only_real_actions_require_central_dispatcher" },
+        }], rowCount: 1 };
+        if (sql.includes("FROM business_cycle_run_events")) return { rows: [
+          { id: "event-1", tenant_id: "tenant-a", run_id: "run-1", sequence: 1, event: "cycle.started", entity_id: "tenant-a", safe_summary: "Started", occurred_at: "2026-12-24T08:00:00.000Z" },
+          { id: "event-2", tenant_id: "tenant-a", run_id: "run-1", sequence: 2, event: "cycle.completed", entity_id: "seo-growth", safe_summary: "Simulated only", occurred_at: "2026-12-24T08:01:00.000Z" },
+        ], rowCount: 2 };
+        throw new Error("Unexpected query");
+      }),
+    } as unknown as SqlConnection;
+    const context = {
+      tenantId: "tenant-a", actor: { type: "owner" }, correlationId: "corr-detail",
+      now: "2026-12-24T08:02:00.000Z",
+    } as TenantContext;
+    const detail = await new PostgresOwnerConsoleReader(connection).readCycleRun(context, "run-1");
+    expect(detail?.events.map(event => event.sequence)).toEqual([1, 2]);
+    expect(detail?.report.auditTrail).toEqual([{ summary: "api_key=[REDACTED]" }]);
+    expect(JSON.stringify(detail?.report)).not.toContain("private-value");
+    expect(JSON.stringify(detail?.report)).not.toContain("hidden-value");
+    expect(calls.every(call => call.values?.[0] === "tenant-a" && call.sql.includes("tenant_id = $1"))).toBe(true);
+  });
+
+  it("returns no cycle detail for a run outside the tenant boundary", async () => {
+    const connection = {
+      query: vi.fn(async () => ({ rows: [], rowCount: 0 })),
+    } as unknown as SqlConnection;
+    const context = {
+      tenantId: "tenant-a", actor: { type: "owner" }, correlationId: "corr-missing",
+      now: "2026-12-24T08:02:00.000Z",
+    } as TenantContext;
+    const detail = await new PostgresOwnerConsoleReader(connection).readCycleRun(context, "foreign-run");
+    expect(detail).toBeNull();
+    expect(connection.query).toHaveBeenCalledTimes(1);
+  });
+
 });
