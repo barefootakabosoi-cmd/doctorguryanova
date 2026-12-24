@@ -1,5 +1,6 @@
 -- Provision a dedicated migration-only role for the Business Director schema.
--- Run as the Neon project/database administrator on the dedicated database.
+-- Run as the Neon project/database administrator in the existing site database.
+-- Only the isolated ai_business_director schema is created for this product.
 -- This role intentionally has BYPASSRLS because migrations include controlled
 -- data backfills on FORCE ROW LEVEL SECURITY tables. It must never be used by
 -- the web runtime and must not be a superuser or role administrator.
@@ -23,11 +24,28 @@ ALTER ROLE ai_bd_migrator
 
 DO $database_grants$
 BEGIN
-  EXECUTE format('GRANT CONNECT, CREATE ON DATABASE %I TO ai_bd_migrator', current_database());
+  EXECUTE format('GRANT CONNECT ON DATABASE %I TO ai_bd_migrator', current_database());
 END
 $database_grants$;
 
-GRANT USAGE, CREATE ON SCHEMA public TO ai_bd_migrator;
+DO $schema$
+DECLARE schema_owner text;
+BEGIN
+  SELECT r.rolname INTO schema_owner
+  FROM pg_namespace n JOIN pg_roles r ON r.oid = n.nspowner
+  WHERE n.nspname = 'ai_business_director';
+
+  IF schema_owner IS NULL THEN
+    EXECUTE 'CREATE SCHEMA ai_business_director AUTHORIZATION ai_bd_migrator';
+  ELSIF schema_owner <> 'ai_bd_migrator' THEN
+    RAISE EXCEPTION 'ai_business_director schema already exists with unexpected owner: %', schema_owner;
+  END IF;
+END
+$schema$;
+
+GRANT USAGE, CREATE ON SCHEMA ai_business_director TO ai_bd_migrator;
+REVOKE CREATE ON SCHEMA public FROM ai_bd_migrator;
+ALTER ROLE ai_bd_migrator SET search_path = ai_business_director, pg_catalog;
 
 DO $verify$
 DECLARE
@@ -40,7 +58,10 @@ BEGIN
   WHERE rolname = 'ai_bd_migrator';
 
   IF role_row.rolsuper OR role_row.rolcreatedb OR role_row.rolcreaterole
-     OR role_row.rolinherit OR NOT role_row.rolbypassrls OR NOT role_row.rolcanlogin THEN
+     OR role_row.rolinherit OR NOT role_row.rolbypassrls OR NOT role_row.rolcanlogin
+     OR has_database_privilege('ai_bd_migrator', current_database(), 'CREATE')
+     OR has_schema_privilege('ai_bd_migrator', 'public', 'CREATE')
+     OR NOT has_schema_privilege('ai_bd_migrator', 'ai_business_director', 'CREATE') THEN
     RAISE EXCEPTION 'ai_bd_migrator has unsafe role attributes';
   END IF;
 

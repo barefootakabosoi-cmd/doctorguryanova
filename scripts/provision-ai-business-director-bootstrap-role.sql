@@ -1,5 +1,5 @@
 -- Provision a short-lived first-tenant bootstrap credential.
--- Run as the Neon database administrator only after:
+-- Run as the Neon database administrator in the existing site database only after:
 --   * Preview/Production database identity is proven separate;
 --   * backup/restore is verified;
 --   * migrations 001–014 are applied and verified.
@@ -29,7 +29,8 @@ BEGIN
 END
 $database_grants$;
 
-GRANT USAGE ON SCHEMA public TO ai_bd_bootstrap;
+GRANT USAGE ON SCHEMA ai_business_director TO ai_bd_bootstrap;
+ALTER ROLE ai_bd_bootstrap SET search_path = ai_business_director, pg_catalog;
 GRANT SELECT ON tenants TO ai_bd_bootstrap;
 GRANT SELECT (id) ON owners TO ai_bd_bootstrap;
 GRANT INSERT ON tenants, owners, tenant_memberships, business_profiles TO ai_bd_bootstrap;
@@ -59,7 +60,7 @@ BEGIN
   FROM pg_class c
   JOIN pg_namespace n ON n.oid = c.relnamespace
   JOIN pg_roles r ON r.oid = c.relowner
-  WHERE n.nspname = 'public'
+  WHERE n.nspname = 'ai_business_director'
     AND c.relkind IN ('r','p')
     AND r.rolname = 'ai_bd_bootstrap';
 
@@ -67,19 +68,19 @@ BEGIN
     RAISE EXCEPTION 'ai_bd_bootstrap must not inherit roles or own tables';
   END IF;
 
-  IF NOT has_table_privilege('ai_bd_bootstrap', 'public.tenants', 'SELECT')
-     OR NOT has_table_privilege('ai_bd_bootstrap', 'public.tenants', 'INSERT')
-     OR has_table_privilege('ai_bd_bootstrap', 'public.tenants', 'UPDATE')
-     OR has_table_privilege('ai_bd_bootstrap', 'public.tenants', 'DELETE')
-     OR NOT has_table_privilege('ai_bd_bootstrap', 'public.owners', 'INSERT')
-     OR has_table_privilege('ai_bd_bootstrap', 'public.owners', 'UPDATE')
-     OR has_table_privilege('ai_bd_bootstrap', 'public.owners', 'DELETE')
-     OR NOT has_table_privilege('ai_bd_bootstrap', 'public.tenant_memberships', 'INSERT')
-     OR has_table_privilege('ai_bd_bootstrap', 'public.tenant_memberships', 'UPDATE')
-     OR has_table_privilege('ai_bd_bootstrap', 'public.tenant_memberships', 'DELETE')
-     OR NOT has_table_privilege('ai_bd_bootstrap', 'public.business_profiles', 'INSERT')
-     OR has_table_privilege('ai_bd_bootstrap', 'public.business_profiles', 'UPDATE')
-     OR has_table_privilege('ai_bd_bootstrap', 'public.business_profiles', 'DELETE') THEN
+  IF NOT has_table_privilege('ai_bd_bootstrap', 'ai_business_director.tenants', 'SELECT')
+     OR NOT has_table_privilege('ai_bd_bootstrap', 'ai_business_director.tenants', 'INSERT')
+     OR has_table_privilege('ai_bd_bootstrap', 'ai_business_director.tenants', 'UPDATE')
+     OR has_table_privilege('ai_bd_bootstrap', 'ai_business_director.tenants', 'DELETE')
+     OR NOT has_table_privilege('ai_bd_bootstrap', 'ai_business_director.owners', 'INSERT')
+     OR has_table_privilege('ai_bd_bootstrap', 'ai_business_director.owners', 'UPDATE')
+     OR has_table_privilege('ai_bd_bootstrap', 'ai_business_director.owners', 'DELETE')
+     OR NOT has_table_privilege('ai_bd_bootstrap', 'ai_business_director.tenant_memberships', 'INSERT')
+     OR has_table_privilege('ai_bd_bootstrap', 'ai_business_director.tenant_memberships', 'UPDATE')
+     OR has_table_privilege('ai_bd_bootstrap', 'ai_business_director.tenant_memberships', 'DELETE')
+     OR NOT has_table_privilege('ai_bd_bootstrap', 'ai_business_director.business_profiles', 'INSERT')
+     OR has_table_privilege('ai_bd_bootstrap', 'ai_business_director.business_profiles', 'UPDATE')
+     OR has_table_privilege('ai_bd_bootstrap', 'ai_business_director.business_profiles', 'DELETE') THEN
     RAISE EXCEPTION 'ai_bd_bootstrap grants exceed the first-tenant operation';
   END IF;
 END

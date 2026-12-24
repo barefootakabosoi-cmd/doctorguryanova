@@ -13,6 +13,7 @@ bash "$ROOT_DIR/scripts/apply-ai-business-director-migrations.sh"
 bash "$ROOT_DIR/scripts/apply-ai-business-director-migrations.sh"
 
 # Exercise the exact least-privilege role scripts intended for the operator.
+psql -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS public.ai_bd_site_canary (secret text NOT NULL)"
 psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-readonly-role.sql"
 psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-bootstrap-role.sql"
 psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/disable-ai-business-director-bootstrap-role.sql"
@@ -21,6 +22,8 @@ if [[ "$bootstrap_disabled" != "t" ]]; then
   echo "Bootstrap role was not disabled after the test." >&2
   exit 1
 fi
+
+export PGOPTIONS="-c search_path=ai_business_director,pg_catalog"
 
 echo "Checking tenant constraints, financial invariants, immutable records, and RLS"
 
@@ -452,6 +455,7 @@ SELECT set_config('app.tenant_id', '', true);
 SELECT set_config('app.actor_subject', 'ci-owner-a', true);
 DO $readonly$
 DECLARE visible_owners integer;
+DECLARE canary_select boolean;
 DECLARE visible_memberships integer;
 DECLARE visible_proposals integer;
 DECLARE resolved_memberships integer;
@@ -494,16 +498,22 @@ BEGIN
     RAISE EXCEPTION 'read-only runtime unexpectedly sees proposals in empty test tenant';
   END IF;
 
-  IF NOT has_table_privilege(current_user, 'public.proposals', 'SELECT')
-     OR has_table_privilege(current_user, 'public.proposals', 'INSERT')
-     OR has_table_privilege(current_user, 'public.proposals', 'UPDATE')
-     OR has_table_privilege(current_user, 'public.proposals', 'DELETE') THEN
+  SELECT has_table_privilege(current_user, 'public.ai_bd_site_canary', 'SELECT') INTO canary_select;
+  IF canary_select OR has_schema_privilege(current_user, 'public', 'CREATE') THEN
+    RAISE EXCEPTION 'runtime role must not read or create objects in the site public schema';
+  END IF;
+
+  IF NOT has_table_privilege(current_user, 'ai_business_director.proposals', 'SELECT')
+     OR has_table_privilege(current_user, 'ai_business_director.proposals', 'INSERT')
+     OR has_table_privilege(current_user, 'ai_business_director.proposals', 'UPDATE')
+     OR has_table_privilege(current_user, 'ai_business_director.proposals', 'DELETE') THEN
     RAISE EXCEPTION 'pilot runtime role must be SELECT-only';
   END IF;
 END $readonly$;
 ROLLBACK;
 
-SELECT 'PostgreSQL migrations, financial constraints, immutable records, tenant RLS and read-only role passed.' AS result;
+SELECT 'PostgreSQL migrations, schema isolation, financial constraints, immutable records, tenant RLS and read-only role passed.' AS result;
+DROP TABLE IF EXISTS public.ai_bd_site_canary;
 SQL
 
 # Concurrent reservation simulation: two 60,000 requests compete for one

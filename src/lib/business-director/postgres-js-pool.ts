@@ -24,6 +24,13 @@ export class PostgresJsPool implements SqlPool {
   async connect(): Promise<SqlConnection> {
     const reserved = await this.client.reserve() as unknown as ReservedConnection;
     let released = false;
+    try {
+      // The runtime role is scoped to the director schema; never resolve site tables.
+      await reserved.unsafe("SET search_path TO ai_business_director, pg_catalog");
+    } catch (error) {
+      reserved.release();
+      throw error;
+    }
 
     return {
       query: async <Row = Record<string, unknown>>(

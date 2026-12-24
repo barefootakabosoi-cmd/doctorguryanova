@@ -1,7 +1,6 @@
 -- Provision the read-only runtime role for the Business Director pilot.
--- Run only against the verified, dedicated Business Director database after
--- migrations 001–014 have been applied. Do NOT run against the site's database
--- until Preview/Production Neon identities and backup/restore have been verified.
+-- Run against the existing site database only after the isolated
+-- ai_business_director schema and migrations 001–014 have been verified.
 --
 -- This script deliberately does not set a password. Create/set the login secret
 -- for ai_bd_runtime_readonly in the Neon dashboard, then store its connection
@@ -31,7 +30,8 @@ BEGIN
 END
 $database_grants$;
 
-GRANT USAGE ON SCHEMA public TO ai_bd_runtime_readonly;
+GRANT USAGE ON SCHEMA ai_business_director TO ai_bd_runtime_readonly;
+ALTER ROLE ai_bd_runtime_readonly SET search_path = ai_business_director, pg_catalog;
 
 GRANT SELECT ON
   tenants,
@@ -81,7 +81,7 @@ BEGIN
   FROM pg_class c
   JOIN pg_namespace n ON n.oid = c.relnamespace
   JOIN pg_roles r ON r.oid = c.relowner
-  WHERE n.nspname = 'public'
+  WHERE n.nspname = 'ai_business_director'
     AND c.relkind IN ('r','p')
     AND r.rolname = 'ai_bd_runtime_readonly';
 
@@ -98,7 +98,7 @@ BEGIN
     'forecasts','actual_results'
   ]) AS required(table_name)
   LEFT JOIN pg_class c ON c.relname = required.table_name
-  LEFT JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+  LEFT JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'ai_business_director'
   WHERE n.oid IS NULL OR NOT c.relrowsecurity;
 
   IF missing_rls IS NOT NULL THEN
@@ -114,16 +114,16 @@ BEGIN
       'forecasts','actual_results'
     ]) AS required(table_name)
     WHERE NOT has_table_privilege(
-      'ai_bd_runtime_readonly', format('public.%I', required.table_name), 'SELECT'
+      'ai_bd_runtime_readonly', format('ai_business_director.%I', required.table_name), 'SELECT'
     )
        OR has_table_privilege(
-      'ai_bd_runtime_readonly', format('public.%I', required.table_name), 'INSERT'
+      'ai_bd_runtime_readonly', format('ai_business_director.%I', required.table_name), 'INSERT'
     )
        OR has_table_privilege(
-      'ai_bd_runtime_readonly', format('public.%I', required.table_name), 'UPDATE'
+      'ai_bd_runtime_readonly', format('ai_business_director.%I', required.table_name), 'UPDATE'
     )
        OR has_table_privilege(
-      'ai_bd_runtime_readonly', format('public.%I', required.table_name), 'DELETE'
+      'ai_bd_runtime_readonly', format('ai_business_director.%I', required.table_name), 'DELETE'
     )
   ) THEN
     RAISE EXCEPTION 'read-only privilege verification failed for one or more runtime tables';
