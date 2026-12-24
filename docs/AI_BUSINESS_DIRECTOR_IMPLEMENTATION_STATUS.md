@@ -102,3 +102,12 @@ The portable domain foundation and local testable planning/simulation layers can
 - Empty samples remain null/unknown rather than being presented as zero error or 100% accuracy. Missing legacy evidence and zero-valued actuals are disclosed by the evaluation service.
 - Forecast metrics are descriptive only. Small samples are not a reliability guarantee, no model is trained, and no business action is triggered.
 - The read adapter performs tenant-scoped forecast and actual-result queries; the framework-neutral Owner Console validates tenant ownership and metric ranges.
+
+
+## Durable business cycle history
+- Migration 009 adds tenant-isolated `business_cycle_runs` snapshots and append-only ordered `business_cycle_run_events`, both protected by forced PostgreSQL RLS.
+- The portable core exposes a `BusinessCycleRunRepository` port; the PostgreSQL adapter supports tenant-scoped create/get/list and append/list timeline events.
+- Cycle history persistence records the complete decision report, selected candidate, optional already-persisted draft proposal link, and ordered safe audit timeline. A proposal must be persisted first; history persistence cannot approve it.
+- Cycle snapshots are immutable at the adapter contract level (create-only; no update/delete methods), report payloads are capped at 1 MiB, event summaries are sanitized and capped, and event ordering is explicit.
+- The history distinguishes recommendations and local simulations from real provider execution. It does not record simulations as actual business outcomes and cannot dispatch actions.
+- PostgreSQL CI seeds a cycle and timeline event and checks tenant RLS isolation. Real approval/execution/result linkage remains a later integration stage behind the central dispatcher and owner approval controls.
