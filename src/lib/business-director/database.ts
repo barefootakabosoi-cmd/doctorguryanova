@@ -1,11 +1,10 @@
-import postgres from "postgres";
+import { createPostgresJsPool } from "./postgres-js-pool";
+import type { SqlPool } from "../../../packages/ai-business-director-postgres/src/sql";
 
-type DatabaseClient = ReturnType<typeof postgres>;
+let pool: SqlPool | undefined;
 
-let client: DatabaseClient | undefined;
-
-function getDatabaseClient(): DatabaseClient {
-  if (client) return client;
+function getDatabasePool(): SqlPool {
+  if (pool) return pool;
 
   const connectionString = [
     process.env.DATABASE_URL,
@@ -17,25 +16,32 @@ function getDatabaseClient(): DatabaseClient {
     throw new Error("DATABASE_URL_NOT_CONFIGURED");
   }
 
-  client = postgres(connectionString, {
+  pool = createPostgresJsPool(connectionString, {
     max: 2,
     connect_timeout: 5,
     idle_timeout: 5,
     prepare: false,
-  });
+  }).pool;
 
-  return client;
+  return pool;
 }
 
 /**
  * Read-only connectivity probe. This intentionally does not run migrations,
- * create tenants, or inspect business/patient data.
+ * create tenants, or inspect business/patient data. It exercises the same
+ * transaction-capable SQL adapter used by the tenant persistence layer.
  */
 export async function checkBusinessDirectorDatabase(): Promise<void> {
-  const sql = getDatabaseClient();
-  const rows = await sql`SELECT 1 AS director_database_ready`;
+  const connection = await getDatabasePool().connect();
+  try {
+    const result = await connection.query<{ director_database_ready: number }>(
+      "SELECT 1 AS director_database_ready",
+    );
 
-  if (rows[0]?.director_database_ready !== 1) {
-    throw new Error("DATABASE_HEALTHCHECK_FAILED");
+    if (result.rows[0]?.director_database_ready !== 1) {
+      throw new Error("DATABASE_HEALTHCHECK_FAILED");
+    }
+  } finally {
+    connection.release();
   }
 }
