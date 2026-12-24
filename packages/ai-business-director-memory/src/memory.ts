@@ -17,7 +17,7 @@ function safeContent(value: unknown, depth = 0): boolean {
       !sensitiveKey.test(key) && safeContent(item, depth + 1));
   }
   if (typeof value === "string") return value.length <= 8000 && !/\bBearer\s+[A-Za-z0-9._~-]+/i.test(value);
-  return value === null || typeof value === "number" || typeof value === "boolean";
+  return value === null || (typeof value === "number" && Number.isFinite(value)) || typeof value === "boolean";
 }
 function validIso(value: string): boolean {
   return Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
