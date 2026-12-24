@@ -25,6 +25,12 @@ ALTER ROLE ai_bd_runtime_readonly
 REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM ai_bd_runtime_readonly;
 REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM ai_bd_runtime_readonly;
 REVOKE ALL PRIVILEGES ON SCHEMA public FROM ai_bd_runtime_readonly;
+DO $database_grants$
+BEGIN
+  EXECUTE format('GRANT CONNECT ON DATABASE %I TO ai_bd_runtime_readonly', current_database());
+END
+$database_grants$;
+
 GRANT USAGE ON SCHEMA public TO ai_bd_runtime_readonly;
 
 GRANT SELECT ON
