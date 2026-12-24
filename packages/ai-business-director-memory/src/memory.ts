@@ -45,7 +45,7 @@ export class PostgresTenantMemoryStore {
       throw new Error("unsafe_memory_content");
     }
     const content = JSON.stringify(record.content);
-    if (content.length > 65536) throw new Error("memory_content_too_large");
+    if (new TextEncoder().encode(content).byteLength > 65536) throw new Error("memory_content_too_large");
     await this.db.query(
       `INSERT INTO memory_records
        (id,tenant_id,memory_type,content,source_reference,confidence,observed_at,expires_at)
