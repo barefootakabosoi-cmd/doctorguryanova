@@ -225,7 +225,7 @@ INSERT INTO business_cycle_runs
 VALUES
   (:'tenant_a'::uuid,gen_random_uuid(),'simulated',now(),now(),'ci-candidate',
    '{"executionBoundary":"simulation_only_real_actions_require_central_dispatcher"}'::jsonb)
-RETURNING id AS cycle_run_a \\gset
+RETURNING id AS cycle_run_a \gset
 
 INSERT INTO business_cycle_run_events
   (tenant_id,run_id,id,sequence,event,entity_id,safe_summary,occurred_at)
