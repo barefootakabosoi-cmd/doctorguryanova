@@ -218,6 +218,13 @@ BEGIN
   EXCEPTION WHEN SQLSTATE '55000' THEN
     NULL;
   END;
+  BEGIN
+    UPDATE business_cycle_run_events SET safe_summary = 'tampered'
+    WHERE tenant_id = (SELECT id FROM tenants WHERE slug = 'ci-tenant-a');
+    RAISE EXCEPTION 'cycle history event mutation was not rejected';
+  EXCEPTION WHEN SQLSTATE '55000' THEN
+    NULL;
+  END;
 END $$;
 
 INSERT INTO business_cycle_runs
