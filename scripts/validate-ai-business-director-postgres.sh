@@ -16,7 +16,8 @@ for migration in \
   009_business_cycle_history.sql \
   010_durable_jobs.sql \
   011_memory_retention_guards.sql \
-  012_membership_self_lookup.sql
+  012_membership_self_lookup.sql \
+  013_owner_self_lookup.sql
 do
   echo "Applying $migration"
   psql -v ON_ERROR_STOP=1 -f "$MIGRATIONS_DIR/$migration"
@@ -261,6 +262,14 @@ BEGIN
   END;
 END $cycle_immutability$;
 
+CREATE ROLE ai_bd_runtime_readonly NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+GRANT USAGE ON SCHEMA public TO ai_bd_runtime_readonly;
+GRANT SELECT ON
+  tenants, owners, tenant_memberships, proposals, action_executions,
+  integration_instances, budgets, budget_reservations, audit_events,
+  business_cycle_runs, business_cycle_run_events, business_opportunities,
+  forecasts, actual_results
+TO ai_bd_runtime_readonly;
 CREATE ROLE ai_bd_runtime NOLOGIN NOBYPASSRLS;
 GRANT USAGE ON SCHEMA public TO ai_bd_runtime;
 GRANT SELECT ON tenants, owners TO ai_bd_runtime;
@@ -286,6 +295,20 @@ DO $membership$
 DECLARE own_memberships integer;
 DECLARE other_memberships integer;
 BEGIN
+  SELECT count(*) INTO own_memberships
+  FROM owners
+  WHERE external_subject = 'ci-owner-a';
+  IF own_memberships <> 1 THEN
+    RAISE EXCEPTION 'owner self-lookup should expose only its own owner record';
+  END IF;
+
+  SELECT count(*) INTO other_memberships
+  FROM owners
+  WHERE external_subject = 'ci-owner-b';
+  IF other_memberships <> 0 THEN
+    RAISE EXCEPTION 'owner self-lookup leaked another owner record';
+  END IF;
+
   SELECT count(*) INTO own_memberships
   FROM tenant_memberships m JOIN owners o ON o.id = m.owner_id
   WHERE o.external_subject = 'ci-owner-a' AND m.tenant_id = current_setting('ci.tenant_b')::uuid;
@@ -416,7 +439,41 @@ BEGIN
 END $tenant_rls$;
 ROLLBACK;
 
-SELECT 'PostgreSQL migrations, financial constraints, immutable records, and tenant RLS passed.' AS result;
+-- Verify the pilot runtime role is SELECT-only and still subject to RLS.
+BEGIN;
+SET LOCAL ROLE ai_bd_runtime_readonly;
+SELECT set_config('app.tenant_id', (SELECT id::text FROM tenants WHERE slug = 'ci-tenant-a'), true);
+SELECT set_config('app.actor_subject', 'ci-owner-a', true);
+DO $readonly$
+DECLARE visible_owners integer;
+DECLARE visible_memberships integer;
+DECLARE visible_proposals integer;
+BEGIN
+  SELECT count(*) INTO visible_owners FROM owners;
+  IF visible_owners <> 1 THEN
+    RAISE EXCEPTION 'read-only runtime must see only its own owner record, saw %', visible_owners;
+  END IF;
+
+  SELECT count(*) INTO visible_memberships FROM tenant_memberships;
+  IF visible_memberships <> 1 THEN
+    RAISE EXCEPTION 'read-only runtime must see only its own tenant membership, saw %', visible_memberships;
+  END IF;
+
+  SELECT count(*) INTO visible_proposals FROM proposals;
+  IF visible_proposals <> 0 THEN
+    RAISE EXCEPTION 'read-only runtime unexpectedly sees proposals in empty test tenant';
+  END IF;
+
+  IF NOT has_table_privilege(current_user, 'public.proposals', 'SELECT')
+     OR has_table_privilege(current_user, 'public.proposals', 'INSERT')
+     OR has_table_privilege(current_user, 'public.proposals', 'UPDATE')
+     OR has_table_privilege(current_user, 'public.proposals', 'DELETE') THEN
+    RAISE EXCEPTION 'pilot runtime role must be SELECT-only';
+  END IF;
+END $readonly$;
+ROLLBACK;
+
+SELECT 'PostgreSQL migrations, financial constraints, immutable records, tenant RLS and read-only role passed.' AS result;
 SQL
 
 # Concurrent reservation simulation: two 60,000 requests compete for one
