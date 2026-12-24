@@ -451,13 +451,14 @@ ROLLBACK;
 -- Verify the pilot runtime role is SELECT-only and still subject to RLS.
 BEGIN;
 SET LOCAL ROLE ai_bd_runtime_readonly;
-SELECT set_config('app.tenant_id', current_setting('ci.tenant_a'), true);
+SELECT set_config('app.tenant_id', '', true);
 SELECT set_config('app.actor_subject', 'ci-owner-a', true);
 DO $readonly$
 DECLARE visible_owners integer;
 DECLARE visible_memberships integer;
 DECLARE visible_proposals integer;
 DECLARE resolved_memberships integer;
+DECLARE visible_tenants integer;
 BEGIN
   SELECT count(*) INTO visible_owners FROM owners;
   IF visible_owners <> 1 THEN
@@ -479,10 +480,17 @@ BEGIN
     RAISE EXCEPTION 'read-only runtime could not resolve its active owner membership';
   END IF;
 
+  SELECT count(*) INTO visible_tenants FROM tenants;
+  IF visible_tenants <> 1 THEN
+    RAISE EXCEPTION 'read-only runtime must discover only its own active tenant, saw %', visible_tenants;
+  END IF;
+
   SELECT count(*) INTO visible_memberships FROM tenant_memberships;
   IF visible_memberships <> 1 THEN
     RAISE EXCEPTION 'read-only runtime must see only its own tenant membership, saw %', visible_memberships;
   END IF;
+
+  PERFORM set_config('app.tenant_id', current_setting('ci.tenant_a'), true);
 
   SELECT count(*) INTO visible_proposals FROM proposals;
   IF visible_proposals <> 0 THEN
