@@ -283,6 +283,7 @@ GRANT SELECT, INSERT, UPDATE ON business_profiles, integration_instances,
 GRANT SELECT, INSERT ON budget_ledger, audit_events, business_cycle_run_events TO ai_bd_runtime;
 GRANT DELETE ON memory_records TO ai_bd_runtime;
 
+SELECT set_config('ci.tenant_a', :'tenant_a', false);
 SELECT set_config('ci.tenant_b', :'tenant_b', false);
 
 BEGIN;
@@ -442,7 +443,7 @@ ROLLBACK;
 -- Verify the pilot runtime role is SELECT-only and still subject to RLS.
 BEGIN;
 SET LOCAL ROLE ai_bd_runtime_readonly;
-SELECT set_config('app.tenant_id', (SELECT id::text FROM tenants WHERE slug = 'ci-tenant-a'), true);
+SELECT set_config('app.tenant_id', current_setting('ci.tenant_a'), true);
 SELECT set_config('app.actor_subject', 'ci-owner-a', true);
 DO $readonly$
 DECLARE visible_owners integer;
