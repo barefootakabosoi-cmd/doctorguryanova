@@ -45,8 +45,8 @@ Pull request: Draft PR #2. No merge or production deployment is authorized by th
 2. **Durable OAuth callback runtime**: PostgreSQL-backed atomic authorization session store, HTTPS callback route, trusted authenticated owner session, rate limits and provider-specific token exchange/refresh/revoke.
 3. **Live provider adapters**: Yandex Webmaster, Search Console, Metrica, Direct, restaurant POS/reservations, ticketing providers. Every adapter needs official API documentation, scopes, account/property binding, pagination, rate limits and integration tests.
 4. **Owner-facing application**: actual mobile-first screens, server routes, authentication/RBAC, approval commands, policy/budget management and audit browsing. The Owner Console currently supplies read-model contracts, not a deployed UI.
-5. **Worker and scheduler runtime**: durable job queue, leases, bounded retries, dead-letter handling, stale execution recovery and reconciliation worker.
-6. **Model orchestration**: provider-independent AI Gateway, model selection, prompt/version registry, structured outputs, evaluation, token/cost budgets and prompt-injection isolation. Current domain engines are deterministic and do not call an LLM.
+5. **Deployed scheduler/worker operations**: the tenant-scoped durable PostgreSQL queue, leases, bounded retries, dead-letter state, expired-lease recovery and one-job worker invocation now exist. A protected cron endpoint/worker deployment, lease heartbeat in the host, dead-letter UI, global scheduling service and production runbooks remain host infrastructure work.
+6. **Live model operations**: the provider-neutral Model Gateway contract, owner model allow-list, structured output validation, tenant budget reservation/settlement and ambiguous-outcome reservation handling now exist. No live model adapter, production budget ledger adapter, prompt registry UI, evaluation dataset, model failover or provider credentials are connected.
 7. **Persistent Memory & Learning loop**: durable tenant-scoped memory stores, retention/forgetting policies, provenance and approved use of forecast calibration. Forecast evaluation primitives exist, but no autonomous learning is enabled.
 8. **Operational deployment and observability**: monitoring, alerting, tracing, backup/restore drills, incident procedures and production security review.
 9. **Multi-tenant validation**: independent pilot tenants with separate data, credentials, permissions, budgets and histories, including negative isolation tests across all future adapters.
@@ -114,3 +114,20 @@ The portable domain foundation and local testable planning/simulation layers can
 - The Owner Console PostgreSQL read adapter now returns the 20 most recent cycle summaries with state, timestamps, proposal/candidate references and event counts, and can load a tenant-scoped detail snapshot with its ordered timeline.
 - Cycle history list/detail reads apply explicit tenant predicates alongside forced RLS; cross-tenant IDs return no detail. The framework-neutral overview sorts recent runs and validates timestamps/event counts.
 - PostgreSQL CI seeds a cycle and timeline event and checks tenant RLS isolation. Real approval/execution/result linkage remains a later integration stage behind the central dispatcher and owner approval controls.
+
+
+## Durable jobs and model gateway foundation (24 December 2026)
+- Migration 010 adds a tenant-isolated durable job queue with bounded JSON payloads, unique tenant/dedupe keys, lease fields, attempt ceilings, retry/dead-letter states and forced RLS.
+- `PostgresTenantJobQueue` requires a connection already inside the trusted tenant unit of work. It uses row-lock-safe `SKIP LOCKED` claiming, lease-owner compare-and-set completion/failure, expired-lease recovery and bounded exponential retry.
+- Worker runtime handles one job per invocation, accepts cancellation, sanitizes failure codes and never stores raw provider exceptions. Handlers must be idempotent and all external writes still pass through the central Action Dispatcher.
+- PostgreSQL CI applies migration 010 and seeds two tenants' jobs to verify tenant RLS isolation.
+- Model Gateway defines provider/model allow-lists, tenant-bound task and prompt versions, separation of trusted instructions from untrusted context, runtime output validation, pre-call cost reservation and post-response settlement.
+- Actual provider cost is settled before output validation. Ambiguous provider or settlement outcomes retain the reservation for reconciliation rather than incorrectly releasing it.
+- Tests cover model allow-list, budget gates, malformed output, cost ceilings and ambiguous outcomes; queue tests cover tenant binding, lease bounds and SQL row-lock claiming.
+
+## Remaining hard boundary before a live pilot
+- The queue is a persistence/runtime primitive, not a deployed cron or worker service. No global cross-tenant queue bypass is provided.
+- No production secrets vault/KMS, OAuth callback route/session store, token refresh/revocation service, live data provider adapters, live model provider or production model-budget ledger adapter exists yet.
+- No actual Owner Console web UI, authentication/approval screens, job dashboard or operational monitoring/alerting deployment exists yet.
+- Therefore the repository is ready for an offline acceptance and staged integration review, but it is not yet a turnkey production SaaS or a connected doctor-site pilot. The next step is a deliberately read-only host integration after owner review, not enabling automatic execution.
+- Doctor pilot boundaries and phased connection plan: `docs/AI_BUSINESS_DIRECTOR_DOCTOR_PILOT_READINESS.md`.
