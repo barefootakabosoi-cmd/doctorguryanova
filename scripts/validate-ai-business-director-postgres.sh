@@ -12,7 +12,8 @@ for migration in \
   005_tenant_execution_control.sql \
   006_budget_policy_attribution.sql \
   007_integration_lifecycle.sql \
-  008_opportunities_and_forecast_evidence.sql
+  008_opportunities_and_forecast_evidence.sql \
+  009_business_cycle_history.sql
 do
   echo "Applying $migration"
   psql -v ON_ERROR_STOP=1 -f "$MIGRATIONS_DIR/$migration"
@@ -227,8 +228,9 @@ GRANT SELECT, INSERT, UPDATE ON business_profiles, integration_instances,
   permission_policies, budgets, proposals, approvals, business_actions,
   action_executions, forecasts, actual_results, memory_records,
   budget_reservations, tenant_execution_controls,
-  integration_connection_lifecycle, business_opportunities TO ai_bd_runtime;
-GRANT SELECT, INSERT ON budget_ledger, audit_events TO ai_bd_runtime;
+  integration_connection_lifecycle, business_opportunities,
+  business_cycle_runs TO ai_bd_runtime;
+GRANT SELECT, INSERT ON budget_ledger, audit_events, business_cycle_run_events TO ai_bd_runtime;
 
 SELECT set_config('ci.tenant_b', :'tenant_b', false);
 
@@ -260,6 +262,11 @@ BEGIN
     RAISE EXCEPTION 'opportunity RLS leak: expected 1 row, saw %', visible_profiles;
   END IF;
 
+  SELECT count(*) INTO visible_profiles FROM business_cycle_runs;
+  IF visible_profiles <> 0 THEN
+    RAISE EXCEPTION 'cycle history unexpectedly visible without a run';
+  END IF;
+
   SELECT count(*) INTO visible_profiles
   FROM business_profiles
   WHERE tenant_id = current_setting('ci.tenant_b')::uuid;
@@ -279,6 +286,13 @@ BEGIN
   WHERE tenant_id = current_setting('ci.tenant_b')::uuid;
   IF visible_profiles <> 0 THEN
     RAISE EXCEPTION 'cross-tenant opportunity became visible';
+  END IF;
+
+  SELECT count(*) INTO visible_profiles
+  FROM business_cycle_runs
+  WHERE tenant_id = current_setting('ci.tenant_b')::uuid;
+  IF visible_profiles <> 0 THEN
+    RAISE EXCEPTION 'cross-tenant cycle history became visible';
   END IF;
 
   BEGIN
