@@ -68,6 +68,15 @@ export interface OwnerConsoleAlert extends TenantOwned {
   resolved: boolean;
 }
 
+export interface OwnerConsoleForecastLearning extends TenantOwned {
+  evaluatedCount: number;
+  meanAbsoluteError: number | null;
+  meanAbsolutePercentageError: number | null;
+  intervalCoverage: number | null;
+  excludedLegacyForecasts: number;
+  limitations: string[];
+}
+
 export interface OwnerConsoleInput {
   tenantId: string;
   generatedAt: string;
@@ -78,6 +87,7 @@ export interface OwnerConsoleInput {
   budgets: OwnerConsoleBudget[];
   alerts: OwnerConsoleAlert[];
   auditEvents?: OwnerConsoleAuditEvent[];
+  forecastLearning?: OwnerConsoleForecastLearning;
 }
 
 export interface OwnerConsoleOverview {
@@ -99,6 +109,7 @@ export interface OwnerConsoleOverview {
   budgets: Array<OwnerConsoleBudget & { remainingMinor: number; overcommitted: boolean }>;
   alerts: OwnerConsoleAlert[];
   recentAuditEvents: OwnerConsoleAuditEvent[];
+  forecastLearning?: OwnerConsoleForecastLearning;
   dataQuality: {
     complete: boolean;
     warnings: string[];
@@ -141,10 +152,29 @@ export function buildOwnerConsoleOverview(input: OwnerConsoleInput): OwnerConsol
     ["budget", input.budgets],
     ["alert", input.alerts],
     ["audit event", input.auditEvents ?? []],
+    ...(input.forecastLearning ? [["forecast learning", [input.forecastLearning]] as [string, TenantOwned[]]] : []),
   ];
   for (const [label, rows] of collections) assertTenant(input.tenantId, rows, label);
 
   const warnings: string[] = [];
+  if (input.forecastLearning) {
+    const learning = input.forecastLearning;
+    if (!Number.isSafeInteger(learning.evaluatedCount) || learning.evaluatedCount < 0 ||
+        !Number.isSafeInteger(learning.excludedLegacyForecasts) || learning.excludedLegacyForecasts < 0) {
+      throw new Error("Forecast learning counts must be non-negative integers.");
+    }
+    for (const [label, value] of [
+      ["mean absolute error", learning.meanAbsoluteError],
+      ["mean absolute percentage error", learning.meanAbsolutePercentageError],
+      ["interval coverage", learning.intervalCoverage],
+    ] as const) {
+      if (value !== null && (!Number.isFinite(value) || value < 0 || (label === "interval coverage" && value > 1))) {
+        throw new Error(`Invalid forecast learning ${label}.`);
+      }
+    }
+    if (learning.evaluatedCount === 0) warnings.push("Forecast accuracy is not yet measurable: no completed forecast has an actual result.");
+    if (learning.excludedLegacyForecasts > 0) warnings.push("Some legacy forecasts were excluded from accuracy evaluation.");
+  }
   for (const item of input.opportunities) {
     if (!Number.isFinite(item.impact) || item.impact < 0 || item.impact > 1) throw new Error("Opportunity impact must be between 0 and 1.");
     if (!Number.isFinite(item.confidence) || item.confidence < 0 || item.confidence > 1) throw new Error("Opportunity confidence must be between 0 and 1.");
@@ -220,6 +250,7 @@ export function buildOwnerConsoleOverview(input: OwnerConsoleInput): OwnerConsol
     budgets,
     alerts,
     recentAuditEvents,
+    ...(input.forecastLearning ? { forecastLearning: { ...input.forecastLearning, limitations: input.forecastLearning.limitations.slice() } } : {}),
     dataQuality: { complete: warnings.length === 0, warnings },
   };
 }
