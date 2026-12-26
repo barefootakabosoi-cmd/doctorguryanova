@@ -38,7 +38,8 @@ async function getAccessToken(): Promise<string> {
   }
 
   const clientSecretDecoded = Buffer.from(clientSecretRaw, "base64").toString("utf8");
-  const credentials = Buffer.from(`${clientSecretDecoded}:${clientId}`).toString("base64");
+  // GigaChat Authorization Key = Base64(Client ID:Client Secret).
+  const credentials = Buffer.from(`${clientId}:${clientSecretDecoded}`).toString("base64");
 
   const { status, data } = await httpsRequest(
     buildRequestOptions({
@@ -67,7 +68,7 @@ async function chatRequest(token: string, body: object): Promise<any> {
   const payload = JSON.stringify(body);
   const { status, data } = await httpsRequest(
     buildRequestOptions({
-      hostname: "gigachat.devices.sberbank.ru",
+      hostname: "api.giga.chat",
       port: 443,
       path: "/api/v1/chat/completions",
       method: "POST",
