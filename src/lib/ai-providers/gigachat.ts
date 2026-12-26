@@ -44,7 +44,8 @@ async function getAccessToken(clientId: string, clientSecret: string): Promise<s
   } catch {
     // If not valid base64, use as-is
   }
-  const credentials = Buffer.from(`${decodedSecret}:${clientId}`).toString("base64");
+  // GigaChat Authorization Key = Base64(Client ID:Client Secret).
+  const credentials = Buffer.from(`${clientId}:${decodedSecret}`).toString("base64");
   const { status, data } = await httpsRequest(
     buildRequestOptions({
       hostname: "ngw.devices.sberbank.ru",
@@ -58,7 +59,7 @@ async function getAccessToken(clientId: string, clientSecret: string): Promise<s
         RqUID: crypto.randomUUID(),
       },
     }),
-    new URLSearchParams({ scope: "GIGACHAT_API_PERS" }).toString()
+    new URLSearchParams({ scope: process.env.GIGACHAT_SCOPE || "GIGACHAT_API_PERS" }).toString()
   );
   if (status !== 200) throw new Error(`GigaChat auth error: ${status}`);
   return data.access_token;
@@ -68,7 +69,7 @@ async function chatRequest(token: string, body: object): Promise<any> {
   const payload = JSON.stringify(body);
   const { status, data } = await httpsRequest(
     buildRequestOptions({
-      hostname: "gigachat.devices.sberbank.ru",
+      hostname: "api.giga.chat",
       port: 443,
       path: "/api/v1/chat/completions",
       method: "POST",
