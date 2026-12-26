@@ -86,8 +86,9 @@ async function checkMetrika(): Promise<CheckResult> {
 
 async function checkRedis(): Promise<CheckResult> {
   const started = Date.now();
-  const url = process.env.KV_REST_API_URL;
-  const token = process.env.KV_REST_API_READ_ONLY_TOKEN || process.env.KV_REST_API_TOKEN;
+  const clean = (value: string | undefined) => (value ?? "").trim().replace(/^["']|["']$/g, "");
+  const url = clean(process.env.KV_REST_API_URL);
+  const token = clean(process.env.KV_REST_API_READ_ONLY_TOKEN || process.env.KV_REST_API_TOKEN);
   if (!url || !token) return result("upstash_redis", "missing_configuration", started, "credentials_missing");
   try {
     const response = await fetch(`${url.replace(/\/$/, "")}/ping`, {
