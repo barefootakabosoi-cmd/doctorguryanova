@@ -19,9 +19,15 @@ export interface BlogPost {
 // Статичные статьи (fallback)
 export const blogPosts: BlogPost[] = [];
 
+// Vercel variables are raw values (unlike quoted .env file syntax). Trim accidental
+// surrounding quotes so a pasted value cannot produce an invalid Redis hostname.
+function cleanEnvValue(value: string | undefined): string {
+  return (value ?? "").trim().replace(/^["']|["']$/g, "");
+}
+
 const redis = new Redis({
-  url: process.env.KV_REST_API_URL || "",
-  token: process.env.KV_REST_API_TOKEN || "",
+  url: cleanEnvValue(process.env.KV_REST_API_URL),
+  token: cleanEnvValue(process.env.KV_REST_API_TOKEN),
 });
 
 // Все статьи: из KV + статичные (без дубликатов по slug)

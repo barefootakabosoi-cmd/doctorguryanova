@@ -14,6 +14,14 @@ type Status = {
   execution: "disabled";
 };
 
+type IntegrationCheck = {
+  provider: string;
+  state: "healthy" | "missing_configuration" | "failed" | "not_checked";
+  checkedAt: string;
+  latencyMs?: number;
+  safeCode?: string;
+};
+
 type OwnerConsoleSnapshot = {
   tenantId: string;
   generatedAt: string;
@@ -79,6 +87,9 @@ export default function BusinessDirectorPage() {
   const [consoleMessage, setConsoleMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [bootstrapLoading, setBootstrapLoading] = useState(false);
+  const [integrationChecks, setIntegrationChecks] = useState<IntegrationCheck[]>([]);
+  const [integrationCheckError, setIntegrationCheckError] = useState<string | null>(null);
+  const [checkingIntegrations, setCheckingIntegrations] = useState(false);
 
   async function refresh() {
     setLoading(true);
@@ -130,6 +141,26 @@ export default function BusinessDirectorPage() {
       setConsoleMessage("Не удалось получить состояние Owner Console.");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function checkIntegrations() {
+    setCheckingIntegrations(true);
+    setIntegrationCheckError(null);
+    try {
+      const response = await fetch("/api/admin/business-director/integrations/check", {
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      const data = await response.json() as { checks?: IntegrationCheck[] };
+      if (!response.ok || !Array.isArray(data.checks)) {
+        throw new Error("Проверка внешних API не выполнена.");
+      }
+      setIntegrationChecks(data.checks);
+    } catch {
+      setIntegrationCheckError("Не удалось выполнить проверку. Секреты и ответы провайдеров не раскрываются.");
+    } finally {
+      setCheckingIntegrations(false);
     }
   }
 
@@ -281,6 +312,63 @@ export default function BusinessDirectorPage() {
             </article>
           ))}
         </div>
+      </section>
+
+      <section className="space-y-4 rounded-2xl border border-sage bg-white p-5 shadow-sm">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2 className="font-serif text-2xl text-pine">Проверка подключений</h2>
+            <p className="mt-1 text-sm text-ink/60">
+              Только безопасные read-only запросы. GigaChat не генерирует текст, Telegram не отправляет сообщения, GitHub ничего не меняет.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void checkIntegrations()}
+            disabled={checkingIntegrations}
+            className="rounded-full bg-pine px-5 py-2.5 text-sm text-white transition hover:bg-spruce disabled:opacity-50"
+          >
+            {checkingIntegrations ? "Проверяем API…" : "Проверить ключи и API"}
+          </button>
+        </div>
+        {integrationCheckError && <p className="text-sm text-amber-800">{integrationCheckError}</p>}
+        {integrationChecks.length > 0 ? (
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {integrationChecks.map(check => {
+              const names: Record<string, string> = {
+                gigachat: "GigaChat",
+                yandex_metrika: "Яндекс Метрика",
+                upstash_redis: "Upstash Redis",
+                telegram: "Telegram",
+                github: "GitHub",
+              };
+              const states: Record<IntegrationCheck["state"], string> = {
+                healthy: "API отвечает",
+                missing_configuration: "Нет переменных",
+                failed: "Проверка не пройдена",
+                not_checked: "Не проверено",
+              };
+              return (
+                <li key={check.provider} className="rounded-xl border border-sage bg-porcelain p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="text-sm font-medium text-pine">{names[check.provider] ?? check.provider}</span>
+                    <span className={check.state === "healthy"
+                      ? "rounded-full bg-sage px-2.5 py-1 text-[11px] text-pine"
+                      : "rounded-full bg-amber-50 px-2.5 py-1 text-[11px] text-amber-800"}>
+                      {states[check.state]}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-xs text-ink/55">
+                    {check.latencyMs !== undefined ? `${check.latencyMs} мс` : "Время ответа не измерено"}
+                    {check.safeCode ? ` · ${check.safeCode}` : ""}
+                  </p>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="text-sm text-ink/55">Проверка ещё не запускалась. Значения секретов не передаются в браузер.</p>
+        )}
       </section>
 
       <section className="space-y-4">
