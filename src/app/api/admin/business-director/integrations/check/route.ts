@@ -34,7 +34,8 @@ async function checkGigaChat(): Promise<CheckResult> {
   try {
     // The existing site configuration stores the client secret in base64 form.
     const decodedSecret = Buffer.from(secret, "base64").toString("utf8");
-    const credentials = Buffer.from(`${decodedSecret}:${clientId}`).toString("base64");
+    // GigaChat Authorization Key is Base64(Client ID:Client Secret).
+    const credentials = Buffer.from(`${clientId}:${decodedSecret}`).toString("base64");
     const auth = await fetch("https://ngw.devices.sberbank.ru:9443/api/v2/oauth", {
       method: "POST",
       headers: {
@@ -52,7 +53,7 @@ async function checkGigaChat(): Promise<CheckResult> {
     if (!tokenPayload.access_token) return result("gigachat", "failed", started, "oauth_token_missing");
 
     // Models endpoint is read-only. No prompt or medical content is sent.
-    const models = await fetch("https://gigachat.devices.sberbank.ru/api/v1/models", {
+    const models = await fetch("https://api.giga.chat/v1/models", {
       headers: { Authorization: `Bearer ${tokenPayload.access_token}`, Accept: "application/json" },
       signal: timeout(),
       cache: "no-store",
@@ -71,7 +72,7 @@ async function checkMetrika(): Promise<CheckResult> {
   const token = process.env.YANDEX_METRIKA_TOKEN;
   if (!counterId || !token) return result("yandex_metrika", "missing_configuration", started, "credentials_missing");
   try {
-    const response = await fetch(`https://api-metrika.yandex.net/management/v1/counters/${encodeURIComponent(counterId)}`, {
+    const response = await fetch(`https://api-metrika.yandex.net/management/v1/counter/${encodeURIComponent(counterId)}`, {
       headers: { Authorization: `OAuth ${token}`, Accept: "application/json" },
       signal: timeout(),
       cache: "no-store",
