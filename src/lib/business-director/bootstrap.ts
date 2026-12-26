@@ -42,13 +42,24 @@ export async function bootstrapFirstBusinessDirectorTenant(
     // RLS policies are transaction-local; set the tenant before membership/profile writes.
     await connection.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId]);
 
-    const ownerResult = await connection.query<{ id: string }>(
-      `INSERT INTO owners (external_subject, display_name)
-       VALUES ($1, $2)
-       ON CONFLICT (external_subject) DO NOTHING
-       RETURNING id`,
-      [owner.subject, owner.displayName],
-    );
+    let ownerResult: { rows: { id: string }[] };
+    try {
+      // Avoid ON CONFLICT here: it requires SELECT privilege on external_subject,
+      // which the narrowly scoped one-time bootstrap role intentionally lacks.
+      ownerResult = await connection.query<{ id: string }>(
+        `INSERT INTO owners (external_subject, display_name)
+         VALUES ($1, $2)
+         RETURNING id`,
+        [owner.subject, owner.displayName],
+      );
+    } catch (error) {
+      // A pre-existing owner must never be silently adopted during first-tenant setup.
+      if (typeof error === "object" && error !== null && "code" in error
+        && error.code === "23505") {
+        throw new Error("BUSINESS_DIRECTOR_OWNER_ALREADY_EXISTS");
+      }
+      throw error;
+    }
     const ownerId = ownerResult.rows[0]?.id;
     if (!ownerId) throw new Error("BUSINESS_DIRECTOR_OWNER_ALREADY_EXISTS");
 
