@@ -142,17 +142,30 @@ export default function BusinessDirectorPage() {
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
       });
-      const result = await response.json() as { status?: string; error?: string };
+      const responseText = await response.text();
+      let result: { status?: string; error?: string; stage?: string; databaseCode?: string } = {};
+      try {
+        result = JSON.parse(responseText) as typeof result;
+      } catch {
+        // Middleware and platform errors may return plain text instead of JSON.
+      }
+
       if (response.ok && result.status === "created") {
         await refresh();
-        setConsoleMessage("Tenant создан. Теперь удалите AI_BD_BOOTSTRAP_DATABASE_URL и AI_BD_BOOTSTRAP_ENABLED из Production и выполните disable-ai-business-director-bootstrap-role.sql в Neon.");
+        setConsoleMessage("Tenant создан. Теперь удалите временные bootstrap-переменные и отключите bootstrap-роль в Neon.");
       } else if (result.status === "already_initialized") {
         await refresh();
-        setConsoleMessage("Tenant уже существует. Удалите временные bootstrap-переменные и отключите роль в Neon.");
+        setConsoleMessage("Tenant уже существует. Нужно отключить временные bootstrap-переменные и роль в Neon.");
+      } else if (result.error === "BOOTSTRAP_FAILED") {
+        setConsoleMessage(`Ошибка создания tenant: этап ${result.stage ?? "не определён"}, код БД ${result.databaseCode ?? "не получен"} (HTTP ${response.status}).`);
+      } else if (result.error === "OWNER_AUTH_REQUIRED" || response.status === 401) {
+        setConsoleMessage("Сервер не получил подтверждение Basic Auth для владельца (HTTP 401).");
+      } else if (result.error === "REQUEST_ORIGIN_REJECTED" || response.status === 403) {
+        setConsoleMessage("Запрос отклонён проверкой Origin/CSRF (HTTP 403).");
+      } else if (result.error === "BOOTSTRAP_DISABLED" || response.status === 404) {
+        setConsoleMessage("Bootstrap отключён или временная Production-переменная не подхватилась (HTTP 404).");
       } else {
-        setConsoleMessage(result.error === "Bootstrap is disabled."
-          ? "Bootstrap отключён. Проверьте временные Production-переменные."
-          : "Создать tenant не удалось. Внутренние ошибки и секреты не раскрываются.");
+        setConsoleMessage(`Bootstrap не выполнен: ${result.error ?? responseText.slice(0, 100) || "пустой ответ"} (HTTP ${response.status}).`);
       }
     } catch {
       setConsoleMessage("Запрос bootstrap не выполнен. Проверьте соединение и состояние панели.");
