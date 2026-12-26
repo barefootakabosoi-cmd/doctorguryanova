@@ -89,7 +89,8 @@ async function checkRedis(): Promise<CheckResult> {
   const started = Date.now();
   const clean = (value: string | undefined) => (value ?? "").trim().replace(/^["']|["']$/g, "");
   const url = clean(process.env.KV_REST_API_URL);
-  const token = clean(process.env.KV_REST_API_READ_ONLY_TOKEN || process.env.KV_REST_API_TOKEN);
+  // Match the credential used by the existing site first; read-only token is fallback only.
+  const token = clean(process.env.KV_REST_API_TOKEN || process.env.KV_REST_API_READ_ONLY_TOKEN);
   if (!url || !token) return result("upstash_redis", "missing_configuration", started, "credentials_missing");
   try {
     const response = await fetch(`${url.replace(/\/$/, "")}/ping`, {
