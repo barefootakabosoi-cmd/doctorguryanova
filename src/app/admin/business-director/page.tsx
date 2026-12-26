@@ -165,7 +165,7 @@ export default function BusinessDirectorPage() {
       } else if (result.error === "BOOTSTRAP_DISABLED" || response.status === 404) {
         setConsoleMessage("Bootstrap отключён или временная Production-переменная не подхватилась (HTTP 404).");
       } else {
-        setConsoleMessage(`Bootstrap не выполнен: ${result.error ?? responseText.slice(0, 100) || "пустой ответ"} (HTTP ${response.status}).`);
+        setConsoleMessage(`Bootstrap не выполнен: ${(result.error ?? responseText.slice(0, 100)) || "пустой ответ"} (HTTP ${response.status}).`);
       }
     } catch {
       setConsoleMessage("Запрос bootstrap не выполнен. Проверьте соединение и состояние панели.");
