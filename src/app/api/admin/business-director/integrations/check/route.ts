@@ -129,7 +129,12 @@ async function checkTelegram(): Promise<CheckResult> {
 async function checkGitHub(): Promise<CheckResult> {
   const started = Date.now();
   const token = process.env.AI_AGENT_GITHUB_TOKEN;
-  const repository = process.env.AI_AGENT_GITHUB_REPOSITORY;
+  const repository = (process.env.AI_AGENT_GITHUB_REPOSITORY ?? "")
+    .trim()
+    .replace(/^["']|["']$/g, "")
+    .replace(/^https:\/\/github\.com\//i, "")
+    .replace(/\.git$/i, "")
+    .replace(/^\/+|\/+$/g, "");
   if (!token || !repository) return result("github", "missing_configuration", started, "token_or_repository_missing");
   try {
     const response = await fetch(`https://api.github.com/repos/${repository}`, {
