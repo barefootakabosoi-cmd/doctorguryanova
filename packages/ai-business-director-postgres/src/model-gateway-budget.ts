@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { CurrencyCode, ActionId, IntegrationId, TenantId } from "../../ai-business-director-core/src/contracts";
-import type { TenantContext, TenantUnitOfWork } from "../../ai-business-director-core/src/ports";
+import type { TenantContext, TenantUnitOfWork, TenantRepositories } from "../../ai-business-director-core/src/ports";
 import type { ModelBudget } from "../../ai-business-director-model-gateway/src/gateway";
 import type { SqlConnection } from "./sql";
 
@@ -136,7 +136,7 @@ export class PostgresModelGatewayBudget implements ModelBudget {
   private async withReservation(
     tenantId: string,
     idempotencyKey: string,
-    callback: (connection: SqlConnection, repositories: Awaited<Parameters<TenantUnitOfWork["runWithConnection"]>[1]> extends never ? never : import("../../ai-business-director-core/src/ports").TenantRepositories, reservationId: string) => Promise<void>,
+    callback: (connection: SqlConnection, repositories: TenantRepositories, reservationId: string) => Promise<void>,
   ): Promise<void> {
     if (tenantId !== this.context.tenantId || !idempotencyKey) {
       throw new Error("model_gateway_budget_tenant_or_idempotency_mismatch");
