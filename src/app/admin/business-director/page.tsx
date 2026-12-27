@@ -90,6 +90,24 @@ type EconomicsInputs = {
   newCustomers: number;
 };
 
+type EconomicsSnapshot = {
+  tenantId: string;
+  currency: string;
+  version: number;
+  economics: null | {
+    periodStart: string;
+    periodEnd: string;
+    currency: string;
+    monthlyRevenueMinor: number;
+    variableCostsMinor: number;
+    fixedCostsMinor: number;
+    marketingCostsMinor: number;
+    newCustomers: number;
+    updatedAt: string;
+    source: "owner_provided";
+  };
+};
+
 const emptyEconomics: EconomicsInputs = {
   monthlyRevenue: 0,
   variableCosts: 0,
@@ -98,37 +116,57 @@ const emptyEconomics: EconomicsInputs = {
   newCustomers: 0,
 };
 
-const economicsStorageKey = "ai-business-director-economics-v1";
-
 function EconomicsPanel() {
   const [inputs, setInputs] = useState<EconomicsInputs>(emptyEconomics);
+  const [period, setPeriod] = useState(() => new Date().toISOString().slice(0, 7));
+  const [currency, setCurrency] = useState("RUB");
+  const [version, setVersion] = useState(0);
   const [loaded, setLoaded] = useState(false);
+  const [hasSaved, setHasSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  async function load() {
+    setLoaded(false);
+    setError(null);
     try {
-      const stored = window.localStorage.getItem(economicsStorageKey);
-      if (stored) {
-        const parsed = JSON.parse(stored) as Partial<EconomicsInputs>;
-        setInputs({
-          monthlyRevenue: Math.max(0, Number(parsed.monthlyRevenue) || 0),
-          variableCosts: Math.max(0, Number(parsed.variableCosts) || 0),
-          fixedCosts: Math.max(0, Number(parsed.fixedCosts) || 0),
-          marketingCosts: Math.max(0, Number(parsed.marketingCosts) || 0),
-          newCustomers: Math.max(0, Number(parsed.newCustomers) || 0),
-        });
+      const response = await fetch("/api/admin/business-director/economics", {
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      const data = await response.json() as EconomicsSnapshot | { error?: string };
+      if (!response.ok || !("version" in data)) {
+        throw new Error(data && "error" in data && data.error === "PROFILE_WRITER_NOT_CONFIGURED"
+          ? "Для записи финансовых данных ещё не подготовлена отдельная роль БД."
+          : data && "error" in data && data.error === "BUSINESS_PROFILE_NOT_FOUND"
+            ? "Профиль бизнеса ещё не создан. Сначала нужно заполнить Business Profile."
+            : "Не удалось загрузить финансовый профиль.");
       }
-    } catch {
-      // Invalid local data is ignored; the panel never treats it as verified business data.
+      setCurrency(data.currency);
+      setVersion(data.version);
+      if (data.economics) {
+        setHasSaved(true);
+        setPeriod(data.economics.periodStart.slice(0, 7));
+        setInputs({
+          monthlyRevenue: data.economics.monthlyRevenueMinor / 100,
+          variableCosts: data.economics.variableCostsMinor / 100,
+          fixedCosts: data.economics.fixedCostsMinor / 100,
+          marketingCosts: data.economics.marketingCostsMinor / 100,
+          newCustomers: data.economics.newCustomers,
+        });
+      } else {
+        setHasSaved(false);
+        setInputs(emptyEconomics);
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Не удалось загрузить финансовый профиль.");
     } finally {
       setLoaded(true);
     }
-  }, []);
+  }
 
-  useEffect(() => {
-    if (loaded) {
-      window.localStorage.setItem(economicsStorageKey, JSON.stringify(inputs));
-    }
-  }, [inputs, loaded]);
+  useEffect(() => { void load(); }, []);
 
   const revenue = inputs.monthlyRevenue;
   const contribution = revenue - inputs.variableCosts;
@@ -139,31 +177,91 @@ function EconomicsPanel() {
     ? (inputs.fixedCosts + inputs.marketingCosts) / contributionRate
     : null;
   const cac = inputs.newCustomers > 0 ? inputs.marketingCosts / inputs.newCustomers : null;
-
-  const fields: Array<{ key: keyof EconomicsInputs; label: string; suffix: string }> = [
-    { key: "monthlyRevenue", label: "Выручка за месяц", suffix: "₽" },
-    { key: "variableCosts", label: "Переменные расходы", suffix: "₽" },
-    { key: "fixedCosts", label: "Постоянные расходы", suffix: "₽" },
-    { key: "marketingCosts", label: "Расходы на маркетинг", suffix: "₽" },
-    { key: "newCustomers", label: "Новые клиенты за месяц", suffix: "чел." },
-  ];
   const money = (value: number) => new Intl.NumberFormat("ru-RU", {
-    style: "currency", currency: "RUB", maximumFractionDigits: 0,
+    style: "currency", currency, maximumFractionDigits: 0,
   }).format(value);
   const percent = (value: number | null) => value === null
     ? "—"
     : new Intl.NumberFormat("ru-RU", { style: "percent", maximumFractionDigits: 1 }).format(value);
+
+  const fields: Array<{ key: keyof EconomicsInputs; label: string; suffix: string }> = [
+    { key: "monthlyRevenue", label: "Выручка за период", suffix: currency },
+    { key: "variableCosts", label: "Переменные расходы", suffix: currency },
+    { key: "fixedCosts", label: "Постоянные расходы", suffix: currency },
+    { key: "marketingCosts", label: "Расходы на маркетинг", suffix: currency },
+    { key: "newCustomers", label: "Новые клиенты", suffix: "чел." },
+  ];
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const [year, month] = period.split("-").map(Number);
+      const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+      const today = new Date();
+      const todayIso = today.toISOString().slice(0, 10);
+      const periodEnd = `${period}-${String(lastDay).padStart(2, "0")}` > todayIso
+        ? todayIso
+        : `${period}-${String(lastDay).padStart(2, "0")}`;
+      const payload = {
+        periodStart: `${period}-01`,
+        periodEnd,
+        monthlyRevenueMinor: Math.round(inputs.monthlyRevenue * 100),
+        variableCostsMinor: Math.round(inputs.variableCosts * 100),
+        fixedCostsMinor: Math.round(inputs.fixedCosts * 100),
+        marketingCostsMinor: Math.round(inputs.marketingCosts * 100),
+        newCustomers: Math.round(inputs.newCustomers),
+        expectedVersion: version,
+      };
+      if (Object.values(payload).some(value => typeof value === "number" && (!Number.isSafeInteger(value) || value < 0)) ||
+          !Number.isInteger(inputs.newCustomers)) {
+        throw new Error("Проверьте суммы и количество клиентов: нужны неотрицательные корректные числа.");
+      }
+      const response = await fetch("/api/admin/business-director/economics", {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await response.json() as EconomicsSnapshot | { error?: string };
+      if (!response.ok || !("version" in data)) {
+        throw new Error(data && "error" in data && data.error === "VERSION_CONFLICT"
+          ? "Профиль изменился в другой вкладке. Обновите данные и повторите сохранение."
+          : data && "error" in data && data.error === "PROFILE_WRITER_NOT_CONFIGURED"
+            ? "Отдельная роль БД для сохранения ещё не настроена."
+            : "Сохранить финансовые показатели не удалось.");
+      }
+      setVersion(data.version);
+      setCurrency(data.currency);
+      setHasSaved(true);
+      setMessage("Сохранено в Business Profile. Источник данных: владелец бизнеса.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Сохранение не выполнено.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
     <section className="space-y-4 rounded-2xl border border-sage bg-white p-5 shadow-sm">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h2 className="font-serif text-2xl text-pine">Экономика и рентабельность</h2>
-          <p className="mt-1 text-sm text-ink/60">Черновой финансовый расчёт по цифрам, которые вводит владелец.</p>
+          <p className="mt-1 text-sm text-ink/60">Финансовые показатели сохраняются в профиле бизнеса и доступны модулю Discovery.</p>
         </div>
-        <span className="w-fit rounded-full bg-amber-50 px-3 py-1 text-xs text-amber-800">Локальные данные · не из бухгалтерии</span>
+        <span className="w-fit rounded-full bg-sage px-3 py-1 text-xs text-pine">
+          {hasSaved ? "Business Profile · данные владельца" : "Ожидает первых данных"}
+        </span>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      {!loaded && <p className="text-sm text-ink/55">Загружаем финансовый профиль…</p>}
+      {error && <p role="alert" className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">{error}</p>}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+        <label className="block">
+          <span className="mb-1.5 block text-xs text-ink/60">Отчётный месяц</span>
+          <input type="month" value={period} onChange={event => setPeriod(event.target.value)}
+            className="w-full rounded-xl border border-sage bg-porcelain px-3 py-2.5 text-sm text-ink" />
+        </label>
         {fields.map(field => (
           <label key={field.key} className="block">
             <span className="mb-1.5 block text-xs leading-5 text-ink/60">{field.label}</span>
@@ -171,7 +269,7 @@ function EconomicsPanel() {
               <input
                 type="number"
                 min="0"
-                step="1"
+                step={field.key === "newCustomers" ? "1" : "0.01"}
                 inputMode="decimal"
                 value={inputs[field.key] || ""}
                 onChange={event => setInputs(current => ({
@@ -191,36 +289,36 @@ function EconomicsPanel() {
         <article className="rounded-xl bg-porcelain p-4">
           <p className="text-xs text-ink/55">Операционная прибыль</p>
           <p className={`mt-2 font-serif text-2xl ${operatingProfit >= 0 ? "text-pine" : "text-amber-800"}`}>
-            {money(operatingProfit)}
+            {hasSaved ? money(operatingProfit) : "—"}
           </p>
           <p className="mt-1 text-xs text-ink/45">После расходов и маркетинга</p>
         </article>
         <article className="rounded-xl bg-porcelain p-4">
           <p className="text-xs text-ink/55">Операционная рентабельность</p>
-          <p className="mt-2 font-serif text-2xl text-pine">{percent(operatingMargin)}</p>
+          <p className="mt-2 font-serif text-2xl text-pine">{hasSaved ? percent(operatingMargin) : "—"}</p>
           <p className="mt-1 text-xs text-ink/45">Прибыль / выручка</p>
         </article>
         <article className="rounded-xl bg-porcelain p-4">
           <p className="text-xs text-ink/55">Точка безубыточности</p>
-          <p className="mt-2 font-serif text-2xl text-pine">{breakEvenRevenue === null ? "—" : money(breakEvenRevenue)}</p>
-          <p className="mt-1 text-xs text-ink/45">Расчётная месячная выручка</p>
+          <p className="mt-2 font-serif text-2xl text-pine">{!hasSaved || breakEvenRevenue === null ? "—" : money(breakEvenRevenue)}</p>
+          <p className="mt-1 text-xs text-ink/45">Расчётная выручка за период</p>
         </article>
         <article className="rounded-xl bg-porcelain p-4">
           <p className="text-xs text-ink/55">Стоимость привлечения клиента</p>
-          <p className="mt-2 font-serif text-2xl text-pine">{cac === null ? "—" : money(cac)}</p>
+          <p className="mt-2 font-serif text-2xl text-pine">{!hasSaved || cac === null ? "—" : money(cac)}</p>
           <p className="mt-1 text-xs text-ink/45">Маркетинг / новые клиенты</p>
         </article>
       </div>
-      <div className="flex flex-col gap-2 border-t border-sage pt-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-xs leading-5 text-ink/50">
-          Расчёт сохраняется только в localStorage этого браузера. Он не отправляется на сервер и не является подтверждённой отчётностью.
-        </p>
-        <button
-          type="button"
-          onClick={() => setInputs(emptyEconomics)}
-          className="w-fit rounded-full border border-sage px-4 py-2 text-xs text-pine transition hover:bg-porcelain"
-        >
-          Очистить расчёт
+      <div className="flex flex-col gap-3 border-t border-sage pt-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-1">
+          <p className="text-xs leading-5 text-ink/50">
+            Хранятся агрегированные цифры владельца. Они не загружаются из бухгалтерии и не содержат пациентских или клиентских записей.
+          </p>
+          {message && <p role="status" className="text-xs text-pine">{message}</p>}
+        </div>
+        <button type="button" onClick={() => void save()} disabled={!loaded || saving || version < 1}
+          className="w-fit rounded-full bg-pine px-5 py-2.5 text-sm text-white transition hover:bg-spruce disabled:opacity-50">
+          {saving ? "Сохраняем…" : "Сохранить в Business Profile"}
         </button>
       </div>
     </section>
