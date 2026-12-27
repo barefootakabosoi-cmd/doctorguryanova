@@ -18,6 +18,8 @@ ALTER ROLE ai_bd_profile_writer
 REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM ai_bd_profile_writer;
 REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM ai_bd_profile_writer;
 REVOKE ALL PRIVILEGES ON SCHEMA public FROM ai_bd_profile_writer;
+REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA ai_business_director FROM ai_bd_profile_writer;
+REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA ai_business_director FROM ai_bd_profile_writer;
 
 DO $database_grants$
 BEGIN
@@ -71,6 +73,13 @@ BEGIN
     AND r.rolname = 'ai_bd_profile_writer';
   IF owned_tables <> 0 THEN
     RAISE EXCEPTION 'ai_bd_profile_writer must not own tables';
+  END IF;
+
+  IF NOT has_table_privilege('ai_bd_profile_writer','ai_business_director.audit_events','INSERT')
+     OR has_table_privilege('ai_bd_profile_writer','ai_business_director.audit_events','UPDATE')
+     OR has_table_privilege('ai_bd_profile_writer','ai_business_director.audit_events','DELETE')
+     OR has_table_privilege('ai_bd_profile_writer','ai_business_director.audit_events','TRUNCATE') THEN
+    RAISE EXCEPTION 'profile writer must have append-only audit access';
   END IF;
 
   IF NOT has_column_privilege('ai_bd_profile_writer','ai_business_director.business_profiles','profile','SELECT')
