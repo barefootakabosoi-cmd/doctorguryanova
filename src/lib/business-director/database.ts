@@ -69,6 +69,7 @@ export async function checkBusinessDirectorDatabase(): Promise<{ migrationsAppli
       "012_membership_self_lookup.sql",
       "013_owner_self_lookup.sql",
       "014_tenant_self_lookup.sql",
+      "015_integration_credential_envelopes.sql",
     ];
     const migrations = await connection.query<{ migration_id: string }>(
       "SELECT migration_id FROM ai_business_director_schema_migrations ORDER BY migration_id",
