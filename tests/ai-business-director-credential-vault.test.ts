@@ -11,13 +11,13 @@ class MemoryEnvelopeStore implements CredentialEnvelopeStore {
   private key(input: { tenantId: TenantId; integrationId: IntegrationId; provider: string; purpose: string }) {
     return [input.tenantId, input.integrationId, input.provider, input.purpose].join("|");
   }
-  async put(input: { tenantId: TenantId; integrationId: IntegrationId; provider: string; purpose: "oauth_tokens" | "pkce_verifier"; envelope: EncryptedCredentialEnvelope }) {
+  async put(input: { tenantId: TenantId; integrationId: IntegrationId; provider: string; purpose: "oauth_tokens" | "pkce_verifier" | "provider_api_key"; envelope: EncryptedCredentialEnvelope }) {
     this.rows.set(this.key(input), input.envelope);
   }
-  async get(input: { tenantId: TenantId; integrationId: IntegrationId; provider: string; purpose: "oauth_tokens" | "pkce_verifier" }) {
+  async get(input: { tenantId: TenantId; integrationId: IntegrationId; provider: string; purpose: "oauth_tokens" | "pkce_verifier" | "provider_api_key" }) {
     return this.rows.get(this.key(input)) ?? null;
   }
-  async delete(input: { tenantId: TenantId; integrationId: IntegrationId; provider: string; purpose: "oauth_tokens" | "pkce_verifier" }) {
+  async delete(input: { tenantId: TenantId; integrationId: IntegrationId; provider: string; purpose: "oauth_tokens" | "pkce_verifier" | "provider_api_key" }) {
     this.rows.delete(this.key(input));
   }
 }
