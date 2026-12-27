@@ -141,6 +141,7 @@ integrationSuite("Postgres Model Gateway budget bridge (real PostgreSQL)", () =>
 
     await budget.settle(fixture.tenantId, key, 175);
     await budget.settle(fixture.tenantId, key, 175);
+    expect(await budget.reserve(fixture.tenantId, 250, "EUR", key)).toBe(false);
 
     const verify = await pool.connect();
     try {
@@ -174,6 +175,7 @@ integrationSuite("Postgres Model Gateway budget bridge (real PostgreSQL)", () =>
     expect(await budget.reserve(fixture.tenantId, 300, "EUR", key)).toBe(true);
     await budget.release(fixture.tenantId, key);
     await budget.release(fixture.tenantId, key);
+    expect(await budget.reserve(fixture.tenantId, 300, "EUR", key)).toBe(false);
     await expect(budget.settle("99999999-9999-4999-8999-999999999999", key, 10)).rejects.toThrow(
       "model_gateway_budget_tenant_or_idempotency_mismatch",
     );
