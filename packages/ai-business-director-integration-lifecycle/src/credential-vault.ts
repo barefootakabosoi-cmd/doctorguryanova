@@ -99,7 +99,7 @@ export class AesGcmCredentialVault {
   }
 
   private async decrypt(
-    input: { tenantId: TenantId; integrationId: IntegrationId; provider: string; purpose: string },
+    input: { tenantId: TenantId; integrationId: IntegrationId; provider: string; purpose: CredentialPurpose },
     envelope: EncryptedCredentialEnvelope,
   ): Promise<string> {
     assertIdentity(input);
