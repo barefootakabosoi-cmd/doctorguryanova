@@ -143,7 +143,7 @@ function assertEvidenceBacked(
 export async function runBusinessDiscovery(input: BusinessDiscoveryInput): Promise<BusinessDiscoveryReport> {
   if (!input.tenantId || !validTimestamp(input.generatedAt)) throw new Error("Discovery tenant and ISO generation timestamp are required.");
   validateContext(input.context);
-  if (input.sources.some((source) => !source.id.trim() || source.capabilities.some((capability) => !capability.endsWith(".read")))) {
+  if (input.sources.some((source) => !source.id.trim() || source.capabilities.length === 0 || source.capabilities.some((capability) => !capability.endsWith(".read")))) {
     throw new Error("Discovery sources must declare read-only capabilities.");
   }
   const sourceIds = new Set<string>();
@@ -206,7 +206,7 @@ export async function runBusinessDiscovery(input: BusinessDiscoveryInput): Promi
       throw new Error("Growth-channel estimated cost must be a non-negative integer in minor currency units.");
     }
     if (channel.currency !== undefined && !/^[A-Z]{3}$/.test(channel.currency)) throw new Error("Growth-channel currency must be an ISO 4217 code.");
-    if (!channel.assumptions.length || !channel.risks.length) throw new Error("Growth-channel assessments must include assumptions and risks.");
+    if (!channel.evidence.length || !channel.assumptions.length || !channel.risks.length) throw new Error("Growth-channel assessments must include evidence, assumptions and risks.");
     for (const evidence of channel.evidence) assertEvidenceBacked(evidence.source, evidence.observedAt, evidence.summary, observations);
   }
 
