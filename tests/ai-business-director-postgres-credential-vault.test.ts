@@ -25,20 +25,20 @@ class VaultTestConnection implements SqlConnection {
     }
     if (!this.transactionOpen || !this.tenantId) throw new Error("tenant_transaction_required");
     if (normalized.startsWith("INSERT INTO integration_credential_envelopes")) {
-      const [tenantId, integrationId, provider, purpose, rawEnvelope, expiresAt] = values as string[];
+      const [tenantId, integrationId, provider, purpose, rawEnvelope, expiresAt] = values as unknown as string[];
       if (tenantId !== this.tenantId) throw new Error("row_level_security_violation");
       const key = [tenantId, integrationId, provider, purpose].join("|");
       this.rows.set(key, { tenant_id: tenantId, integration_id: integrationId, provider, purpose, envelope: JSON.parse(rawEnvelope), expires_at: expiresAt ?? null });
       return { rows: [], rowCount: 1 };
     }
     if (normalized.startsWith("SELECT envelope FROM integration_credential_envelopes")) {
-      const [tenantId, integrationId, provider, purpose] = values as string[];
+      const [tenantId, integrationId, provider, purpose] = values as unknown as string[];
       if (tenantId !== this.tenantId) throw new Error("row_level_security_violation");
       const row = this.rows.get([tenantId, integrationId, provider, purpose].join("|"));
       return { rows: row ? [{ envelope: row.envelope } as Row] : [], rowCount: row ? 1 : 0 };
     }
     if (normalized.startsWith("DELETE FROM integration_credential_envelopes")) {
-      const [tenantId, integrationId, provider, purpose] = values as string[];
+      const [tenantId, integrationId, provider, purpose] = values as unknown as string[];
       if (tenantId !== this.tenantId) throw new Error("row_level_security_violation");
       const deleted = this.rows.delete([tenantId, integrationId, provider, purpose].join("|"));
       return { rows: [], rowCount: deleted ? 1 : 0 };
