@@ -14,11 +14,26 @@ export interface BusinessMetricDefinition { key: string; name: string; unit: str
 export interface BusinessMetricObservation { key: string; value: number; periodStart: string; periodEnd: string; provenance: FactProvenance; }
 export interface BusinessGoal { id: string; metricKey: string; target: number; targetDate: string; priority: number; rationale: string; }
 export interface BusinessConstraint { id: string; category: "legal" | "regulatory" | "budget" | "capacity" | "brand" | "owner_policy" | "other"; description: string; severity: "hard" | "soft"; provenance: FactProvenance; }
+export interface BusinessEconomics {
+  periodStart: string;
+  periodEnd: string;
+  currency: string;
+  monthlyRevenueMinor: number;
+  variableCostsMinor: number;
+  fixedCostsMinor: number;
+  marketingCostsMinor: number;
+  newCustomers: number;
+  updatedAt: string;
+  source: "owner_provided";
+}
+
 export interface BusinessProfile {
   schemaVersion: 1; tenantId: TenantId; profileVersion: number; updatedAt: string;
   identity: { legalOrTradingName: string; publicName?: string; industry: string; businessModel: BusinessModel; websiteUrls: string[]; locations: BusinessLocation[]; };
   commercial: { currency: string; offerings: BusinessOffering[]; salesChannelIds: string[]; customerSegments: Array<{ id: string; name: string; description?: string }>; };
   measurement: { metricDefinitions: BusinessMetricDefinition[]; observations: BusinessMetricObservation[]; };
+  /** Owner-entered aggregate economics; never contains customer or patient records. */
+  economics?: BusinessEconomics;
   goals: BusinessGoal[]; constraints: BusinessConstraint[];
   /** A fact not supplied here is unknown, not zero or false. */
   completeness: { knownUnknowns: string[]; lastReviewedAt: string; };
@@ -50,6 +65,15 @@ export function validateBusinessProfile(profile: BusinessProfile): BusinessProfi
   unique(profile.goals.map((x) => x.id), "Goal IDs");
   unique(profile.constraints.map((x) => x.id), "Constraint IDs");
   unique(profile.commercial.salesChannelIds, "Sales channel IDs");
+  if (profile.economics) {
+    const e = profile.economics;
+    if (!validDate(e.periodStart) || !validDate(e.periodEnd) || e.periodStart > e.periodEnd ||
+        !validDate(e.updatedAt) || e.source !== "owner_provided" || e.currency !== profile.commercial.currency ||
+        ![e.monthlyRevenueMinor, e.variableCostsMinor, e.fixedCostsMinor, e.marketingCostsMinor, e.newCustomers]
+          .every(value => Number.isSafeInteger(value) && value >= 0)) {
+      throw new Error("Business economics must contain valid owner-provided aggregate values in the business currency.");
+    }
+  }
   const metricKeys = new Set(profile.measurement.metricDefinitions.map((x) => x.key));
   for (const offering of profile.commercial.offerings) {
     validateMoney(offering.price, "Offering price"); validateMoney(offering.unitCost, "Offering unit cost");
@@ -68,6 +92,21 @@ export function validateBusinessProfile(profile: BusinessProfile): BusinessProfi
   for (const unknown of profile.completeness.knownUnknowns) if (!unknown.trim()) throw new Error("Known unknowns must be non-empty descriptions.");
   return profile;
 }
+export function calculateBusinessEconomics(economics: BusinessEconomics) {
+  const contributionMinor = economics.monthlyRevenueMinor - economics.variableCostsMinor;
+  const operatingProfitMinor = contributionMinor - economics.fixedCostsMinor - economics.marketingCostsMinor;
+  const contributionMargin = economics.monthlyRevenueMinor > 0
+    ? contributionMinor / economics.monthlyRevenueMinor : null;
+  const operatingMargin = economics.monthlyRevenueMinor > 0
+    ? operatingProfitMinor / economics.monthlyRevenueMinor : null;
+  const fixedAndMarketingMinor = economics.fixedCostsMinor + economics.marketingCostsMinor;
+  const breakEvenRevenueMinor = contributionMargin !== null && contributionMargin > 0
+    ? Math.ceil(fixedAndMarketingMinor / contributionMargin) : null;
+  const customerAcquisitionCostMinor = economics.newCustomers > 0
+    ? economics.marketingCostsMinor / economics.newCustomers : null;
+  return { contributionMinor, operatingProfitMinor, contributionMargin, operatingMargin, breakEvenRevenueMinor, customerAcquisitionCostMinor };
+}
+
 export function getCurrentMetricObservation(profile: BusinessProfile, metricKey: string, asOf: string): BusinessMetricObservation | undefined {
   if (!validDate(asOf)) throw new Error("Metric lookup date is invalid.");
   return profile.measurement.observations.filter((x) => x.key === metricKey && x.periodEnd <= asOf && (!x.provenance.validUntil || x.provenance.validUntil >= asOf))
