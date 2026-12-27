@@ -11,7 +11,7 @@ const context: TenantContext = {
   correlationId: "budget-test", now: "2026-12-28T00:00:00.000Z",
 };
 
-function makeHarness(approvalMode: "never" | "always" = "never") {
+function makeHarness(approvalMode: "never" | "always" = "never", resourcePattern = "*") {
   let persistedAction: Record<string, unknown> | null = null;
   const reservationCalls: unknown[] = [];
   const settle = vi.fn(async () => undefined);
@@ -30,7 +30,7 @@ function makeHarness(approvalMode: "never" | "always" = "never") {
   });
   const policy = {
     id: "policy-1", tenantId, integrationId, capability: "model.generate",
-    resourcePattern: "*", enabled: true, approvalMode,
+    resourcePattern, enabled: true, approvalMode,
     maxAmount: { amountMinor: 500, currency: "EUR" },
     budgetId: "budget-1", budgetLimit: { amountMinor: 5000, currency: "EUR" },
     validFrom: "2026-01-01T00:00:00.000Z", createdBy: "owner-1",
@@ -79,7 +79,7 @@ describe("Postgres Model Gateway budget bridge", () => {
     expect(h.release).toHaveBeenCalledWith(context, "reservation-1", expect.any(String));
   });
 
-  it("fails closed without standing owner approval, beyond the policy cap, or across tenants", async () => {
+  it("rejects policies whose resource scope excludes the model gateway", async () => {\n    const scopedElsewhere = makeHarness("never", "analytics/*");\n    expect(await scopedElsewhere.budget.reserve(tenantId, 100, "EUR", "run-resource-scope")).toBe(false);\n    expect(scopedElsewhere.createAction).not.toHaveBeenCalled();\n  });\n\n  it("fails closed without standing owner approval, beyond the policy cap, or across tenants", async () => {
     const noStandingApproval = makeHarness("always");
     expect(await noStandingApproval.budget.reserve(tenantId, 100, "EUR", "run-2")).toBe(false);
     expect(noStandingApproval.createAction).not.toHaveBeenCalled();
