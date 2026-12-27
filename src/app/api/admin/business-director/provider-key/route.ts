@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
     const integrationId = await readUow.run(context, async repositories => {
       const integrations = await repositories.integrations.list(context);
       const matching = integrations.filter(item =>
-        item.provider === provider && item.status === "connected" && item.capabilities.includes("model.generate")
+        item.provider === provider && item.status === "connected" && item.capabilities.some(capability => capability.key === "model.generate")
       );
       if (matching.length !== 1) throw new Error("DISCOVERY_INTEGRATION_NOT_CONFIGURED");
       return matching[0].id;
