@@ -56,7 +56,7 @@ integrationSuite("Postgres Model Gateway budget bridge (real PostgreSQL)", () =>
     try {
       const tenant = await connection.query<{ id: string }>(
         "INSERT INTO tenants (slug, display_name) VALUES ($1, $2) RETURNING id",
-        [`model-budget-${label}-${crypto.randomUUID().slice(0, 8)}`, "Model Gateway integration test"],
+        [`model-budget-${label}-${randomUUID().slice(0, 8)}`, "Model Gateway integration test"],
       );
       const tenantId = tenant.rows[0].id as TenantId;
       const owner = await connection.query<{ id: string }>(
@@ -124,7 +124,7 @@ integrationSuite("Postgres Model Gateway budget bridge (real PostgreSQL)", () =>
   it("persists one reservation across retries and settles the provider-confirmed amount in the ledger", async () => {
     const fixture = await createFixture("settle");
     const budget = createBudget(fixture);
-    const key = `discovery:${crypto.randomUUID()}`;
+    const key = `discovery:${randomUUID()}`;
 
     expect(await budget.reserve(fixture.tenantId, 250, "EUR", key)).toBe(true);
     expect(await budget.reserve(fixture.tenantId, 250, "EUR", key)).toBe(true);
@@ -171,7 +171,7 @@ integrationSuite("Postgres Model Gateway budget bridge (real PostgreSQL)", () =>
   it("releases an unused reservation exactly once and refuses cross-tenant settlement", async () => {
     const fixture = await createFixture("release");
     const budget = createBudget(fixture);
-    const key = `discovery:${crypto.randomUUID()}`;
+    const key = `discovery:${randomUUID()}`;
 
     expect(await budget.reserve(fixture.tenantId, 300, "EUR", key)).toBe(true);
     await budget.release(fixture.tenantId, key);
@@ -199,4 +199,30 @@ integrationSuite("Postgres Model Gateway budget bridge (real PostgreSQL)", () =>
       verify.release();
     }
   });
+
+  it("enforces cumulative policy limits across distinct model requests", async () => {
+    const fixture = await createFixture("cumulative");
+    const budget = createBudget(fixture);
+    const firstKey = `discovery:${randomUUID()}`;
+    const secondKey = `discovery:${randomUUID()}`;
+
+    expect(await budget.reserve(fixture.tenantId, 300, "EUR", firstKey)).toBe(true);
+    // Each request is below the per-action cap, but together they exceed the
+    // owner's standing 500-minor-unit policy ceiling.
+    expect(await budget.reserve(fixture.tenantId, 250, "EUR", secondKey)).toBe(false);
+
+    const verify = await pool.connect();
+    try {
+      const result = await verify.query<{ total: string; count: string }>(
+        `SELECT COALESCE(SUM(amount_minor), 0)::text AS total, count(*)::text AS count
+         FROM budget_reservations WHERE tenant_id = $1 AND budget_id = $2 AND status = 'reserved'`,
+        [fixture.tenantId, fixture.budgetId],
+      );
+      expect(Number(result.rows[0].total)).toBe(300);
+      expect(Number(result.rows[0].count)).toBe(1);
+    } finally {
+      verify.release();
+    }
+  });
+
 });
