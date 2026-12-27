@@ -37,7 +37,7 @@ integrationSuite("Postgres Model Gateway budget bridge (real PostgreSQL)", () =>
             const result = await reserved.unsafe(text, [...values]);
             return { rows: result as unknown as Row[], rowCount: result.count };
           },
-          release: (error?: Error | boolean) => reserved.release(error instanceof Error ? error : undefined),
+          release: () => reserved.release(),
         };
       },
     };
