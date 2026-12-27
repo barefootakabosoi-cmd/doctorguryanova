@@ -4,7 +4,7 @@ CREATE TABLE integration_credential_envelopes (
   tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE RESTRICT,
   integration_id uuid NOT NULL,
   provider text NOT NULL CHECK (provider ~ '^[A-Za-z0-9._-]{2,64}$'),
-  purpose text NOT NULL CHECK (purpose IN ('oauth_tokens', 'pkce_verifier')),
+  purpose text NOT NULL CHECK (purpose IN ('oauth_tokens', 'pkce_verifier', 'provider_api_key')),
   envelope jsonb NOT NULL CHECK (
     jsonb_typeof(envelope) = 'object'
     AND envelope ?& ARRAY['version','algorithm','aadVersion','keyId','iv','ciphertext']
