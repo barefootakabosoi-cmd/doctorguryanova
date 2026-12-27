@@ -79,7 +79,13 @@ describe("Postgres Model Gateway budget bridge", () => {
     expect(h.release).toHaveBeenCalledWith(context, "reservation-1", expect.any(String));
   });
 
-  it("rejects policies whose resource scope excludes the model gateway", async () => {\n    const scopedElsewhere = makeHarness("never", "analytics/*");\n    expect(await scopedElsewhere.budget.reserve(tenantId, 100, "EUR", "run-resource-scope")).toBe(false);\n    expect(scopedElsewhere.createAction).not.toHaveBeenCalled();\n  });\n\n  it("fails closed without standing owner approval, beyond the policy cap, or across tenants", async () => {
+  it("rejects policies whose resource scope excludes the model gateway", async () => {
+    const scopedElsewhere = makeHarness("never", "analytics/*");
+    expect(await scopedElsewhere.budget.reserve(tenantId, 100, "EUR", "run-resource-scope")).toBe(false);
+    expect(scopedElsewhere.createAction).not.toHaveBeenCalled();
+  });
+
+  it("fails closed without standing owner approval, beyond the policy cap, or across tenants", async () => {
     const noStandingApproval = makeHarness("always");
     expect(await noStandingApproval.budget.reserve(tenantId, 100, "EUR", "run-2")).toBe(false);
     expect(noStandingApproval.createAction).not.toHaveBeenCalled();
