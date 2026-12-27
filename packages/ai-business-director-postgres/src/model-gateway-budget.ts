@@ -4,6 +4,13 @@ import type { TenantContext, TenantUnitOfWork, TenantRepositories } from "../../
 import type { ModelBudget } from "../../ai-business-director-model-gateway/src/gateway";
 import type { SqlConnection } from "./sql";
 
+type PostgresTenantBudgetUnitOfWork = TenantUnitOfWork & {
+  runWithConnection<T>(
+    context: TenantContext,
+    callback: (repositories: TenantRepositories, connection: SqlConnection) => Promise<T>,
+  ): Promise<T>;
+};
+
 /**
  * Durable ModelGateway budget bridge backed by the existing owner policy,
  * business_actions, budget_reservations and budget_ledger tables.
@@ -15,7 +22,7 @@ import type { SqlConnection } from "./sql";
 export class PostgresModelGatewayBudget implements ModelBudget {
   constructor(
     private readonly context: TenantContext,
-    private readonly unitOfWork: TenantUnitOfWork,
+    private readonly unitOfWork: PostgresTenantBudgetUnitOfWork,
     private readonly configuration: {
       integrationId: IntegrationId;
       budgetId: string;
