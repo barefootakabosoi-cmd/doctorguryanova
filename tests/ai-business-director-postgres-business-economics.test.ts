@@ -36,6 +36,7 @@ class EconomicsConnection implements SqlConnection {
       };
       return { rows: [{ version: this.row.version } as Row], rowCount: 1 };
     }
+    if (sql.includes("INSERT INTO audit_events")) return { rows: [], rowCount: 1 };
     throw new Error("unexpected_test_sql");
   }
 
@@ -70,6 +71,7 @@ describe("Postgres Business Profile economics repository", () => {
     expect(profile.measurement).toEqual({ metricDefinitions: [] });
     expect(profile.economics).toMatchObject(input);
     expect(connection.statements.some(sql => sql.includes("FOR UPDATE"))).toBe(true);
+    expect(connection.statements.some(sql => sql.includes("INSERT INTO audit_events"))).toBe(true);
   });
 
   it("returns persisted economics and rejects stale versions or non-owner writes", async () => {
