@@ -1,5 +1,6 @@
 import postgres from "postgres";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { SqlConnection, SqlPool } from "../packages/ai-business-director-postgres/src/sql";
 import type { TenantContext } from "../packages/ai-business-director-core/src/ports";
 import type { TenantId, IntegrationId } from "../packages/ai-business-director-core/src/contracts";
@@ -43,31 +44,13 @@ integrationSuite("Postgres Model Gateway budget bridge (real PostgreSQL)", () =>
   });
 
   afterAll(async () => {
-    for (const fixture of fixtures) {
-      const connection = await pool.connect();
-      try {
-        await connection.query("BEGIN");
-        await connection.query("DELETE FROM tenant_memberships WHERE tenant_id = $1", [fixture.tenantId]);
-        await connection.query("DELETE FROM tenants WHERE id = $1", [fixture.tenantId]);
-        await connection.query("DELETE FROM owners WHERE id = $1", [fixture.ownerId]);
-        await connection.query("COMMIT");
-      } catch (error) {
-        await connection.query("ROLLBACK");
-        throw error;
-      } finally {
-        connection.release();
-      }
-    }
+    // CI uses an ephemeral PostgreSQL service database. Keep uniquely named
+    // fixtures intact until the job ends so a failed run remains diagnosable.
     await client.end({ timeout: 5 });
   });
 
-  afterEach(() => {
-    // Fixture cleanup is performed in afterAll so failures remain inspectable
-    // until the suite has finished; each test uses a unique tenant identity.
-  });
-
   async function createFixture(label: string): Promise<Fixture> {
-    const externalSubject = `ci-model-budget-${label}-${crypto.randomUUID()}`;
+    const externalSubject = `ci-model-budget-${label}-${randomUUID()}`;
     const connection = await pool.connect();
     try {
       const tenant = await connection.query<{ id: string }>(
