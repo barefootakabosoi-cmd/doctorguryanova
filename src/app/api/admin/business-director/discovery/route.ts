@@ -26,7 +26,7 @@ function safeFailure(error: unknown): { code: string; status: number } {
   if (message === "BUSINESS_DIRECTOR_TENANT_SELECTION_REQUIRED") return { code: "TENANT_SELECTION_REQUIRED", status: 409 };
   if (message === "business_profile_not_found") return { code: "BUSINESS_PROFILE_NOT_FOUND", status: 404 };
   if (message === "credential_vault_tenant_authorization_failed") return { code: "CREDENTIAL_ACCESS_DENIED", status: 403 };
-  if (message === "DISCOVERY_CONFIGURATION_MISSING") return { code: "DISCOVERY_NOT_CONFIGURED", status: 503 };
+  if (message === "DISCOVERY_CONFIGURATION_MISSING" || message === "DISCOVERY_INTEGRATION_NOT_CONFIGURED" || message === "DISCOVERY_BUDGET_POLICY_NOT_CONFIGURED") return { code: "DISCOVERY_NOT_CONFIGURED", status: 503 };
   if (message === "DISCOVERY_CONFIGURATION_INVALID" || message === "invalid_discovery_provider_configuration" ||
       message === "invalid_model_provider_configuration" || message === "invalid_model_provider_endpoint") {
     return { code: "DISCOVERY_CONFIGURATION_INVALID", status: 503 };
