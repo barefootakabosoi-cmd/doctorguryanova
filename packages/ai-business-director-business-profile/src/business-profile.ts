@@ -70,7 +70,9 @@ export function validateBusinessProfile(profile: BusinessProfile): BusinessProfi
     if (!validDate(e.periodStart) || !validDate(e.periodEnd) || e.periodStart > e.periodEnd ||
         !validDate(e.updatedAt) || e.source !== "owner_provided" || e.currency !== profile.commercial.currency ||
         ![e.monthlyRevenueMinor, e.variableCostsMinor, e.fixedCostsMinor, e.marketingCostsMinor, e.newCustomers]
-          .every(value => Number.isSafeInteger(value) && value >= 0)) {
+          .every(value => Number.isSafeInteger(value) && value >= 0) ||
+        !Number.isSafeInteger(e.variableCostsMinor + e.fixedCostsMinor + e.marketingCostsMinor) ||
+        !Number.isSafeInteger(e.monthlyRevenueMinor - e.variableCostsMinor - e.fixedCostsMinor - e.marketingCostsMinor)) {
       throw new Error("Business economics must contain valid owner-provided aggregate values in the business currency.");
     }
   }
