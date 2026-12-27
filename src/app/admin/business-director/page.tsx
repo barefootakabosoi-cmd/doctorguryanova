@@ -703,6 +703,7 @@ export default function BusinessDirectorPage() {
       </section>
 
       <EconomicsPanel />
+      <DiscoveryPanel />
 
       <section className="space-y-4">
         <div>
