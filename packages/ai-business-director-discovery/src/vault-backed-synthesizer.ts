@@ -1,6 +1,8 @@
 import type { TenantId, IntegrationId } from "../../ai-business-director-core/src/contracts";
 import type { BusinessProfile } from "../../ai-business-director-business-profile/src/business-profile";
-import type { BusinessDiscoveryContext, BusinessDiscoverySynthesis, BusinessInsightSynthesizer } from "./discovery-engine";
+import type { BusinessDiscoveryContext, BusinessDiscoverySynthesis, BusinessDiscoveryInput, BusinessInsightSynthesizer } from "./discovery-engine";
+import { runBusinessDiscovery } from "./discovery-engine";
+import { validateBusinessProfile } from "../../ai-business-director-business-profile/src/business-profile";
 import type { ModelBudget, ModelOutputValidator } from "../../ai-business-director-model-gateway/src/gateway";
 import { ModelGateway } from "../../ai-business-director-model-gateway/src/gateway";
 import { OpenAICompatibleModelProvider } from "../../ai-business-director-model-gateway/src/openai-compatible-provider";
@@ -144,4 +146,25 @@ export class VaultBackedBusinessInsightSynthesizer implements BusinessInsightSyn
       },
     });
   }
+}
+
+/** Runs the real Discovery pipeline from a validated tenant Business Profile. */
+export async function runBusinessProfileDiscovery(input: {
+  profile: BusinessProfile;
+  sources: BusinessDiscoveryInput["sources"];
+  synthesizer: BusinessInsightSynthesizer;
+  generatedAt: string;
+  opportunityWeights: BusinessDiscoveryInput["opportunityWeights"];
+  strategyObjective: BusinessDiscoveryInput["strategyObjective"];
+}) {
+  const profile = validateBusinessProfile(input.profile);
+  return runBusinessDiscovery({
+    tenantId: profile.tenantId,
+    generatedAt: input.generatedAt,
+    context: businessProfileToDiscoveryContext(profile),
+    sources: input.sources,
+    synthesizer: input.synthesizer,
+    opportunityWeights: input.opportunityWeights,
+    strategyObjective: input.strategyObjective,
+  });
 }
