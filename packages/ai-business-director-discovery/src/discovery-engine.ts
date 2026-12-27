@@ -156,9 +156,7 @@ export async function runBusinessDiscovery(input: BusinessDiscoveryInput): Promi
   const observations: DiscoveryObservation[] = [];
   const collected = await Promise.all(input.sources.map(async (source) => {
     try {
-      const rows = await source.collect({ tenantId: input.tenantId, generatedAt: input.generatedAt, context: input.context });
-      rows.forEach((row) => validateObservation(row, input.tenantId));
-      return { sourceId: source.id, rows };
+      return { sourceId: source.id, rows: await source.collect({ tenantId: input.tenantId, generatedAt: input.generatedAt, context: input.context }) };
     } catch {
       return { sourceId: source.id, rows: null };
     }
@@ -169,6 +167,8 @@ export async function runBusinessDiscovery(input: BusinessDiscoveryInput): Promi
       sourceResults.push({ sourceId: result.sourceId, status: "unavailable", observationCount: 0, safeError: safeError() });
       continue;
     }
+    // Validation errors are security failures and must fail closed; only transport/source errors are downgraded.
+    result.rows.forEach((row) => validateObservation(row, input.tenantId));
     sourceResults.push({ sourceId: result.sourceId, status: "collected", observationCount: result.rows.length });
     observations.push(...result.rows);
   }
@@ -196,9 +196,17 @@ export async function runBusinessDiscovery(input: BusinessDiscoveryInput): Promi
   }
   for (const channel of synthesis.growthChannels) {
     if (channel.tenantId !== input.tenantId) throw new Error("Cross-tenant growth-channel synthesis rejected.");
+    if (!channel.id.trim() || !channel.title.trim() || !channel.rationale.trim() || !channel.targetAudience.trim() || !channel.suggestedExperiment.trim()) {
+      throw new Error("Growth-channel identity, rationale, audience and experiment are required.");
+    }
     if (!Number.isInteger(channel.durationDays) || channel.durationDays <= 0 || !Number.isFinite(channel.confidence) || channel.confidence < 0 || channel.confidence > 1) {
       throw new Error("Growth-channel duration and confidence are invalid.");
     }
+    if (channel.estimatedCostMinor !== undefined && (!Number.isSafeInteger(channel.estimatedCostMinor) || channel.estimatedCostMinor < 0)) {
+      throw new Error("Growth-channel estimated cost must be a non-negative integer in minor currency units.");
+    }
+    if (channel.currency !== undefined && !/^[A-Z]{3}$/.test(channel.currency)) throw new Error("Growth-channel currency must be an ISO 4217 code.");
+    if (!channel.assumptions.length || !channel.risks.length) throw new Error("Growth-channel assessments must include assumptions and risks.");
     for (const evidence of channel.evidence) assertEvidenceBacked(evidence.source, evidence.observedAt, evidence.summary, observations);
   }
 
