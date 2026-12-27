@@ -65,7 +65,7 @@ VALUES
 DO $credential_writer$
 DECLARE visible_rows integer;
 BEGIN
-  SELECT count(*) INTO visible_rows FROM integration_credential_envelopes;
+  SELECT count(envelope) INTO visible_rows FROM integration_credential_envelopes;
   IF visible_rows <> 1 THEN
     RAISE EXCEPTION 'credential writer could not read its tenant-scoped ciphertext';
   END IF;
@@ -78,7 +78,7 @@ BEGIN
     INSERT INTO integration_credential_envelopes
       (tenant_id,integration_id,provider,purpose,envelope)
     VALUES
-      (current_setting('ci.tenant_b')::uuid,gen_random_uuid(),'ci-openai','provider_api_key',
+      ((SELECT id FROM tenants WHERE slug='ci-tenant-b'),gen_random_uuid(),'ci-openai','provider_api_key',
        '{"version":1,"algorithm":"A256GCM","aadVersion":1,"keyId":"ci-key-v1","iv":"AAAAAAAAAAAAAAAA","ciphertext":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}'::jsonb);
     RAISE EXCEPTION 'cross-tenant credential insert was not rejected';
   EXCEPTION WHEN insufficient_privilege THEN
