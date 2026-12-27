@@ -4,6 +4,7 @@ import type { SqlPool } from "../../../packages/ai-business-director-postgres/sr
 let runtimePool: SqlPool | undefined;
 let bootstrapPool: SqlPool | undefined;
 let profileWriterPool: SqlPool | undefined;
+let credentialWriterPool: SqlPool | undefined;
 
 function createPool(connectionString: string, max: number): SqlPool {
   return createPostgresJsPool(connectionString, {
@@ -99,4 +100,16 @@ export function getBusinessDirectorProfileWriterPool(): SqlPool {
 /** Server-only access to the restricted runtime pool; never expose credentials. */
 export function getBusinessDirectorRuntimePool(): SqlPool {
   return getRuntimePool();
+}
+
+
+/** Dedicated credential-vault writer. Plaintext provider keys never use the general runtime or profile writer pool. */
+export function getBusinessDirectorCredentialWriterPool(): SqlPool {
+  if (credentialWriterPool) return credentialWriterPool;
+  const connectionString = process.env.AI_BD_CREDENTIAL_WRITER_DATABASE_URL;
+  if (!connectionString || !connectionString.trim()) {
+    throw new Error("BUSINESS_DIRECTOR_CREDENTIAL_WRITER_DATABASE_URL_NOT_CONFIGURED");
+  }
+  credentialWriterPool = createPool(connectionString, 1);
+  return credentialWriterPool;
 }
