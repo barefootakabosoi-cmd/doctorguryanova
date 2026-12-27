@@ -32,7 +32,7 @@ function safeFailure(error: unknown): { code: string; status: number } {
       message === "invalid_model_provider_configuration" || message === "invalid_model_provider_endpoint") {
     return { code: "DISCOVERY_CONFIGURATION_INVALID", status: 503 };
   }
-  if (message === "model_budget_reservation_denied") return { code: "DISCOVERY_BUDGET_NOT_APPROVED", status: 403 };
+  if (message === "budget_denied") return { code: "DISCOVERY_BUDGET_NOT_APPROVED", status: 403 };
   if (message.includes("not found") || message.includes("not configured")) return { code: "DISCOVERY_DEPENDENCY_NOT_CONFIGURED", status: 503 };
   return { code: "DISCOVERY_RUN_FAILED", status: 502 };
 }
