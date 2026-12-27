@@ -7,10 +7,14 @@ const integrationId = "integration-model" as IntegrationId;
 
 describe("vault-backed Discovery model synthesis", () => {
   it("uses the tenant vault, Model Gateway budget and OpenAI-compatible provider without exposing secrets", async () => {
-    const withApiKey = vi.fn(async <T>(input: {
+    const withApiKeyCalls: Array<{ tenantId: TenantId; integrationId: IntegrationId; provider: string }> = [];
+    const withApiKey = async <T>(input: {
       tenantId: TenantId; integrationId: IntegrationId; provider: string;
       callback: (apiKey: string) => Promise<T>;
-    }): Promise<T> => input.callback("vault-only-secret"));
+    }): Promise<T> => {
+      withApiKeyCalls.push({ tenantId: input.tenantId, integrationId: input.integrationId, provider: input.provider });
+      return input.callback("vault-only-secret");
+    };
     const reserve = vi.fn(async () => true);
     const settle = vi.fn(async () => undefined);
     const release = vi.fn(async () => undefined);
@@ -57,7 +61,7 @@ describe("vault-backed Discovery model synthesis", () => {
     });
 
     expect(result.ownerQuestions).toHaveLength(1);
-    expect(withApiKey).toHaveBeenCalledWith(expect.objectContaining({ tenantId, integrationId, provider: "openai-compatible" }));
+    expect(withApiKeyCalls).toEqual([{ tenantId, integrationId, provider: "openai-compatible" }]);
     expect(reserve).toHaveBeenCalledWith(tenantId, 100, "RUB", expect.stringContaining("discovery:"));
     expect(settle).toHaveBeenCalledWith(tenantId, expect.stringContaining("discovery:"), 12);
     expect(fetchImpl).toHaveBeenCalledOnce();
