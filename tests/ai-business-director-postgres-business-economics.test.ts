@@ -43,9 +43,12 @@ class EconomicsConnection implements SqlConnection {
   release(): void {}
 }
 
+const currentPeriodEnd = new Date().toISOString().slice(0, 10);
+const currentPeriodStart = `${currentPeriodEnd.slice(0, 7)}-01`;
+
 const input = {
-  periodStart: "2026-12-01",
-  periodEnd: "2026-12-28",
+  periodStart: currentPeriodStart,
+  periodEnd: currentPeriodEnd,
   monthlyRevenueMinor: 1250000,
   variableCostsMinor: 250000,
   fixedCostsMinor: 300000,
