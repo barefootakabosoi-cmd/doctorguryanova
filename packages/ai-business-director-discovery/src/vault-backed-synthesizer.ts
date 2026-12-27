@@ -59,6 +59,7 @@ export function businessProfileToDiscoveryContext(profile: BusinessProfile): Bus
     ownerGoals: profile.goals.map((goal) => `${goal.metricKey}: target ${goal.target} by ${goal.targetDate}; ${goal.rationale}`),
     constraints: profile.constraints.map((constraint) => `${constraint.category} [${constraint.severity}]: ${constraint.description}`),
     currency: profile.commercial.currency,
+    publicWebsiteUrls: [...profile.identity.websiteUrls],
     ...(profile.economics ? {
       economics: {
         periodStart: profile.economics.periodStart,
