@@ -89,7 +89,7 @@ integrationSuite("Postgres Model Gateway budget bridge (real PostgreSQL)", () =>
           (tenant_id, integration_id, capability, resource_pattern, enabled, approval_mode,
            max_amount_minor, budget_limit_minor, currency, valid_from, created_by, budget_id)
          VALUES ($1, $2, 'model.generate', 'model-gateway', true, 'never',
-                 500, 5000, 'EUR', now() - interval '1 day', $3, $4)
+                 500, 500, 'EUR', now() - interval '1 day', $3, $4)
          RETURNING id`,
         [tenantId, integrationId, ownerId, budgetId],
       );
