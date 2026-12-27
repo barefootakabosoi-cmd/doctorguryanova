@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import type { IntegrationId } from "../../../../../../packages/ai-business-director-core/src/contracts";
 import { PostgresTenantMembershipAuthorizer, PostgresTenantUnitOfWork, createPostgresTenantRepositoryFactory, PostgresCredentialWriterUnitOfWork, PostgresTenantCredentialVault, PostgresModelGatewayBudget } from "../../../../../../packages/ai-business-director-postgres/src";
 import { runBusinessProfileDiscovery, loadValidatedBusinessProfile, businessProfileToDiscoveryContext, VaultBackedBusinessInsightSynthesizer } from "../../../../../../packages/ai-business-director-discovery/src/vault-backed-synthesizer";
 import { PublicWebsiteDiscoverySource } from "../../../../../../packages/ai-business-director-discovery/src/public-website-source";
@@ -79,21 +78,45 @@ export async function POST(request: NextRequest) {
       keyBase64: required("AI_BD_CREDENTIAL_ENCRYPTION_KEY"),
     });
 
-    const integrationId = required("AI_BD_DISCOVERY_INTEGRATION_ID") as IntegrationId;
-    const currency = required("AI_BD_DISCOVERY_CURRENCY");
-    if (currency !== profile.commercial.currency) throw new Error("DISCOVERY_CONFIGURATION_INVALID");
+    const currency = profile.commercial.currency;
+    const providerId = required("AI_BD_DISCOVERY_PROVIDER");
+    const configured = await readUow.run(context, async repositories => {
+      const integrations = await repositories.integrations.list(context);
+      const matching = integrations.filter(item =>
+        item.provider === providerId &&
+        item.status === "connected" &&
+        item.capabilities.includes("model.generate")
+      );
+      if (matching.length !== 1) throw new Error("DISCOVERY_INTEGRATION_NOT_CONFIGURED");
+      const integration = matching[0];
+      const policies = await repositories.policies.listActive(context, integration.id, "model.generate");
+      const approved = policies.filter(policy =>
+        policy.tenantId === context.tenantId &&
+        policy.integrationId === integration.id &&
+        policy.capability === "model.generate" &&
+        policy.approvalMode === "never" &&
+        (policy.resourcePattern === "model-gateway" || policy.resourcePattern === "*"
+          || (policy.resourcePattern.endsWith("*") && "model-gateway".startsWith(policy.resourcePattern.slice(0, -1)))) &&
+        Boolean(policy.budgetId) &&
+        policy.maxAmount?.currency === currency &&
+        policy.budgetLimit?.currency === currency
+      );
+      if (approved.length !== 1) throw new Error("DISCOVERY_BUDGET_POLICY_NOT_CONFIGURED");
+      return { integrationId: integration.id as import("../../../../../../packages/ai-business-director-core/src/contracts").IntegrationId,
+        budgetId: approved[0].budgetId!, policyId: approved[0].id };
+    });
     const inputRate = positiveInteger("AI_BD_DISCOVERY_INPUT_COST_PER_1K_MINOR", 1_000_000);
     const outputRate = positiveInteger("AI_BD_DISCOVERY_OUTPUT_COST_PER_1K_MINOR", 1_000_000);
     const budget = new PostgresModelGatewayBudget(context, readUow, {
-      integrationId,
-      budgetId: required("AI_BD_DISCOVERY_BUDGET_ID"),
-      policyId: required("AI_BD_DISCOVERY_POLICY_ID"),
+      integrationId: configured.integrationId,
+      budgetId: configured.budgetId,
+      policyId: configured.policyId,
       capability: "model.generate",
       currency,
     });
     const synthesizer = new VaultBackedBusinessInsightSynthesizer({
-      integrationId,
-      provider: required("AI_BD_DISCOVERY_PROVIDER"),
+      integrationId: configured.integrationId,
+      provider: providerId,
       endpoint: required("AI_BD_DISCOVERY_ENDPOINT"),
       allowedHosts: required("AI_BD_DISCOVERY_PROVIDER_HOSTS").split(",").map(host => host.trim().toLowerCase()).filter(Boolean),
       model: required("AI_BD_DISCOVERY_MODEL"),
