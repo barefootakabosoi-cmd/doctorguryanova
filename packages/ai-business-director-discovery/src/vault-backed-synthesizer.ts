@@ -1,4 +1,5 @@
 import type { TenantId, IntegrationId } from "../../ai-business-director-core/src/contracts";
+import type { TenantContext, TenantUnitOfWork } from "../../ai-business-director-core/src/ports";
 import type { BusinessProfile } from "../../ai-business-director-business-profile/src/business-profile";
 import type { BusinessDiscoveryContext, BusinessDiscoverySynthesis, BusinessDiscoveryInput, BusinessInsightSynthesizer } from "./discovery-engine";
 import { runBusinessDiscovery } from "./discovery-engine";
@@ -164,6 +165,51 @@ export async function runBusinessProfileDiscovery(input: {
     context: businessProfileToDiscoveryContext(profile),
     sources: input.sources,
     synthesizer: input.synthesizer,
+    opportunityWeights: input.opportunityWeights,
+    strategyObjective: input.strategyObjective,
+  });
+}
+
+/**
+ * Loads the profile only inside the authenticated tenant UoW. The JSON profile
+ * must contain schemaVersion, updatedAt, identity, commercial, measurement and
+ * completeness; goals/constraints/version/tenant are taken from authoritative
+ * database columns, not copied from the JSON payload.
+ */
+export async function loadValidatedBusinessProfile(
+  context: TenantContext,
+  unitOfWork: TenantUnitOfWork,
+): Promise<BusinessProfile> {
+  const record = await unitOfWork.run(context, (repositories) => repositories.profiles.get(context));
+  if (!record || record.tenantId !== context.tenantId) throw new Error("business_profile_not_found");
+  const stored = record.profile as Record<string, unknown>;
+  if (!stored || typeof stored !== "object" || Array.isArray(stored)) throw new Error("business_profile_payload_invalid");
+  const candidate = {
+    ...stored,
+    tenantId: record.tenantId,
+    profileVersion: record.version,
+    goals: record.goals,
+    constraints: record.constraints,
+  } as BusinessProfile;
+  return validateBusinessProfile(candidate);
+}
+
+/** Loads the authenticated tenant profile, then runs the read-only discovery pipeline. */
+export async function runPersistedBusinessProfileDiscovery(input: {
+  context: TenantContext;
+  unitOfWork: TenantUnitOfWork;
+  sources: BusinessDiscoveryInput["sources"];
+  synthesizer: BusinessInsightSynthesizer;
+  generatedAt: string;
+  opportunityWeights: BusinessDiscoveryInput["opportunityWeights"];
+  strategyObjective: BusinessDiscoveryInput["strategyObjective"];
+}) {
+  const profile = await loadValidatedBusinessProfile(input.context, input.unitOfWork);
+  return runBusinessProfileDiscovery({
+    profile,
+    sources: input.sources,
+    synthesizer: input.synthesizer,
+    generatedAt: input.generatedAt,
     opportunityWeights: input.opportunityWeights,
     strategyObjective: input.strategyObjective,
   });
