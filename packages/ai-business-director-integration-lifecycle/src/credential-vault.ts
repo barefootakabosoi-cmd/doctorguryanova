@@ -23,7 +23,7 @@ export interface CredentialEnvelopeStore {
     tenantId: TenantId;
     integrationId: IntegrationId;
     provider: string;
-    purpose: "oauth_tokens" | "pkce_verifier";
+    purpose: "oauth_tokens" | "pkce_verifier" | "provider_api_key";
     envelope: EncryptedCredentialEnvelope;
     expiresAt?: string;
   }): Promise<void>;
@@ -31,13 +31,13 @@ export interface CredentialEnvelopeStore {
     tenantId: TenantId;
     integrationId: IntegrationId;
     provider: string;
-    purpose: "oauth_tokens" | "pkce_verifier";
+    purpose: "oauth_tokens" | "pkce_verifier" | "provider_api_key";
   }): Promise<EncryptedCredentialEnvelope | null>;
   delete(input: {
     tenantId: TenantId;
     integrationId: IntegrationId;
     provider: string;
-    purpose: "oauth_tokens" | "pkce_verifier";
+    purpose: "oauth_tokens" | "pkce_verifier" | "provider_api_key";
   }): Promise<void>;
 }
 
@@ -50,7 +50,7 @@ function base64ToBytes(value: string): Uint8Array {
   const binary = atob(value);
   return Uint8Array.from(binary, (char) => char.charCodeAt(0));
 }
-type CredentialPurpose = "oauth_tokens" | "pkce_verifier";
+type CredentialPurpose = "oauth_tokens" | "pkce_verifier" | "provider_api_key";
 
 function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   return Uint8Array.from(bytes).buffer as ArrayBuffer;
@@ -140,6 +140,31 @@ export class AesGcmCredentialVault {
     if (parts.length !== 3) throw new Error("Invalid temporary credential reference.");
     const [tenantId, integrationId, provider] = parts;
     await this.store.delete({ tenantId: tenantId as TenantId, integrationId: integrationId as IntegrationId, provider, purpose: "pkce_verifier" as const });
+  }
+
+
+  /** Store a provider API key as an encrypted tenant-scoped envelope. */
+  async storeApiKey(input: { tenantId: TenantId; integrationId: IntegrationId; provider: string; apiKey: string }): Promise<void> {
+    const envelope = await this.encrypt({ ...input, purpose: "provider_api_key" }, input.apiKey);
+    await this.store.put({ tenantId: input.tenantId, integrationId: input.integrationId, provider: input.provider, purpose: "provider_api_key", envelope });
+  }
+
+  /** Plaintext exists only for the duration of this server-side callback. */
+  async withApiKey<T>(input: {
+    tenantId: TenantId; integrationId: IntegrationId; provider: string;
+    callback: (apiKey: string) => Promise<T>;
+  }): Promise<T> {
+    const identity: { tenantId: TenantId; integrationId: IntegrationId; provider: string; purpose: CredentialPurpose } = {
+      tenantId: input.tenantId, integrationId: input.integrationId, provider: input.provider, purpose: "provider_api_key",
+    };
+    const envelope = await this.store.get(identity);
+    if (!envelope) throw new Error("Provider credentials are not connected.");
+    const apiKey = await this.decrypt(identity, envelope);
+    return input.callback(apiKey);
+  }
+
+  async deleteApiKey(input: { tenantId: TenantId; integrationId: IntegrationId; provider: string }): Promise<void> {
+    await this.store.delete({ ...input, purpose: "provider_api_key" });
   }
 
   async storeTokens(input: { tenantId: TenantId; integrationId: IntegrationId; provider: string; tokens: OAuthTokenSet }): Promise<void> {
