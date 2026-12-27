@@ -4,6 +4,12 @@ import type { TenantContext, TenantUnitOfWork, TenantRepositories } from "../../
 import type { ModelBudget } from "../../ai-business-director-model-gateway/src/gateway";
 import type { SqlConnection } from "./sql";
 
+function resourceMatches(pattern: string, resourceId: string): boolean {
+  if (pattern === "*") return true;
+  if (!pattern.endsWith("*")) return pattern === resourceId;
+  return resourceId.startsWith(pattern.slice(0, -1));
+}
+
 type PostgresTenantBudgetUnitOfWork = TenantUnitOfWork & {
   runWithConnection<T>(
     context: TenantContext,
@@ -59,10 +65,15 @@ export class PostgresModelGatewayBudget implements ModelBudget {
       );
       const policy = policies.find((candidate) =>
         candidate.id === this.configuration.policyId &&
+        candidate.tenantId === this.context.tenantId &&
+        candidate.integrationId === this.configuration.integrationId &&
+        candidate.capability === this.configuration.capability &&
+        resourceMatches(candidate.resourcePattern, "model-gateway") &&
         candidate.budgetId === this.configuration.budgetId &&
         candidate.approvalMode === "never" &&
         candidate.maxAmount?.currency === currency &&
-        candidate.maxAmount.amountMinor >= amountMinor,
+        candidate.maxAmount.amountMinor >= amountMinor &&
+        candidate.budgetLimit?.currency === currency,
       );
       // "never" is the owner's explicit standing approval for model calls
       // inside this integration's hard per-action and cumulative budget caps.
