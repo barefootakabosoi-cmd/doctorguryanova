@@ -11,3 +11,4 @@ export * from "./cycle-runs";
 export * from "./membership-authorizer";
 export * from "./credential-envelopes";
 export * from "./credential-writer-unit-of-work";
+export * from "./tenant-credential-vault";
