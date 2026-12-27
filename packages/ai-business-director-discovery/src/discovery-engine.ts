@@ -17,6 +17,21 @@ export interface BusinessDiscoveryContext {
   ownerGoals: string[];
   constraints: string[];
   currency: string;
+  economics?: {
+    periodStart: string;
+    periodEnd: string;
+    currency: string;
+    monthlyRevenueMinor: number;
+    variableCostsMinor: number;
+    fixedCostsMinor: number;
+    marketingCostsMinor: number;
+    newCustomers: number;
+    operatingProfitMinor: number;
+    operatingMargin: number | null;
+    breakEvenRevenueMinor: number | null;
+    customerAcquisitionCostMinor: number | null;
+    source: "owner_provided";
+  };
 }
 
 export interface DiscoveryObservation {
@@ -108,6 +123,15 @@ function validTimestamp(value: string): boolean {
 function validateContext(context: BusinessDiscoveryContext): void {
   if (!context.businessName.trim() || !context.industry.trim() || !/^[A-Z]{3}$/.test(context.currency)) {
     throw new Error("Discovery requires a business name, industry and ISO currency code.");
+  }
+  if (context.economics) {
+    const e = context.economics;
+    if (e.currency !== context.currency || !/^\\d{4}-\\d{2}-\\d{2}$/.test(e.periodStart) ||
+        !/^\\d{4}-\\d{2}-\\d{2}$/.test(e.periodEnd) || e.periodStart > e.periodEnd ||
+        ![e.monthlyRevenueMinor, e.variableCostsMinor, e.fixedCostsMinor, e.marketingCostsMinor, e.newCustomers]
+          .every(value => Number.isSafeInteger(value) && value >= 0) || e.source !== "owner_provided") {
+      throw new Error("Discovery economics are invalid or do not match the business currency.");
+    }
   }
   for (const list of [context.offers, context.targetAudiences, context.geographies, context.ownerGoals, context.constraints]) {
     if (list.some((item) => typeof item !== "string" || !item.trim())) throw new Error("Discovery context contains an empty list item.");
