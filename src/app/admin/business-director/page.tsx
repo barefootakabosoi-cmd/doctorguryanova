@@ -265,7 +265,7 @@ export default function BusinessDirectorPage() {
           </p>
           <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-sage pt-4 sm:grid-cols-4">
             <div><dt className="text-xs text-ink/50">Окружение</dt><dd className="mt-1 text-sm text-ink">{status?.environment ?? "—"}</dd></div>
-            <div><dt className="text-xs text-ink/50">Миграции</dt><dd className="mt-1 text-sm text-ink">{status?.migrations === "applied" ? `Применены (${status.migrationCount ?? 14}/14)` : "Не применялись"}</dd></div>
+            <div><dt className="text-xs text-ink/50">Миграции</dt><dd className="mt-1 text-sm text-ink">{status?.migrations === "applied" ? `Применены (${status.migrationCount ?? 15}/15)` : "Не применялись"}</dd></div>
             <div><dt className="text-xs text-ink/50">Tenant</dt><dd className="mt-1 text-sm text-ink">{status?.tenant === "provisioned" ? "Создан" : status?.tenant === "selection_required" ? "Требуется выбор" : "Не создан"}</dd></div>
             <div><dt className="text-xs text-ink/50">Исполнение</dt><dd className="mt-1 text-sm text-ink">Отключено</dd></div>
           </dl>
