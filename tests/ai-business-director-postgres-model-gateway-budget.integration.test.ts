@@ -35,7 +35,7 @@ integrationSuite("Postgres Model Gateway budget bridge (real PostgreSQL)", () =>
         await reserved.unsafe("SET search_path TO ai_business_director, pg_catalog");
         return {
           query: async <Row = Record<string, unknown>>(text: string, values: readonly unknown[] = []) => {
-            const result = await reserved.unsafe(text, [...values]);
+            const result = await reserved.unsafe(text, [...values] as never[]);
             return { rows: result as unknown as Row[], rowCount: result.count };
           },
           release: () => reserved.release(),
