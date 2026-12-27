@@ -24,6 +24,7 @@ fi
 psql -v ON_ERROR_STOP=1 -c "REVOKE SELECT ON public.ai_bd_site_canary FROM PUBLIC"
 psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-readonly-role.sql"
 psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-credential-writer-role.sql"
+psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-profile-writer-role.sql"
 psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-bootstrap-role.sql"
 psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/disable-ai-business-director-bootstrap-role.sql"
 bootstrap_disabled="$(psql -X -tA -v ON_ERROR_STOP=1 -c "SELECT (NOT rolcanlogin AND NOT rolbypassrls) FROM pg_roles WHERE rolname = 'ai_bd_bootstrap'")"
@@ -111,6 +112,46 @@ INSERT INTO business_profiles (tenant_id, industry, currency, timezone)
 VALUES (:'tenant_a'::uuid, 'test', 'RUB', 'Europe/Moscow');
 INSERT INTO business_profiles (tenant_id, industry, currency, timezone)
 VALUES (:'tenant_b'::uuid, 'test', 'EUR', 'Europe/Berlin');
+
+-- The dedicated profile writer can update only the aggregate economics JSON
+-- and version for its active tenant, plus append an audit event.
+BEGIN;
+SET LOCAL ROLE ai_bd_profile_writer;
+SELECT set_config('app.actor_subject', 'ci-owner-a', true);
+SELECT set_config('app.tenant_id', :'tenant_a', true);
+UPDATE business_profiles
+SET profile = jsonb_set(profile, '{economics}', '{"source":"owner_provided"}'::jsonb, true),
+    version = version + 1,
+    updated_at = now()
+WHERE tenant_id = :'tenant_a'::uuid;
+INSERT INTO audit_events
+  (tenant_id, actor_type, actor_id, event_type, entity_type, entity_id, safe_summary, correlation_id)
+VALUES
+  (:'tenant_a'::uuid, 'owner', :'owner_a', 'business_economics.updated',
+   'business_profile', :'tenant_a', 'CI owner economics update', 'ci-profile-economics');
+DO $profile_writer$
+DECLARE visible_profiles integer;
+BEGIN
+  SELECT count(*) INTO visible_profiles FROM business_profiles;
+  IF visible_profiles <> 1 THEN
+    RAISE EXCEPTION 'profile writer must see only its tenant profile';
+  END IF;
+  IF NOT has_column_privilege(current_user,'ai_business_director.business_profiles','profile','UPDATE')
+     OR has_column_privilege(current_user,'ai_business_director.business_profiles','currency','UPDATE')
+     OR has_table_privilege(current_user,'ai_business_director.business_profiles','DELETE')
+     OR NOT has_table_privilege(current_user,'ai_business_director.audit_events','INSERT')
+     OR has_table_privilege(current_user,'ai_business_director.audit_events','UPDATE')
+     OR has_table_privilege(current_user,'ai_business_director.audit_events','SELECT') THEN
+    RAISE EXCEPTION 'profile writer privilege boundary is incorrect';
+  END IF;
+  BEGIN
+    UPDATE business_profiles SET currency = currency;
+    RAISE EXCEPTION 'profile writer unexpectedly changed the business currency';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END $profile_writer$;
+ROLLBACK;
 
 INSERT INTO integration_connection_lifecycle
   (tenant_id, integration_id, provider, state, requested_capabilities, requested_scopes,
