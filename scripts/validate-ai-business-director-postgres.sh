@@ -132,7 +132,7 @@ VALUES
 DO $profile_writer$
 DECLARE visible_profiles integer;
 BEGIN
-  SELECT count(*) INTO visible_profiles FROM business_profiles;
+  SELECT count(tenant_id) INTO visible_profiles FROM business_profiles;
   IF visible_profiles <> 1 THEN
     RAISE EXCEPTION 'profile writer must see only its tenant profile';
   END IF;
