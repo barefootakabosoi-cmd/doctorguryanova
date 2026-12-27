@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import type { IntegrationId } from "../../../../../../packages/ai-business-director-core/src/contracts";
-import { PostgresTenantMembershipAuthorizer, PostgresCredentialWriterUnitOfWork, PostgresTenantCredentialVault } from "../../../../../../packages/ai-business-director-postgres/src";
+import { PostgresTenantMembershipAuthorizer, PostgresCredentialWriterUnitOfWork, PostgresTenantCredentialVault, PostgresTenantUnitOfWork, createPostgresTenantRepositoryFactory } from "../../../../../../packages/ai-business-director-postgres/src";
 import { getBusinessDirectorOwnerIdentity } from "@/lib/business-director/owner-identity";
-import { getBusinessDirectorCredentialWriterPool } from "@/lib/business-director/database";
+import { getBusinessDirectorCredentialWriterPool, getBusinessDirectorRuntimePool } from "@/lib/business-director/database";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,22 +29,31 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "INVALID_PROVIDER_KEY" }, { status: 422, headers: { "Cache-Control": "no-store" } });
     }
     const provider = process.env.AI_BD_DISCOVERY_PROVIDER?.trim();
-    const integrationId = process.env.AI_BD_DISCOVERY_INTEGRATION_ID?.trim();
     const keyId = process.env.AI_BD_CREDENTIAL_ENCRYPTION_KEY_ID?.trim();
     const keyBase64 = process.env.AI_BD_CREDENTIAL_ENCRYPTION_KEY?.trim();
-    if (!provider || !integrationId || !keyId || !keyBase64) {
+    if (!provider || !keyId || !keyBase64) {
       return NextResponse.json({ error: "DISCOVERY_VAULT_NOT_CONFIGURED" }, { status: 503, headers: { "Cache-Control": "no-store" } });
     }
+    const correlationId = request.headers.get("x-correlation-id")?.slice(0, 120) || randomUUID();
+    const runtimePool = getBusinessDirectorRuntimePool();
+    const runtimeMembership = new PostgresTenantMembershipAuthorizer(runtimePool, owner.subject);
+    const context = await runtimeMembership.resolveContext(correlationId);
+    const readUow = new PostgresTenantUnitOfWork(runtimePool, runtimeMembership, createPostgresTenantRepositoryFactory());
+    const integrationId = await readUow.run(context, async repositories => {
+      const integrations = await repositories.integrations.list(context);
+      const matching = integrations.filter(item =>
+        item.provider === provider && item.status === "connected" && item.capabilities.includes("model.generate")
+      );
+      if (matching.length !== 1) throw new Error("DISCOVERY_INTEGRATION_NOT_CONFIGURED");
+      return matching[0].id;
+    });
     const pool = getBusinessDirectorCredentialWriterPool();
     const membership = new PostgresTenantMembershipAuthorizer(pool, owner.subject);
-    const context = await membership.resolveContext(
-      request.headers.get("x-correlation-id")?.slice(0, 120) || randomUUID(),
-    );
     const unitOfWork = new PostgresCredentialWriterUnitOfWork(pool, membership);
     const vault = new PostgresTenantCredentialVault(unitOfWork, context, { keyId, keyBase64 });
     await vault.storeApiKey({
       tenantId: context.tenantId,
-      integrationId: integrationId as IntegrationId,
+      integrationId: integrationId as import("../../../../../../packages/ai-business-director-core/src/contracts").IntegrationId,
       provider,
       apiKey,
     });
