@@ -31,8 +31,9 @@ ALTER ROLE ai_bd_credential_writer SET search_path = ai_business_director, pg_ca
 
 -- Only the minimum rows needed to revalidate the authenticated owner.
 GRANT SELECT ON tenants, owners, tenant_memberships TO ai_bd_credential_writer;
--- No read access is granted to credential envelopes; only encrypted payload DML.
-GRANT INSERT, UPDATE, DELETE ON integration_credential_envelopes TO ai_bd_credential_writer;
+-- Read only the identity/envelope columns needed to retrieve ciphertext; no plaintext is stored.
+GRANT SELECT (tenant_id,integration_id,provider,purpose,envelope,expires_at), INSERT, UPDATE, DELETE
+  ON integration_credential_envelopes TO ai_bd_credential_writer;
 
 DO $verify$
 DECLARE
@@ -69,8 +70,9 @@ BEGIN
   IF NOT has_table_privilege('ai_bd_credential_writer','ai_business_director.integration_credential_envelopes','INSERT')
      OR NOT has_table_privilege('ai_bd_credential_writer','ai_business_director.integration_credential_envelopes','UPDATE')
      OR NOT has_table_privilege('ai_bd_credential_writer','ai_business_director.integration_credential_envelopes','DELETE')
-     OR has_table_privilege('ai_bd_credential_writer','ai_business_director.integration_credential_envelopes','SELECT') THEN
-    RAISE EXCEPTION 'credential writer must have DML but no SELECT on encrypted envelopes';
+     OR NOT has_column_privilege('ai_bd_credential_writer','ai_business_director.integration_credential_envelopes','envelope','SELECT')
+     OR has_table_privilege('ai_bd_credential_writer','ai_business_director.integration_credential_envelopes','TRUNCATE') THEN
+    RAISE EXCEPTION 'credential writer must have scoped encrypted-envelope access only';
   END IF;
 
   IF has_table_privilege('ai_bd_runtime_readonly','ai_business_director.integration_credential_envelopes','INSERT')
