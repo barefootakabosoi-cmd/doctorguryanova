@@ -38,6 +38,8 @@ GRANT SELECT (tenant_id, currency, profile, version)
   ON ai_business_director.business_profiles TO ai_bd_profile_writer;
 GRANT UPDATE (profile, version, updated_at)
   ON ai_business_director.business_profiles TO ai_bd_profile_writer;
+-- Append-only audit evidence for owner profile changes; no read/update/delete grant.
+GRANT INSERT ON ai_business_director.audit_events TO ai_bd_profile_writer;
 
 DO $verify$
 DECLARE
