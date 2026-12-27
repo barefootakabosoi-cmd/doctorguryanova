@@ -77,8 +77,10 @@ export class PostgresBusinessEconomicsRepository {
     );
     const row = result.rows[0];
     if (!row) return null;
+    if (String(row.tenant_id) !== context.tenantId) throw new Error("business_economics_tenant_mismatch");
     const profile = asObject(row.profile);
     const currency = String(row.currency).trim();
+    if (!/^[A-Z]{3}$/.test(currency)) throw new Error("business_economics_currency_invalid");
     const economics = mapEconomics(profile.economics, currency);
     const version = Number(row.version);
     if (!Number.isSafeInteger(version) || version < 1) throw new Error("business_profile_version_invalid");
