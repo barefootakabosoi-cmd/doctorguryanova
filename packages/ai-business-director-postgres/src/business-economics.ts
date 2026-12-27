@@ -33,6 +33,21 @@ function validDate(value: string): boolean {
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
+function mapEconomics(value: unknown, currency: string): BusinessEconomics | null {
+  if (value === null || value === undefined) return null;
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("business_economics_record_invalid");
+  const item = value as Record<string, unknown>;
+  const numeric = [item.monthlyRevenueMinor, item.variableCostsMinor, item.fixedCostsMinor, item.marketingCostsMinor, item.newCustomers];
+  if (typeof item.periodStart !== "string" || !validDate(item.periodStart) ||
+      typeof item.periodEnd !== "string" || !validDate(item.periodEnd) || item.periodStart > item.periodEnd ||
+      typeof item.updatedAt !== "string" || !Number.isFinite(Date.parse(item.updatedAt)) ||
+      item.currency !== currency || item.source !== "owner_provided" ||
+      !numeric.every(number => typeof number === "number" && Number.isSafeInteger(number) && number >= 0)) {
+    throw new Error("business_economics_record_invalid");
+  }
+  return item as unknown as BusinessEconomics;
+}
+
 function validateInput(input: BusinessEconomicsInput, currency: string): void {
   if (!validDate(input.periodStart) || !validDate(input.periodEnd) || input.periodStart > input.periodEnd) {
     throw new Error("business_economics_period_invalid");
@@ -63,13 +78,13 @@ export class PostgresBusinessEconomicsRepository {
     const row = result.rows[0];
     if (!row) return null;
     const profile = asObject(row.profile);
-    const economics = profile.economics && typeof profile.economics === "object"
-      ? profile.economics as BusinessEconomics : null;
+    const currency = String(row.currency).trim();
+    const economics = mapEconomics(profile.economics, currency);
     const version = Number(row.version);
     if (!Number.isSafeInteger(version) || version < 1) throw new Error("business_profile_version_invalid");
     return {
       tenantId: String(row.tenant_id),
-      currency: String(row.currency).trim(),
+      currency,
       version,
       economics,
     };
