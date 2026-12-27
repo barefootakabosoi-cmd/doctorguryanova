@@ -5,7 +5,8 @@ import type { SqlConnection, SqlPool } from "../packages/ai-business-director-po
 import type { TenantContext } from "../packages/ai-business-director-core/src/ports";
 import type { TenantId, IntegrationId } from "../packages/ai-business-director-core/src/contracts";
 import { PostgresTenantMembershipAuthorizer } from "../packages/ai-business-director-postgres/src/membership-authorizer";
-import { PostgresTenantUnitOfWork, createPostgresTenantRepositoryFactory } from "../packages/ai-business-director-postgres/src/transaction";
+import { PostgresTenantUnitOfWork } from "../packages/ai-business-director-postgres/src/transaction";
+import { createPostgresTenantRepositoryFactory } from "../packages/ai-business-director-postgres/src/repositories";
 import { PostgresModelGatewayBudget } from "../packages/ai-business-director-postgres/src/model-gateway-budget";
 
 const databaseUrl = process.env.AI_BD_TEST_DATABASE_URL;
