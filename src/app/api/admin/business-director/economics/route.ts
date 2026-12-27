@@ -17,6 +17,7 @@ function responseError(error: unknown) {
   if (code === "BUSINESS_DIRECTOR_PROFILE_WRITER_DATABASE_URL_NOT_CONFIGURED") return ["PROFILE_WRITER_NOT_CONFIGURED", 503] as const;
   if (code === "business_profile_not_found") return ["BUSINESS_PROFILE_NOT_FOUND", 404] as const;
   if (code === "business_profile_version_conflict") return ["VERSION_CONFLICT", 409] as const;
+  if (code === "business_economics_record_invalid" || code === "business_economics_tenant_mismatch") return ["ECONOMICS_DATA_INVALID", 503] as const;
   if (code === "business_economics_future_period") return ["FUTURE_PERIOD_NOT_ALLOWED", 422] as const;
   if (code.startsWith("business_economics_")) return ["INVALID_ECONOMICS", 422] as const;
   return ["ECONOMICS_UNAVAILABLE", 503] as const;
