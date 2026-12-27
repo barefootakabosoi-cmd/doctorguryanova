@@ -60,7 +60,17 @@ export class GigaChatModelProvider implements ModelProvider {
     if (this.tokenPromise) return this.tokenPromise;
     this.tokenPromise = (async () => {
       const authUrl = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth";
-      const basic = btoa(this.config.clientCredentials);
+      const [clientId, encodedSecret] = this.config.clientCredentials.split(":");
+      let clientSecret: string;
+      try {
+        const binary = atob(encodedSecret);
+        clientSecret = new TextDecoder("utf-8", { fatal: true }).decode(
+          Uint8Array.from(binary, char => char.charCodeAt(0)),
+        );
+      } catch {
+        throw new Error("gigachat_credentials_invalid");
+      }
+      const basic = btoa(`${clientId}:${clientSecret}`);
       const response = await this.fetchImpl(authUrl, {
         method: "POST",
         redirect: "error",
