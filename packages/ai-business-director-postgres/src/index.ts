@@ -9,3 +9,4 @@ export * from "./forecasts";
 export * from "./forecast-learning";
 export * from "./cycle-runs";
 export * from "./membership-authorizer";
+export * from "./credential-envelopes";
