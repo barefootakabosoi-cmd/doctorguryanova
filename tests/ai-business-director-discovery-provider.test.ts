@@ -7,10 +7,10 @@ const integrationId = "integration-model" as IntegrationId;
 
 describe("vault-backed Discovery model synthesis", () => {
   it("uses the tenant vault, Model Gateway budget and OpenAI-compatible provider without exposing secrets", async () => {
-    const withApiKey = vi.fn(async (input: {
+    const withApiKey = vi.fn(async <T>(input: {
       tenantId: TenantId; integrationId: IntegrationId; provider: string;
-      callback: (apiKey: string) => Promise<unknown>;
-    }) => input.callback("vault-only-secret"));
+      callback: (apiKey: string) => Promise<T>;
+    }): Promise<T> => input.callback("vault-only-secret"));
     const reserve = vi.fn(async () => true);
     const settle = vi.fn(async () => undefined);
     const release = vi.fn(async () => undefined);
