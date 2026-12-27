@@ -1,5 +1,4 @@
-import type { TenantId } from "../../ai-business-director-core/src/contracts";
-import type { BusinessDiscoveryContext, BusinessDiscoverySource, DiscoveryObservation, DiscoverySourceRequest } from "./discovery-engine";
+import type { BusinessDiscoverySource, DiscoveryObservation, DiscoverySourceRequest } from "./discovery-engine";
 
 const BLOCKED_PATH = /\/(?:admin|api|booking|bookings|payment|payments|checkout|account|profile|patient|patients|blog|articles)(?:\/|$)/i;
 
