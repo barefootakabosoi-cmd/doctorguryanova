@@ -3,7 +3,7 @@ import type { TenantContext, TenantUnitOfWork } from "../../ai-business-director
 import type { BusinessProfile } from "../../ai-business-director-business-profile/src/business-profile";
 import type { BusinessDiscoveryContext, BusinessDiscoverySynthesis, BusinessDiscoveryInput, BusinessInsightSynthesizer } from "./discovery-engine";
 import { runBusinessDiscovery } from "./discovery-engine";
-import { validateBusinessProfile } from "../../ai-business-director-business-profile/src/business-profile";
+import { calculateBusinessEconomics, validateBusinessProfile } from "../../ai-business-director-business-profile/src/business-profile";
 import type { ModelBudget, ModelOutputValidator } from "../../ai-business-director-model-gateway/src/gateway";
 import { ModelGateway } from "../../ai-business-director-model-gateway/src/gateway";
 import { OpenAICompatibleModelProvider } from "../../ai-business-director-model-gateway/src/openai-compatible-provider";
@@ -59,6 +59,28 @@ export function businessProfileToDiscoveryContext(profile: BusinessProfile): Bus
     ownerGoals: profile.goals.map((goal) => `${goal.metricKey}: target ${goal.target} by ${goal.targetDate}; ${goal.rationale}`),
     constraints: profile.constraints.map((constraint) => `${constraint.category} [${constraint.severity}]: ${constraint.description}`),
     currency: profile.commercial.currency,
+    ...(profile.economics ? {
+      economics: {
+        periodStart: profile.economics.periodStart,
+        periodEnd: profile.economics.periodEnd,
+        currency: profile.economics.currency,
+        monthlyRevenueMinor: profile.economics.monthlyRevenueMinor,
+        variableCostsMinor: profile.economics.variableCostsMinor,
+        fixedCostsMinor: profile.economics.fixedCostsMinor,
+        marketingCostsMinor: profile.economics.marketingCostsMinor,
+        newCustomers: profile.economics.newCustomers,
+        ...(() => {
+          const calculated = calculateBusinessEconomics(profile.economics!);
+          return {
+            operatingProfitMinor: calculated.operatingProfitMinor,
+            operatingMargin: calculated.operatingMargin,
+            breakEvenRevenueMinor: calculated.breakEvenRevenueMinor,
+            customerAcquisitionCostMinor: calculated.customerAcquisitionCostMinor,
+          };
+        })(),
+        source: "owner_provided" as const,
+      },
+    } : {}),
   };
 }
 
