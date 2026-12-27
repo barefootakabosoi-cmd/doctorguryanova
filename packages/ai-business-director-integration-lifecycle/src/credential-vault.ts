@@ -128,7 +128,7 @@ export class AesGcmCredentialVault {
     const parts = reference.split(".");
     if (parts.length !== 3) throw new Error("Invalid temporary credential reference.");
     const [tenantId, integrationId, provider] = parts;
-    const identity = { tenantId: tenantId as TenantId, integrationId: integrationId as IntegrationId, provider, purpose: "pkce_verifier" };
+    const identity: { tenantId: TenantId; integrationId: IntegrationId; provider: string; purpose: CredentialPurpose } = { tenantId: tenantId as TenantId, integrationId: integrationId as IntegrationId, provider, purpose: "pkce_verifier" };
     const envelope = await this.store.get(identity);
     if (!envelope) throw new Error("Temporary verifier not found.");
     const verifier = await this.decrypt(identity, envelope);
@@ -139,7 +139,7 @@ export class AesGcmCredentialVault {
     const parts = reference.split(".");
     if (parts.length !== 3) throw new Error("Invalid temporary credential reference.");
     const [tenantId, integrationId, provider] = parts;
-    await this.store.delete({ tenantId: tenantId as TenantId, integrationId: integrationId as IntegrationId, provider, purpose: "pkce_verifier" });
+    await this.store.delete({ tenantId: tenantId as TenantId, integrationId: integrationId as IntegrationId, provider, purpose: "pkce_verifier" as const });
   }
 
   async storeTokens(input: { tenantId: TenantId; integrationId: IntegrationId; provider: string; tokens: OAuthTokenSet }): Promise<void> {
@@ -151,7 +151,7 @@ export class AesGcmCredentialVault {
     tenantId: TenantId; integrationId: IntegrationId; provider: string;
     callback: (tokens: OAuthTokenSet) => Promise<T>;
   }): Promise<T> {
-    const identity = { tenantId: input.tenantId, integrationId: input.integrationId, provider: input.provider, purpose: "oauth_tokens" };
+    const identity: { tenantId: TenantId; integrationId: IntegrationId; provider: string; purpose: CredentialPurpose } = { tenantId: input.tenantId, integrationId: input.integrationId, provider: input.provider, purpose: "oauth_tokens" };
     const envelope = await this.store.get(identity);
     if (!envelope) throw new Error("Provider credentials are not connected.");
     const raw = await this.decrypt(identity, envelope);
