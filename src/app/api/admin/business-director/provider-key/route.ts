@@ -20,10 +20,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "INVALID_CONTENT_TYPE" }, { status: 415, headers: { "Cache-Control": "no-store" } });
   }
 
+  const declaredLength = Number(request.headers.get("content-length") ?? 0);
+  if (declaredLength > 40_000) return NextResponse.json({ error: "REQUEST_TOO_LARGE" }, { status: 413, headers: { "Cache-Control": "no-store" } });
+
   try {
     const body = await request.json() as Record<string, unknown>;
-    const declaredLength = Number(request.headers.get("content-length") ?? 0);
-    if (declaredLength > 40_000) return NextResponse.json({ error: "REQUEST_TOO_LARGE" }, { status: 413, headers: { "Cache-Control": "no-store" } });
     const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
     if (!apiKey || apiKey.length > 32_768 || /[\r\n]/.test(apiKey)) {
       return NextResponse.json({ error: "INVALID_PROVIDER_KEY" }, { status: 422, headers: { "Cache-Control": "no-store" } });
