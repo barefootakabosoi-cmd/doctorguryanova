@@ -22,6 +22,8 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json() as Record<string, unknown>;
+    const declaredLength = Number(request.headers.get("content-length") ?? 0);
+    if (declaredLength > 40_000) return NextResponse.json({ error: "REQUEST_TOO_LARGE" }, { status: 413, headers: { "Cache-Control": "no-store" } });
     const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
     if (!apiKey || apiKey.length > 32_768 || /[\r\n]/.test(apiKey)) {
       return NextResponse.json({ error: "INVALID_PROVIDER_KEY" }, { status: 422, headers: { "Cache-Control": "no-store" } });
@@ -53,8 +55,7 @@ export async function POST(request: NextRequest) {
     const message = error instanceof Error ? error.message : "";
     const status = message === "BUSINESS_DIRECTOR_ACTIVE_OWNER_MEMBERSHIP_REQUIRED" ? 403
       : message === "BUSINESS_DIRECTOR_TENANT_SELECTION_REQUIRED" ? 409
-        : message === "BUSINESS_DIRECTOR_CREDENTIAL_WRITER_DATABASE_URL_NOT_CONFIGURED" ||
-          message === "BUSINESS_DIRECTOR_CREDENTIAL_WRITER_DATABASE_URL_NOT_CONFIGURED" ? 503 : 503;
+        : 503;
     const code = message === "BUSINESS_DIRECTOR_ACTIVE_OWNER_MEMBERSHIP_REQUIRED" ? "OWNER_MEMBERSHIP_REQUIRED"
       : message === "BUSINESS_DIRECTOR_TENANT_SELECTION_REQUIRED" ? "TENANT_SELECTION_REQUIRED"
         : "CREDENTIAL_VAULT_UNAVAILABLE";
