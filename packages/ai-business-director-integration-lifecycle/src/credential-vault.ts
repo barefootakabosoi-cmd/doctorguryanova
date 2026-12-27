@@ -50,8 +50,14 @@ function base64ToBytes(value: string): Uint8Array {
   const binary = atob(value);
   return Uint8Array.from(binary, (char) => char.charCodeAt(0));
 }
-function aad(input: { tenantId: TenantId; integrationId: IntegrationId; provider: string; purpose: string }): Uint8Array {
-  return new TextEncoder().encode(["ai-bd-credential-v1", input.tenantId, input.integrationId, input.provider, input.purpose].join(":"));
+type CredentialPurpose = "oauth_tokens" | "pkce_verifier";
+
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  return Uint8Array.from(bytes).buffer as ArrayBuffer;
+}
+
+function aad(input: { tenantId: TenantId; integrationId: IntegrationId; provider: string; purpose: CredentialPurpose }): Uint8Array<ArrayBuffer> {
+  return new TextEncoder().encode(["ai-bd-credential-v1", input.tenantId, input.integrationId, input.provider, input.purpose].join(":")) as Uint8Array<ArrayBuffer>;
 }
 function assertIdentity(input: { tenantId: TenantId; integrationId: IntegrationId; provider: string }): void {
   if (!input.tenantId || !input.integrationId || !/^[a-z0-9._-]{2,64}$/i.test(input.provider)) {
@@ -75,17 +81,17 @@ export class AesGcmCredentialVault {
     let raw: Uint8Array;
     try { raw = base64ToBytes(encoded); } catch { throw new Error("Credential encryption key is not valid base64."); }
     if (raw.byteLength !== 32) throw new Error("Credential encryption key must contain exactly 32 bytes.");
-    return crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+    return crypto.subtle.importKey("raw", toArrayBuffer(raw), { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
   }
 
   private async encrypt(input: {
-    tenantId: TenantId; integrationId: IntegrationId; provider: string; purpose: string;
+    tenantId: TenantId; integrationId: IntegrationId; provider: string; purpose: CredentialPurpose;
   }, plaintext: string): Promise<EncryptedCredentialEnvelope> {
     assertIdentity(input);
     if (!plaintext || plaintext.length > 32_768) throw new Error("Credential payload is empty or too large.");
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const encrypted = await crypto.subtle.encrypt(
-      { name: "AES-GCM", iv, additionalData: aad(input), tagLength: 128 },
+      { name: "AES-GCM", iv: toArrayBuffer(iv), additionalData: toArrayBuffer(aad(input)), tagLength: 128 },
       await this.keyPromise,
       new TextEncoder().encode(plaintext),
     );
@@ -101,9 +107,9 @@ export class AesGcmCredentialVault {
         envelope.keyId !== this.configuration.keyId) throw new Error("Unsupported credential envelope or key version.");
     try {
       const plaintext = await crypto.subtle.decrypt(
-        { name: "AES-GCM", iv: base64ToBytes(envelope.iv), additionalData: aad(input), tagLength: 128 },
+        { name: "AES-GCM", iv: toArrayBuffer(base64ToBytes(envelope.iv)), additionalData: toArrayBuffer(aad(input)), tagLength: 128 },
         await this.keyPromise,
-        base64ToBytes(envelope.ciphertext),
+        toArrayBuffer(base64ToBytes(envelope.ciphertext)),
       );
       return new TextDecoder("utf-8", { fatal: true }).decode(plaintext);
     } catch {
