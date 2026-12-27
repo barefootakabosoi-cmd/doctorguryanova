@@ -24,15 +24,15 @@ function provider(fetchImpl: typeof fetch = vi.fn(async () => new Response(JSON.
 
 describe("OpenAICompatibleModelProvider", () => {
   it("sends trusted instructions separately from untrusted business context and returns metered JSON", async () => {
-    const fetchImpl = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify({
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify({
       id: "request-1",
       choices: [{ message: { content: '{"opportunities":[]}' } }],
       usage: { prompt_tokens: 40, completion_tokens: 12 },
-    }), { status: 200 })) as unknown as typeof fetch;
-    const result = await provider(fetchImpl).generate(request, new AbortController().signal);
+    }), { status: 200 }));
+    const result = await provider(fetchMock as unknown as typeof fetch).generate(request, new AbortController().signal);
     expect(result.value).toEqual({ opportunities: [] });
     expect(result.usage).toEqual({ inputTokens: 40, outputTokens: 12, costMinor: 52, currency: "RUB" });
-    const init = fetchImpl.mock.calls[0]?.[1] as RequestInit;
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
     const body = JSON.parse(String(init.body));
     expect(body.messages[0]).toEqual({ role: "system", content: request.trustedInstructions });
     expect(body.messages[1].content).toContain(request.untrustedContext);
