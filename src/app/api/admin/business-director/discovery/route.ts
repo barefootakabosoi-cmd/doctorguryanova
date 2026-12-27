@@ -85,7 +85,7 @@ export async function POST(request: NextRequest) {
       const matching = integrations.filter(item =>
         item.provider === providerId &&
         item.status === "connected" &&
-        item.capabilities.includes("model.generate")
+        item.capabilities.some(capability => capability.key === "model.generate")
       );
       if (matching.length !== 1) throw new Error("DISCOVERY_INTEGRATION_NOT_CONFIGURED");
       const integration = matching[0];
