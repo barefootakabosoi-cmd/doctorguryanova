@@ -17,6 +17,8 @@ export interface BusinessDiscoveryContext {
   ownerGoals: string[];
   constraints: string[];
   currency: string;
+  /** Public site URLs from the validated Business Profile; fetched only through a server host allowlist. */
+  publicWebsiteUrls?: string[];
   economics?: {
     periodStart: string;
     periodEnd: string;
