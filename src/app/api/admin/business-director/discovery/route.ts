@@ -120,6 +120,7 @@ export async function POST(request: NextRequest) {
       endpoint: required("AI_BD_DISCOVERY_ENDPOINT"),
       allowedHosts: required("AI_BD_DISCOVERY_PROVIDER_HOSTS").split(",").map(host => host.trim().toLowerCase()).filter(Boolean),
       model: required("AI_BD_DISCOVERY_MODEL"),
+      authScope: process.env.GIGACHAT_SCOPE === "GIGACHAT_API_B2B" || process.env.GIGACHAT_SCOPE === "GIGACHAT_API_CORP" ? process.env.GIGACHAT_SCOPE : "GIGACHAT_API_PERS",
       promptVersion: "business-discovery-v1",
       currency,
       maximumCostMinor: positiveInteger("AI_BD_DISCOVERY_MAX_COST_MINOR", 100_000),
