@@ -3,6 +3,7 @@ import type { SqlPool } from "../../../packages/ai-business-director-postgres/sr
 
 let runtimePool: SqlPool | undefined;
 let bootstrapPool: SqlPool | undefined;
+let profileWriterPool: SqlPool | undefined;
 
 function createPool(connectionString: string, max: number): SqlPool {
   return createPostgresJsPool(connectionString, {
@@ -82,6 +83,17 @@ export async function checkBusinessDirectorDatabase(): Promise<{ migrationsAppli
   } finally {
     connection.release();
   }
+}
+
+/** Dedicated profile-writer credential. It may update only aggregate Business Profile fields. */
+export function getBusinessDirectorProfileWriterPool(): SqlPool {
+  if (profileWriterPool) return profileWriterPool;
+  const connectionString = process.env.AI_BD_PROFILE_WRITER_DATABASE_URL;
+  if (!connectionString || !connectionString.trim()) {
+    throw new Error("BUSINESS_DIRECTOR_PROFILE_WRITER_DATABASE_URL_NOT_CONFIGURED");
+  }
+  profileWriterPool = createPool(connectionString, 1);
+  return profileWriterPool;
 }
 
 /** Server-only access to the restricted runtime pool; never expose credentials. */
