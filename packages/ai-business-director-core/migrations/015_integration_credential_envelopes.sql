@@ -7,6 +7,7 @@ CREATE TABLE integration_credential_envelopes (
   purpose text NOT NULL CHECK (purpose IN ('oauth_tokens', 'pkce_verifier')),
   envelope jsonb NOT NULL CHECK (
     jsonb_typeof(envelope) = 'object'
+    AND envelope ?& ARRAY['version','algorithm','aadVersion','keyId','iv','ciphertext']
     AND envelope->>'version' = '1'
     AND envelope->>'algorithm' = 'A256GCM'
     AND envelope->>'aadVersion' = '1'
