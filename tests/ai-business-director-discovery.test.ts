@@ -85,6 +85,7 @@ import { runBusinessDiscovery, type BusinessDiscoveryContext, type BusinessDisco
 import type { BusinessOpportunity } from "../packages/ai-business-director-opportunities/src/opportunity-engine";
 import type { StrategyCandidate, StrategyObjective } from "../packages/ai-business-director-strategy/src/strategy-engine";
 
+const discoveryGeneratedAt = "2026-12-27T10:00:00.000Z";
 const discoveryContext: BusinessDiscoveryContext = {
   businessName: "Example Studio", industry: "creative services", businessModel: "services",
   offers: ["Expert consultation"], targetAudiences: ["Adults"], geographies: ["Moscow"],
@@ -93,7 +94,7 @@ const discoveryContext: BusinessDiscoveryContext = {
 const discoveryEvidence = { source: "public-site", observedAt: "2026-12-27T09:00:00.000Z", summary: "The business offers one clearly described service." };
 const discoveryOpportunity: BusinessOpportunity = {
   id: "opp-discovery-1", tenantId, category: "growth", title: "Test expert partnerships", description: "Partnerships may extend qualified reach.",
-  detectedAt: generatedAt, status: "validated",
+  detectedAt: discoveryGeneratedAt, status: "validated",
   assessment: { impact: 70, urgency: 40, confidence: 55, effort: 30, reversibility: "easy" },
   affectedMetricKeys: ["qualified_leads"], evidence: [discoveryEvidence], assumptions: ["The partner audience overlaps."],
   risks: ["Partner audience fit may be weak."], suggestedNextStep: "Validate audience overlap.",
@@ -111,7 +112,7 @@ const discoveryObjective: StrategyObjective = {
 };
 const discoverySource: BusinessDiscoverySource = {
   id: "public-site", capabilities: ["business.profile.read"],
-  async collect() { return [{ id: "obs-discovery-1", tenantId, ...discoveryEvidence, collectedAt: generatedAt, dataClass: "public_business" }]; },
+  async collect() { return [{ id: "obs-discovery-1", tenantId, ...discoveryEvidence, collectedAt: discoveryGeneratedAt, dataClass: "public_business" }]; },
 };
 const discoverySynthesizer: BusinessInsightSynthesizer = {
   async synthesize() {
@@ -132,7 +133,7 @@ const discoverySynthesizer: BusinessInsightSynthesizer = {
 describe("autonomous evidence-backed business discovery", () => {
   const weights = { impact: 0.35, urgency: 0.2, confidence: 0.3, effort: 0.15 };
   const run = (sources: BusinessDiscoverySource[] = [discoverySource], synthesizer: BusinessInsightSynthesizer = discoverySynthesizer) =>
-    runBusinessDiscovery({ tenantId, generatedAt: "2026-12-27T10:00:00.000Z", context: discoveryContext, sources, synthesizer, opportunityWeights: weights, strategyObjective: discoveryObjective });
+    runBusinessDiscovery({ tenantId, generatedAt: discoveryGeneratedAt, context: discoveryContext, sources, synthesizer, opportunityWeights: weights, strategyObjective: discoveryObjective });
 
   it("collects evidence, synthesizes opportunities and discovers non-obvious growth channels", async () => {
     const report = await run();
@@ -144,7 +145,7 @@ describe("autonomous evidence-backed business discovery", () => {
   });
 
   it("rejects cross-tenant observations and personal or patient data", async () => {
-    const crossTenant: BusinessDiscoverySource = { ...discoverySource, async collect() { return [{ id: "obs-x", tenantId: "other" as TenantId, ...discoveryEvidence, collectedAt: "2026-12-27T10:00:00.000Z", dataClass: "public_business" }]; } };
+    const crossTenant: BusinessDiscoverySource = { ...discoverySource, async collect() { return [{ id: "obs-x", tenantId: "other" as TenantId, ...discoveryEvidence, collectedAt: discoveryGeneratedAt, dataClass: "public_business" }]; } };
     await expect(run([crossTenant])).rejects.toThrow(/Cross-tenant/);
     const patient: BusinessDiscoverySource = { ...discoverySource, async collect() { return [{ id: "obs-p", tenantId, ...discoveryEvidence, collectedAt: "2026-12-27T10:00:00.000Z", dataClass: "personal_or_patient" }]; } };
     await expect(run([patient])).rejects.toThrow(/patient data/);
