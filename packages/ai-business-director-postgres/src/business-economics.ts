@@ -129,6 +129,18 @@ export class PostgresBusinessEconomicsRepository {
       [context.tenantId, expectedVersion, JSON.stringify(updatedProfile), now],
     );
     if (updated.rowCount !== 1) throw new Error("business_profile_version_conflict");
+    await this.connection.query(
+      `INSERT INTO audit_events
+       (tenant_id, actor_type, actor_id, event_type, entity_type, entity_id, safe_summary, correlation_id, occurred_at)
+       VALUES ($1,'owner',$2,'business_economics.updated','business_profile',$1,$3,$4,$5::timestamptz)`,
+      [
+        context.tenantId,
+        context.actor.id ?? null,
+        `Owner updated aggregate business economics for ${input.periodStart}–${input.periodEnd}.`,
+        context.correlationId,
+        now,
+      ],
+    );
     const nextVersion = Number(updated.rows[0]?.version);
     if (!Number.isSafeInteger(nextVersion) || nextVersion !== expectedVersion + 1) {
       throw new Error("business_profile_version_update_invalid");
