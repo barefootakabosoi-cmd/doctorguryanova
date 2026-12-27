@@ -7,6 +7,7 @@ import { calculateBusinessEconomics, validateBusinessProfile } from "../../ai-bu
 import type { ModelBudget, ModelOutputValidator } from "../../ai-business-director-model-gateway/src/gateway";
 import { ModelGateway } from "../../ai-business-director-model-gateway/src/gateway";
 import { OpenAICompatibleModelProvider } from "../../ai-business-director-model-gateway/src/openai-compatible-provider";
+import { GigaChatModelProvider } from "../../ai-business-director-model-gateway/src/gigachat-provider";
 
 export interface DiscoveryApiKeyVault {
   withApiKey<T>(input: {
@@ -21,6 +22,7 @@ export interface BusinessProfileDiscoveryOptions {
   endpoint: string;
   allowedHosts: readonly string[];
   model: string;
+  authScope?: "GIGACHAT_API_PERS" | "GIGACHAT_API_B2B" | "GIGACHAT_API_CORP";
   promptVersion: string;
   currency: string;
   maximumCostMinor: number;
@@ -133,16 +135,28 @@ export class VaultBackedBusinessInsightSynthesizer implements BusinessInsightSyn
       integrationId: this.options.integrationId,
       provider: this.options.provider,
       callback: async (apiKey) => {
-        const provider = new OpenAICompatibleModelProvider({
-          id: this.options.provider,
-          endpoint: this.options.endpoint,
-          allowedHosts: this.options.allowedHosts,
-          apiKey,
-          models: [this.options.model],
-          currency: this.options.currency,
-          estimateCostMinor: this.options.estimateCostMinor,
-          ...(this.options.fetchImpl ? { fetchImpl: this.options.fetchImpl } : {}),
-        });
+        const provider = this.options.provider === "gigachat"
+          ? new GigaChatModelProvider({
+              id: this.options.provider,
+              endpoint: this.options.endpoint,
+              allowedHosts: this.options.allowedHosts,
+              clientCredentials: apiKey,
+              scope: this.options.authScope ?? "GIGACHAT_API_PERS",
+              models: [this.options.model],
+              currency: this.options.currency,
+              estimateCostMinor: this.options.estimateCostMinor,
+              ...(this.options.fetchImpl ? { fetchImpl: this.options.fetchImpl } : {}),
+            })
+          : new OpenAICompatibleModelProvider({
+              id: this.options.provider,
+              endpoint: this.options.endpoint,
+              allowedHosts: this.options.allowedHosts,
+              apiKey,
+              models: [this.options.model],
+              currency: this.options.currency,
+              estimateCostMinor: this.options.estimateCostMinor,
+              ...(this.options.fetchImpl ? { fetchImpl: this.options.fetchImpl } : {}),
+            });
         const gateway = new ModelGateway({
           provider,
           budget: this.options.budget,
