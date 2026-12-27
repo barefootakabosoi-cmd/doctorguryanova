@@ -1,0 +1,156 @@
+import { createHash, randomUUID } from "node:crypto";
+import type { CurrencyCode, ActionId, IntegrationId, TenantId } from "../../ai-business-director-core/src/contracts";
+import type { TenantContext, TenantUnitOfWork } from "../../ai-business-director-core/src/ports";
+import type { ModelBudget } from "../../ai-business-director-model-gateway/src/gateway";
+import type { SqlConnection } from "./sql";
+
+/**
+ * Durable ModelGateway budget bridge backed by the existing owner policy,
+ * business_actions, budget_reservations and budget_ledger tables.
+ *
+ * A standing owner-approved policy is mandatory: approvalMode must be
+ * "never", the exact budget/integration/capability must match, and maxAmount
+ * must cover the reservation. No in-memory reservation map is used.
+ */
+export class PostgresModelGatewayBudget implements ModelBudget {
+  constructor(
+    private readonly context: TenantContext,
+    private readonly unitOfWork: TenantUnitOfWork,
+    private readonly configuration: {
+      integrationId: IntegrationId;
+      budgetId: string;
+      policyId: string;
+      capability: string;
+      currency: string;
+    },
+  ) {
+    if (context.actor.type !== "owner" ||
+        !/^[A-Z]{3}$/.test(configuration.currency) ||
+        !configuration.integrationId ||
+        !configuration.budgetId ||
+        !configuration.policyId ||
+        !configuration.capability) {
+      throw new Error("invalid_model_gateway_budget_configuration");
+    }
+  }
+
+  async reserve(tenantId: string, amountMinor: number, currency: string, idempotencyKey: string): Promise<boolean> {
+    if (tenantId !== this.context.tenantId ||
+        !Number.isSafeInteger(amountMinor) || amountMinor <= 0 ||
+        currency !== this.configuration.currency ||
+        !idempotencyKey || idempotencyKey.length > 200) return false;
+
+    return this.unitOfWork.runWithConnection(this.context, async (repositories, connection) => {
+      // Serialize retries for the same provider operation before inspecting
+      // or creating its durable business action.
+      await connection.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+        this.context.tenantId + ":" + idempotencyKey,
+      ]);
+
+      const policies = await repositories.policies.listActive(
+        this.context, this.configuration.integrationId, this.configuration.capability,
+      );
+      const policy = policies.find((candidate) =>
+        candidate.id === this.configuration.policyId &&
+        candidate.budgetId === this.configuration.budgetId &&
+        candidate.approvalMode === "never" &&
+        candidate.maxAmount?.currency === currency &&
+        candidate.maxAmount.amountMinor >= amountMinor,
+      );
+      // "never" is the owner's explicit standing approval for model calls
+      // inside this integration's hard per-action and cumulative budget caps.
+      if (!policy) return false;
+
+      const fingerprint = createHash("sha256").update(JSON.stringify({
+        tenantId, integrationId: this.configuration.integrationId,
+        policyId: policy.id, budgetId: this.configuration.budgetId,
+        capability: this.configuration.capability, operation: "model.generate",
+        amountMinor, currency, idempotencyKey,
+      })).digest("hex");
+
+      const prior = await connection.query<{
+        id: string; action_fingerprint: string; estimated_amount_minor: string | number | null;
+        currency: string | null; integration_id: string; capability: string;
+      }>(
+        `SELECT id, action_fingerprint, estimated_amount_minor, currency, integration_id, capability
+         FROM business_actions
+         WHERE tenant_id = $1 AND idempotency_key = $2
+         FOR UPDATE`,
+        [tenantId, idempotencyKey],
+      );
+      let actionId: ActionId;
+      if (prior.rows[0]) {
+        const row = prior.rows[0];
+        if (row.action_fingerprint !== fingerprint ||
+            Number(row.estimated_amount_minor) !== amountMinor ||
+            row.currency !== currency ||
+            row.integration_id !== this.configuration.integrationId ||
+            row.capability !== this.configuration.capability) return false;
+        actionId = row.id as ActionId;
+      } else {
+        actionId = randomUUID() as ActionId;
+        await repositories.actions.create(this.context, {
+          id: actionId,
+          tenantId: this.context.tenantId,
+          integrationId: this.configuration.integrationId,
+          capability: this.configuration.capability,
+          resourceId: "model-gateway",
+          operation: "model.generate",
+          parameters: { purpose: "business_discovery" },
+          estimatedCost: { amountMinor, currency: currency as CurrencyCode },
+          idempotencyKey,
+          fingerprint,
+          requestedBy: "ai",
+          createdAt: this.context.now,
+        });
+      }
+
+      const result = await repositories.budgets.reserve(this.context, {
+        policyId: policy.id,
+        budgetId: this.configuration.budgetId,
+        actionId,
+        actionFingerprint: fingerprint,
+        idempotencyKey,
+        amountMinor,
+        currency,
+      });
+      return result.outcome === "reserved" || result.outcome === "already_reserved";
+    });
+  }
+
+  async settle(tenantId: string, idempotencyKey: string, actualAmountMinor: number): Promise<void> {
+    await this.withReservation(tenantId, idempotencyKey, async (connection, repositories, reservationId) => {
+      await repositories.budgets.settle(this.context, reservationId, actualAmountMinor);
+      // The repository owns the financial ledger write; no plaintext or
+      // provider payload is stored by this adapter.
+      void connection;
+    });
+  }
+
+  async release(tenantId: string, idempotencyKey: string): Promise<void> {
+    await this.withReservation(tenantId, idempotencyKey, async (_connection, repositories, reservationId) => {
+      await repositories.budgets.release(this.context, reservationId, "Model Gateway reservation released before provider execution.");
+    });
+  }
+
+  private async withReservation(
+    tenantId: string,
+    idempotencyKey: string,
+    callback: (connection: SqlConnection, repositories: Awaited<Parameters<TenantUnitOfWork["runWithConnection"]>[1]> extends never ? never : import("../../ai-business-director-core/src/ports").TenantRepositories, reservationId: string) => Promise<void>,
+  ): Promise<void> {
+    if (tenantId !== this.context.tenantId || !idempotencyKey) {
+      throw new Error("model_gateway_budget_tenant_or_idempotency_mismatch");
+    }
+    await this.unitOfWork.runWithConnection(this.context, async (repositories, connection) => {
+      const result = await connection.query<{ id: string; status: string }>(
+        `SELECT id, status FROM budget_reservations
+         WHERE tenant_id = $1 AND idempotency_key = $2
+         LIMIT 1 FOR UPDATE`,
+        [tenantId, idempotencyKey],
+      );
+      const reservation = result.rows[0];
+      if (!reservation) throw new Error("model_gateway_budget_reservation_not_found");
+      await callback(connection, repositories, reservation.id);
+    });
+  }
+}
