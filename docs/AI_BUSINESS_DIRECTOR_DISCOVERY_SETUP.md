@@ -37,8 +37,7 @@ Configure server-only values:
 - `AI_BD_DISCOVERY_ENDPOINT` — HTTPS endpoint only.
 - `AI_BD_DISCOVERY_PROVIDER_HOSTS` — comma-separated exact host allowlist for the provider endpoint.
 - `AI_BD_DISCOVERY_MODEL` — one model ID.
-- `AI_BD_DISCOVERY_INTEGRATION_ID` — existing tenant integration UUID used by the vault and budget policy.
-- `AI_BD_DISCOVERY_CURRENCY` — ISO currency matching Business Profile.
+- `AI_BD_DISCOVERY_PROVIDER` — provider identifier used to find the connected tenant integration.
 - `AI_BD_DISCOVERY_INPUT_COST_PER_1K_MINOR` and `AI_BD_DISCOVERY_OUTPUT_COST_PER_1K_MINOR` — verified provider rates in minor currency units per 1,000 tokens.
 - `AI_BD_DISCOVERY_MAX_COST_MINOR` — maximum reservation per run.
 - `AI_BD_DISCOVERY_MAX_INPUT_CHARS` — hard input cap (maximum 50,000).
@@ -54,19 +53,17 @@ Only Business Profile website URLs on these hosts are considered. Redirects, coo
 
 ## Owner-approved budget policy
 
-Before any model call, create/verify the tenant integration, budget and active permission policy in the Director's own database. The policy must exactly match:
+Before any model call, create/verify the provider integration, budget and active permission policy in the Director's own database. The runtime resolves the integration, budget and policy from the authenticated tenant's own records; it does not accept their IDs from the browser or a shared environment variable. The policy must exactly match:
 
-- integration ID: `AI_BD_DISCOVERY_INTEGRATION_ID`
+- provider: `AI_BD_DISCOVERY_PROVIDER` (one connected integration per tenant)
 - capability: `model.generate`
 - resource pattern matching `model-gateway`
-- budget ID: `AI_BD_DISCOVERY_BUDGET_ID`
-- policy ID: `AI_BD_DISCOVERY_POLICY_ID`
 - approval mode: `never` only after the owner explicitly approves a standing per-run authorization
 - currency: `AI_BD_DISCOVERY_CURRENCY`
 - per-action max amount at least `AI_BD_DISCOVERY_MAX_COST_MINOR`
 - cumulative budget limit within the owner's separately approved budget.
 
-Set server-only `AI_BD_DISCOVERY_BUDGET_ID` and `AI_BD_DISCOVERY_POLICY_ID` to those exact IDs. If the policy, reservation, currency or budget check fails, the model call is denied. A failed or ambiguous provider call keeps its reservation for reconciliation.
+The currency is taken from the tenant Business Profile. The runtime requires exactly one matching connected provider integration and exactly one active standing policy. If the policy, reservation, currency or budget check fails, the model call is denied. A failed or ambiguous provider call keeps its reservation for reconciliation.
 
 ## Scope and rollout
 
