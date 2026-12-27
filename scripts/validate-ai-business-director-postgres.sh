@@ -23,6 +23,7 @@ if psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-
 fi
 psql -v ON_ERROR_STOP=1 -c "REVOKE SELECT ON public.ai_bd_site_canary FROM PUBLIC"
 psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-readonly-role.sql"
+psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-credential-writer-role.sql"
 psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-bootstrap-role.sql"
 psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/disable-ai-business-director-bootstrap-role.sql"
 bootstrap_disabled="$(psql -X -tA -v ON_ERROR_STOP=1 -c "SELECT (NOT rolcanlogin AND NOT rolbypassrls) FROM pg_roles WHERE rolname = 'ai_bd_bootstrap'")"
@@ -49,6 +50,42 @@ INSERT INTO tenant_memberships (tenant_id, owner_id, role, status)
 VALUES (:'tenant_b'::uuid, :'owner_b'::uuid, 'owner', 'active');
 INSERT INTO tenant_memberships (tenant_id, owner_id, role, status)
 VALUES (:'tenant_a'::uuid, :'owner_revoked'::uuid, 'owner', 'revoked');
+
+-- The dedicated credential writer can access only its authenticated tenant's
+-- encrypted envelopes. It cannot read/write the business profile or site schema.
+BEGIN;
+SET LOCAL ROLE ai_bd_credential_writer;
+SELECT set_config('app.actor_subject', 'ci-owner-a', true);
+SELECT set_config('app.tenant_id', :'tenant_a', true);
+INSERT INTO integration_credential_envelopes
+  (tenant_id,integration_id,provider,purpose,envelope)
+VALUES
+  (:'tenant_a'::uuid,gen_random_uuid(),'ci-openai','provider_api_key',
+   '{"version":1,"algorithm":"A256GCM","aadVersion":1,"keyId":"ci-key-v1","iv":"AAAAAAAAAAAAAAAA","ciphertext":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}'::jsonb);
+DO $credential_writer$
+DECLARE visible_rows integer;
+BEGIN
+  SELECT count(*) INTO visible_rows FROM integration_credential_envelopes;
+  IF visible_rows <> 1 THEN
+    RAISE EXCEPTION 'credential writer could not read its tenant-scoped ciphertext';
+  END IF;
+  IF has_table_privilege(current_user,'ai_business_director.business_profiles','SELECT')
+     OR has_table_privilege(current_user,'ai_business_director.business_profiles','UPDATE')
+     OR has_table_privilege(current_user,'ai_business_director.integration_credential_envelopes','TRUNCATE') THEN
+    RAISE EXCEPTION 'credential writer has privileges outside its narrow purpose';
+  END IF;
+  BEGIN
+    INSERT INTO integration_credential_envelopes
+      (tenant_id,integration_id,provider,purpose,envelope)
+    VALUES
+      (current_setting('ci.tenant_b')::uuid,gen_random_uuid(),'ci-openai','provider_api_key',
+       '{"version":1,"algorithm":"A256GCM","aadVersion":1,"keyId":"ci-key-v1","iv":"AAAAAAAAAAAAAAAA","ciphertext":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}'::jsonb);
+    RAISE EXCEPTION 'cross-tenant credential insert was not rejected';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END $credential_writer$;
+ROLLBACK;
 
 INSERT INTO business_profiles (tenant_id, industry, currency, timezone)
 VALUES (:'tenant_a'::uuid, 'test', 'RUB', 'Europe/Moscow');
