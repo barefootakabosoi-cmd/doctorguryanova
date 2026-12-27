@@ -325,6 +325,168 @@ function EconomicsPanel() {
   );
 }
 
+
+type DiscoveryReport = {
+  generatedAt: string;
+  observations: Array<{ id: string; source: string; summary: string; reference?: string }>;
+  opportunityRanking: Array<{ opportunityId: string; eligibleForStrategy: boolean; score?: number }>;
+  strategyDecision: { decision: string; recommendedCandidateId?: string | null };
+  growthChannels: Array<{ id: string; title: string; type: string; confidence: number }>;
+  ownerQuestions: string[];
+  missingInformation: string[];
+  limitations: string[];
+};
+
+function DiscoveryPanel() {
+  const [apiKey, setApiKey] = useState("");
+  const [savingKey, setSavingKey] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [report, setReport] = useState<DiscoveryReport | null>(null);
+
+  async function saveKey() {
+    setSavingKey(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const response = await fetch("/api/admin/business-director/provider-key", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ apiKey }),
+      });
+      const data = await response.json() as { status?: string; error?: string };
+      if (!response.ok || data.status !== "stored") {
+        throw new Error(data.error === "DISCOVERY_VAULT_NOT_CONFIGURED"
+          ? "Сначала нужно настроить отдельное хранилище секретов."
+          : "Не удалось безопасно сохранить ключ провайдера.");
+      }
+      setApiKey("");
+      setMessage("Ключ зашифрован и сохранён в tenant-хранилище. Он не отображается повторно.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Не удалось сохранить ключ.");
+    } finally {
+      setSavingKey(false);
+    }
+  }
+
+  async function runDiscovery() {
+    setRunning(true);
+    setError(null);
+    setMessage(null);
+    setReport(null);
+    try {
+      const response = await fetch("/api/admin/business-director/discovery", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const data = await response.json() as { status?: string; report?: DiscoveryReport; message?: string; error?: string };
+      if (!response.ok) {
+        const messages: Record<string, string> = {
+          DISCOVERY_NOT_CONFIGURED: "Discovery ещё не настроен: проверьте отдельные DB-роли, ключ шифрования, провайдера и лимиты.",
+          DISCOVERY_DEPENDENCY_NOT_CONFIGURED: "Не настроено одно из обязательных подключений Discovery.",
+          DISCOVERY_BUDGET_NOT_APPROVED: "Нет действующего лимита и постоянного разрешения владельца на вызов модели.",
+          BUSINESS_PROFILE_NOT_FOUND: "Сначала необходимо создать Business Profile.",
+        };
+        throw new Error(messages[data.error ?? ""] ?? "Запуск Discovery не выполнен. Подробности секретов не раскрываются.");
+      }
+      if (data.status === "no_evidence") {
+        setMessage(data.message ?? "Не удалось получить публичные данные; модель и бюджет не использовались.");
+      } else if (data.status === "completed" && data.report) {
+        setReport(data.report);
+        setMessage("Анализ завершён. Рекомендации основаны только на собранных публичных данных и отдельно отмеченных допущениях.");
+      } else {
+        throw new Error("Сервер вернул неизвестное состояние Discovery.");
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Discovery завершился ошибкой.");
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  return (
+    <section className="space-y-4 rounded-2xl border border-sage bg-white p-5 shadow-sm">
+      <div>
+        <h2 className="font-serif text-2xl text-pine">Business Discovery</h2>
+        <p className="mt-1 text-sm leading-6 text-ink/60">
+          Директор самостоятельно исследует публичные страницы бизнеса, сопоставляет наблюдения с целями и экономикой и готовит гипотезы роста.
+          На этом этапе нет доступа к пациентам, бронированиям, платежам, рекламным расходам или публикациям.
+        </p>
+      </div>
+      <div className="grid gap-3 md:grid-cols-[1fr_auto]">
+        <label className="block">
+          <span className="mb-1.5 block text-xs text-ink/60">API-ключ модели</span>
+          <input
+            type="password"
+            autoComplete="new-password"
+            value={apiKey}
+            onChange={event => setApiKey(event.target.value)}
+            placeholder="Вставьте ключ здесь — не в чат"
+            className="w-full rounded-xl border border-sage bg-porcelain px-3 py-2.5 text-sm text-ink"
+          />
+          <span className="mt-1 block text-xs text-ink/45">Ключ будет зашифрован на сервере и привязан к текущему tenant.</span>
+        </label>
+        <button type="button" onClick={() => void saveKey()} disabled={savingKey || apiKey.trim().length < 8}
+          className="self-end rounded-full border border-pine px-5 py-2.5 text-sm text-pine transition hover:bg-sage disabled:opacity-50">
+          {savingKey ? "Сохраняем…" : "Сохранить ключ"}
+        </button>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-sage pt-4">
+        <p className="max-w-2xl text-xs leading-5 text-ink/50">
+          Вызов модели допускается только при наличии собранных наблюдений, настроенного tenant-бюджета и заранее утверждённой владельцем политики с жёстким лимитом.
+          Иначе анализ остановится без расходов.
+        </p>
+        <button type="button" onClick={() => void runDiscovery()} disabled={running}
+          className="rounded-full bg-pine px-5 py-2.5 text-sm text-white transition hover:bg-spruce disabled:opacity-50">
+          {running ? "Исследуем бизнес…" : "Запустить Discovery"}
+        </button>
+      </div>
+      {message && <p role="status" className="rounded-xl bg-sage px-4 py-3 text-sm text-pine">{message}</p>}
+      {error && <p role="alert" className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">{error}</p>}
+      {report && (
+        <div className="space-y-4 border-t border-sage pt-4">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <article className="rounded-xl bg-porcelain p-4"><p className="text-xs text-ink/55">Наблюдения</p><p className="mt-1 font-serif text-2xl text-pine">{report.observations.length}</p></article>
+            <article className="rounded-xl bg-porcelain p-4"><p className="text-xs text-ink/55">Возможности</p><p className="mt-1 font-serif text-2xl text-pine">{report.opportunityRanking.length}</p></article>
+            <article className="rounded-xl bg-porcelain p-4"><p className="text-xs text-ink/55">Каналы роста</p><p className="mt-1 font-serif text-2xl text-pine">{report.growthChannels.length}</p></article>
+          </div>
+          <div>
+            <h3 className="text-sm font-medium text-pine">Стратегическое решение</h3>
+            <p className="mt-1 text-sm text-ink/70">
+              {report.strategyDecision.recommendedCandidateId
+                ? `Рекомендуемый сценарий: ${report.strategyDecision.recommendedCandidateId}`
+                : "Пока нет сценария, который можно рекомендовать на основании имеющихся данных."}
+            </p>
+          </div>
+          {report.opportunityRanking.length > 0 && (
+            <div>
+              <h3 className="text-sm font-medium text-pine">Найденные возможности</h3>
+              <ul className="mt-2 space-y-2">
+                {report.opportunityRanking.map(item => (
+                  <li key={item.opportunityId} className="rounded-lg border border-sage px-3 py-2 text-sm text-ink">
+                    {item.opportunityId} · {item.eligibleForStrategy ? "допущена к оценке стратегии" : "требует проверки"}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {report.ownerQuestions.length > 0 && (
+            <div><h3 className="text-sm font-medium text-pine">Вопросы владельцу</h3><ul className="mt-2 list-inside list-disc space-y-1 text-sm text-ink/70">{report.ownerQuestions.map((item, index) => <li key={index}>{item}</li>)}</ul></div>
+          )}
+          {report.missingInformation.length > 0 && (
+            <div><h3 className="text-sm font-medium text-pine">Недостающие данные</h3><ul className="mt-2 list-inside list-disc space-y-1 text-sm text-ink/70">{report.missingInformation.map((item, index) => <li key={index}>{item}</li>)}</ul></div>
+          )}
+          {report.limitations.length > 0 && <p className="text-xs leading-5 text-ink/50">{report.limitations.join(" ")}</p>}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export default function BusinessDirectorPage() {
   const [status, setStatus] = useState<Status | null>(null);
   const [snapshot, setSnapshot] = useState<OwnerConsoleSnapshot | null>(null);
