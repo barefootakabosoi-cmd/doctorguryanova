@@ -61,7 +61,12 @@ INSERT INTO integration_credential_envelopes
   (tenant_id,integration_id,provider,purpose,envelope)
 VALUES
   (:'tenant_a'::uuid,gen_random_uuid(),'ci-openai','provider_api_key',
-   '{"version":1,"algorithm":"A256GCM","aadVersion":1,"keyId":"ci-key-v1","iv":"AAAAAAAAAAAAAAAA","ciphertext":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}'::jsonb);
+   '{"version":1,"algorithm":"A256GCM","aadVersion":1,"keyId":"ci-key-v1","iv":"AAAAAAAAAAAAAAAA","ciphertext":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}'::jsonb)
+RETURNING integration_id AS credential_integration \gset
+SELECT set_config('ci.credential_integration', :'credential_integration', true);
+UPDATE integration_credential_envelopes
+SET envelope = envelope, expires_at = now() + interval '1 day', updated_at = now()
+WHERE tenant_id = :'tenant_a'::uuid AND integration_id = :'credential_integration'::uuid;
 DO $credential_writer$
 DECLARE visible_rows integer;
 BEGIN
@@ -74,6 +79,21 @@ BEGIN
      OR has_table_privilege(current_user,'ai_business_director.integration_credential_envelopes','TRUNCATE') THEN
     RAISE EXCEPTION 'credential writer has privileges outside its narrow purpose';
   END IF;
+  IF has_column_privilege(current_user,'ai_business_director.integration_credential_envelopes','tenant_id','UPDATE')
+     OR has_column_privilege(current_user,'ai_business_director.integration_credential_envelopes','integration_id','UPDATE')
+     OR has_column_privilege(current_user,'ai_business_director.integration_credential_envelopes','provider','UPDATE')
+     OR has_column_privilege(current_user,'ai_business_director.integration_credential_envelopes','purpose','UPDATE')
+     OR has_column_privilege(current_user,'ai_business_director.integration_credential_envelopes','created_at','UPDATE') THEN
+    RAISE EXCEPTION 'credential writer must not update envelope identity or creation metadata';
+  END IF;
+  BEGIN
+    UPDATE integration_credential_envelopes
+    SET tenant_id = tenant_id
+    WHERE integration_id = current_setting('ci.credential_integration')::uuid;
+    RAISE EXCEPTION 'credential writer unexpectedly updated an identity column';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
   BEGIN
     INSERT INTO integration_credential_envelopes
       (tenant_id,integration_id,provider,purpose,envelope)
