@@ -33,11 +33,10 @@ The Owner Console's API-key field sends the key to an owner-only same-origin end
 
 Configure server-only values:
 
-- `AI_BD_DISCOVERY_PROVIDER` — stable provider identifier, for example `openai-compatible`.
+- `AI_BD_DISCOVERY_PROVIDER` — stable provider identifier, for example `openai-compatible`; it selects the matching connected integration inside each tenant.
 - `AI_BD_DISCOVERY_ENDPOINT` — HTTPS endpoint only.
 - `AI_BD_DISCOVERY_PROVIDER_HOSTS` — comma-separated exact host allowlist for the provider endpoint.
 - `AI_BD_DISCOVERY_MODEL` — one model ID.
-- `AI_BD_DISCOVERY_PROVIDER` — provider identifier used to find the connected tenant integration.
 - `AI_BD_DISCOVERY_INPUT_COST_PER_1K_MINOR` and `AI_BD_DISCOVERY_OUTPUT_COST_PER_1K_MINOR` — verified provider rates in minor currency units per 1,000 tokens.
 - `AI_BD_DISCOVERY_MAX_COST_MINOR` — maximum reservation per run.
 - `AI_BD_DISCOVERY_MAX_INPUT_CHARS` — hard input cap (maximum 50,000).
@@ -59,7 +58,7 @@ Before any model call, create/verify the provider integration, budget and active
 - capability: `model.generate`
 - resource pattern matching `model-gateway`
 - approval mode: `never` only after the owner explicitly approves a standing per-run authorization
-- currency: `AI_BD_DISCOVERY_CURRENCY`
+- currency: the tenant Business Profile reporting currency
 - per-action max amount at least `AI_BD_DISCOVERY_MAX_COST_MINOR`
 - cumulative budget limit within the owner's separately approved budget.
 
