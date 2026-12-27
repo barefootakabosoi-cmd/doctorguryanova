@@ -33,7 +33,7 @@ ALTER ROLE ai_bd_credential_writer SET search_path = ai_business_director, pg_ca
 GRANT SELECT ON ai_business_director.tenants, ai_business_director.owners, ai_business_director.tenant_memberships TO ai_bd_credential_writer;
 -- Read only the identity/envelope columns needed to retrieve ciphertext; no plaintext is stored.
 GRANT SELECT (tenant_id,integration_id,provider,purpose,envelope,expires_at), INSERT, UPDATE, DELETE
-  ON integration_credential_envelopes TO ai_bd_credential_writer;
+  ON ai_business_director.integration_credential_envelopes TO ai_bd_credential_writer;
 
 DO $verify$
 DECLARE
