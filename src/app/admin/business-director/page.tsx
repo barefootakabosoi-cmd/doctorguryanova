@@ -81,6 +81,152 @@ function EmptyState({ children }: { children: React.ReactNode }) {
   return <p className="rounded-xl bg-porcelain px-4 py-3 text-sm leading-6 text-ink/60">{children}</p>;
 }
 
+
+type EconomicsInputs = {
+  monthlyRevenue: number;
+  variableCosts: number;
+  fixedCosts: number;
+  marketingCosts: number;
+  newCustomers: number;
+};
+
+const emptyEconomics: EconomicsInputs = {
+  monthlyRevenue: 0,
+  variableCosts: 0,
+  fixedCosts: 0,
+  marketingCosts: 0,
+  newCustomers: 0,
+};
+
+const economicsStorageKey = "ai-business-director-economics-v1";
+
+function EconomicsPanel() {
+  const [inputs, setInputs] = useState<EconomicsInputs>(emptyEconomics);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem(economicsStorageKey);
+      if (stored) {
+        const parsed = JSON.parse(stored) as Partial<EconomicsInputs>;
+        setInputs({
+          monthlyRevenue: Math.max(0, Number(parsed.monthlyRevenue) || 0),
+          variableCosts: Math.max(0, Number(parsed.variableCosts) || 0),
+          fixedCosts: Math.max(0, Number(parsed.fixedCosts) || 0),
+          marketingCosts: Math.max(0, Number(parsed.marketingCosts) || 0),
+          newCustomers: Math.max(0, Number(parsed.newCustomers) || 0),
+        });
+      }
+    } catch {
+      // Invalid local data is ignored; the panel never treats it as verified business data.
+    } finally {
+      setLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (loaded) {
+      window.localStorage.setItem(economicsStorageKey, JSON.stringify(inputs));
+    }
+  }, [inputs, loaded]);
+
+  const revenue = inputs.monthlyRevenue;
+  const contribution = revenue - inputs.variableCosts;
+  const operatingProfit = contribution - inputs.fixedCosts - inputs.marketingCosts;
+  const contributionRate = revenue > 0 ? contribution / revenue : null;
+  const operatingMargin = revenue > 0 ? operatingProfit / revenue : null;
+  const breakEvenRevenue = contributionRate !== null && contributionRate > 0
+    ? (inputs.fixedCosts + inputs.marketingCosts) / contributionRate
+    : null;
+  const cac = inputs.newCustomers > 0 ? inputs.marketingCosts / inputs.newCustomers : null;
+
+  const fields: Array<{ key: keyof EconomicsInputs; label: string; suffix: string }> = [
+    { key: "monthlyRevenue", label: "Выручка за месяц", suffix: "₽" },
+    { key: "variableCosts", label: "Переменные расходы", suffix: "₽" },
+    { key: "fixedCosts", label: "Постоянные расходы", suffix: "₽" },
+    { key: "marketingCosts", label: "Расходы на маркетинг", suffix: "₽" },
+    { key: "newCustomers", label: "Новые клиенты за месяц", suffix: "чел." },
+  ];
+  const money = (value: number) => new Intl.NumberFormat("ru-RU", {
+    style: "currency", currency: "RUB", maximumFractionDigits: 0,
+  }).format(value);
+  const percent = (value: number | null) => value === null
+    ? "—"
+    : new Intl.NumberFormat("ru-RU", { style: "percent", maximumFractionDigits: 1 }).format(value);
+
+  return (
+    <section className="space-y-4 rounded-2xl border border-sage bg-white p-5 shadow-sm">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h2 className="font-serif text-2xl text-pine">Экономика и рентабельность</h2>
+          <p className="mt-1 text-sm text-ink/60">Черновой финансовый расчёт по цифрам, которые вводит владелец.</p>
+        </div>
+        <span className="w-fit rounded-full bg-amber-50 px-3 py-1 text-xs text-amber-800">Локальные данные · не из бухгалтерии</span>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        {fields.map(field => (
+          <label key={field.key} className="block">
+            <span className="mb-1.5 block text-xs leading-5 text-ink/60">{field.label}</span>
+            <div className="flex items-center rounded-xl border border-sage bg-porcelain px-3 focus-within:ring-2 focus-within:ring-spruce/30">
+              <input
+                type="number"
+                min="0"
+                step="1"
+                inputMode="decimal"
+                value={inputs[field.key] || ""}
+                onChange={event => setInputs(current => ({
+                  ...current,
+                  [field.key]: Math.max(0, Number(event.target.value) || 0),
+                }))}
+                className="min-w-0 w-full bg-transparent py-2.5 text-sm text-ink outline-none"
+                placeholder="0"
+                aria-label={field.label}
+              />
+              <span className="text-xs text-ink/45">{field.suffix}</span>
+            </div>
+          </label>
+        ))}
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <article className="rounded-xl bg-porcelain p-4">
+          <p className="text-xs text-ink/55">Операционная прибыль</p>
+          <p className={`mt-2 font-serif text-2xl ${operatingProfit >= 0 ? "text-pine" : "text-amber-800"}`}>
+            {money(operatingProfit)}
+          </p>
+          <p className="mt-1 text-xs text-ink/45">После расходов и маркетинга</p>
+        </article>
+        <article className="rounded-xl bg-porcelain p-4">
+          <p className="text-xs text-ink/55">Операционная рентабельность</p>
+          <p className="mt-2 font-serif text-2xl text-pine">{percent(operatingMargin)}</p>
+          <p className="mt-1 text-xs text-ink/45">Прибыль / выручка</p>
+        </article>
+        <article className="rounded-xl bg-porcelain p-4">
+          <p className="text-xs text-ink/55">Точка безубыточности</p>
+          <p className="mt-2 font-serif text-2xl text-pine">{breakEvenRevenue === null ? "—" : money(breakEvenRevenue)}</p>
+          <p className="mt-1 text-xs text-ink/45">Расчётная месячная выручка</p>
+        </article>
+        <article className="rounded-xl bg-porcelain p-4">
+          <p className="text-xs text-ink/55">Стоимость привлечения клиента</p>
+          <p className="mt-2 font-serif text-2xl text-pine">{cac === null ? "—" : money(cac)}</p>
+          <p className="mt-1 text-xs text-ink/45">Маркетинг / новые клиенты</p>
+        </article>
+      </div>
+      <div className="flex flex-col gap-2 border-t border-sage pt-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-xs leading-5 text-ink/50">
+          Расчёт сохраняется только в localStorage этого браузера. Он не отправляется на сервер и не является подтверждённой отчётностью.
+        </p>
+        <button
+          type="button"
+          onClick={() => setInputs(emptyEconomics)}
+          className="w-fit rounded-full border border-sage px-4 py-2 text-xs text-pine transition hover:bg-porcelain"
+        >
+          Очистить расчёт
+        </button>
+      </div>
+    </section>
+  );
+}
+
 export default function BusinessDirectorPage() {
   const [status, setStatus] = useState<Status | null>(null);
   const [snapshot, setSnapshot] = useState<OwnerConsoleSnapshot | null>(null);
@@ -295,6 +441,8 @@ export default function BusinessDirectorPage() {
           <p className="mt-2 text-sm leading-5 text-ink/60">Время формирования серверного снимка Owner Console.</p>
         </article>
       </section>
+
+      <EconomicsPanel />
 
       <section className="space-y-4">
         <div>
