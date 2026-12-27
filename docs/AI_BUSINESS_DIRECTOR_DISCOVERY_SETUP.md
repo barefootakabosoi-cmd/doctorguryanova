@@ -44,6 +44,20 @@ Configure server-only values:
 
 The rates and model endpoint must be verified against the provider's current tariff before enabling calls. Incorrect rates can understate actual costs; keep the per-run maximum conservative.
 
+## GigaChat provider
+
+The Draft PR includes a dedicated GigaChat REST adapter. It exchanges the tenant-vaulted `Client ID:Base64(Client Secret)` pair for a short-lived OAuth access token, caches the token in memory until shortly before expiry, and sends completions only to the current `https://api.giga.chat/v1` endpoint. OAuth is requested from `https://ngw.devices.sberbank.ru:9443/api/v2/oauth`.
+
+For GigaChat, configure these server-only values after the provider integration and owner-approved budget policy exist:
+
+- `AI_BD_DISCOVERY_PROVIDER=gigachat`
+- `AI_BD_DISCOVERY_ENDPOINT=https://api.giga.chat/v1`
+- `AI_BD_DISCOVERY_PROVIDER_HOSTS=api.giga.chat`
+- `AI_BD_DISCOVERY_MODEL=GigaChat:latest` (or an explicitly verified model available to the account)
+- `GIGACHAT_SCOPE` — the account's actual scope: `GIGACHAT_API_PERS`, `GIGACHAT_API_B2B`, or `GIGACHAT_API_CORP`.
+
+The OAuth credential pair must be stored in the tenant credential vault; do not copy it into source code, browser storage, logs, PR descriptions or ChatGPT messages. The OAuth token is not a permanent credential and must not be stored as the long-lived provider secret. Keep TLS certificate verification enabled. If the deployment runtime does not trust the provider certificate chain, configure a trusted CA bundle rather than disabling verification.
+
 ## Public website source
 
 - `AI_BD_DISCOVERY_WEBSITE_HOSTS` — comma-separated exact HTTPS host allowlist. For the pilot this should contain only the business's verified public website hostname(s).
