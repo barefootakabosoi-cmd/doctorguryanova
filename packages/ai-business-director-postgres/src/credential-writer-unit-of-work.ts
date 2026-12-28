@@ -13,7 +13,7 @@ export class PostgresCredentialWriterUnitOfWork {
     private readonly membership: TenantMembershipAuthorizer<TenantContext>,
   ) {}
 
-  async run<T>(context: TenantContext, callback: (store: PostgresCredentialEnvelopeStore) => Promise<T>): Promise<T> {
+  async run<T>(context: TenantContext, callback: (store: PostgresCredentialEnvelopeStore, connection: SqlConnection) => Promise<T>): Promise<T> {
     await this.membership.assertActiveMembership(context);
     const connection = await this.pool.connect();
     let open = false;
@@ -23,7 +23,9 @@ export class PostgresCredentialWriterUnitOfWork {
       open = true;
       await connection.query("SELECT set_config('app.tenant_id', $1, true)", [context.tenantId]);
       await this.membership.assertActiveMembershipInTransaction(context, connection);
-      const result = await callback(new PostgresCredentialEnvelopeStore(connection));
+      // The callback receives the transaction-bound connection so integration registration,
+      // encrypted envelope persistence, and audit append can commit or roll back together.
+      const result = await callback(new PostgresCredentialEnvelopeStore(connection), connection);
       await connection.query("COMMIT");
       open = false;
       return result;
