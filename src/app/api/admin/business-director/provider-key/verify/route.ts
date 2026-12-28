@@ -1,0 +1,137 @@
+import { randomUUID } from "node:crypto";
+import { NextRequest, NextResponse } from "next/server";
+import {
+  PostgresTenantMembershipAuthorizer,
+  PostgresTenantUnitOfWork,
+  createPostgresTenantRepositoryFactory,
+} from "../../../../../../../packages/ai-business-director-postgres/src";
+import { GigaChatModelProvider } from "../../../../../../../packages/ai-business-director-model-gateway/src/gigachat-provider";
+import { PostgresCredentialWriterUnitOfWork, PostgresTenantCredentialVault } from "../../../../../../../packages/ai-business-director-postgres/src";
+import { getBusinessDirectorOwnerIdentity } from "@/lib/business-director/owner-identity";
+import {
+  getBusinessDirectorCredentialWriterPool,
+  getBusinessDirectorRuntimePool,
+} from "@/lib/business-director/database";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const noStore = { "Cache-Control": "no-store" };
+
+/** Read-only provider check: OAuth token + GET /v1/models. Never calls chat/completions. */
+export async function POST(request: NextRequest) {
+  const owner = getBusinessDirectorOwnerIdentity(request);
+  if (!owner) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401, headers: noStore });
+  const origin = request.headers.get("origin");
+  if (!origin || origin !== request.nextUrl.origin) {
+    return NextResponse.json({ error: "REQUEST_ORIGIN_REJECTED" }, { status: 403, headers: noStore });
+  }
+
+  try {
+    const correlationId = request.headers.get("x-correlation-id")?.slice(0, 120) || randomUUID();
+    const runtimePool = getBusinessDirectorRuntimePool();
+    const runtimeMembership = new PostgresTenantMembershipAuthorizer(runtimePool, owner.subject);
+    const context = await runtimeMembership.resolveContext(correlationId);
+    const readUow = new PostgresTenantUnitOfWork(runtimePool, runtimeMembership, createPostgresTenantRepositoryFactory());
+    const integration = await readUow.run(context, async repositories => {
+      const providerId = process.env.AI_BD_DISCOVERY_PROVIDER?.trim() || "gigachat";
+      const matches = (await repositories.integrations.list(context)).filter(item =>
+        item.provider === providerId &&
+        item.displayName === "GigaChat" &&
+        item.capabilities.some(capability => capability.key === "model.generate")
+      );
+      if (matches.length !== 1) throw new Error("DISCOVERY_INTEGRATION_NOT_CONFIGURED");
+      return matches[0];
+    });
+
+    const keyId = process.env.AI_BD_CREDENTIAL_ENCRYPTION_KEY_ID?.trim();
+    const keyBase64 = process.env.AI_BD_CREDENTIAL_ENCRYPTION_KEY?.trim();
+    if (!keyId || !keyBase64) throw new Error("DISCOVERY_VAULT_NOT_CONFIGURED");
+
+    const credentialPool = getBusinessDirectorCredentialWriterPool();
+    const credentialMembership = new PostgresTenantMembershipAuthorizer(credentialPool, owner.subject);
+    const vault = new PostgresTenantCredentialVault(
+      new PostgresCredentialWriterUnitOfWork(credentialPool, credentialMembership),
+      context,
+      { keyId, keyBase64 },
+    );
+
+    const scope = process.env.GIGACHAT_SCOPE === "GIGACHAT_API_B2B" || process.env.GIGACHAT_SCOPE === "GIGACHAT_API_CORP"
+      ? process.env.GIGACHAT_SCOPE
+      : "GIGACHAT_API_PERS";
+    const modelIds = await vault.withApiKey({
+      tenantId: context.tenantId,
+      integrationId: integration.id,
+      provider: integration.provider,
+      callback: async apiKey => {
+        const provider = new GigaChatModelProvider({
+          id: "gigachat",
+          endpoint: "https://api.giga.chat/v1",
+          allowedHosts: ["api.giga.chat"],
+          clientCredentials: apiKey,
+          scope,
+          models: ["GigaChat:latest"],
+          currency: "RUB",
+          estimateCostMinor: () => 0,
+        });
+        const result = await provider.verifyConnection(AbortSignal.timeout(15_000));
+        return result.modelIds;
+      },
+    });
+
+    // Mark connected only after OAuth and the read-only model catalog request both succeed.
+    await credentialMembership.assertActiveMembership(context);
+    const connection = await credentialPool.connect();
+    let transactionOpen = false;
+    let discard = false;
+    try {
+      await connection.query("BEGIN");
+      transactionOpen = true;
+      await connection.query("SELECT set_config('app.tenant_id', $1, true)", [context.tenantId]);
+      await credentialMembership.assertActiveMembershipInTransaction(context, connection);
+      const updated = await connection.query(
+        `UPDATE ai_business_director.integration_instances
+         SET status = 'connected', connected_at = COALESCE(connected_at, now()), last_verified_at = now()
+         WHERE id = $1::uuid AND tenant_id = $2::uuid AND provider = $3 AND display_name = 'GigaChat'`,
+        [integration.id, context.tenantId, integration.provider],
+      );
+      if (updated.rowCount !== 1) throw new Error("DISCOVERY_INTEGRATION_UPDATE_FAILED");
+      await connection.query(
+        `INSERT INTO ai_business_director.audit_events
+          (id, tenant_id, actor_type, actor_id, event_type, entity_type, entity_id, safe_summary, correlation_id, occurred_at)
+         VALUES ($1, $2::uuid, 'owner', $3, 'integration.provider_verified', 'integration', $4, $5, $6, now())`,
+        [randomUUID(), context.tenantId, context.actor.id ?? null, integration.id,
+          "GigaChat OAuth and model catalog check succeeded; no model generation was performed.", correlationId],
+      );
+      await connection.query("COMMIT");
+      transactionOpen = false;
+    } catch (error) {
+      if (transactionOpen) {
+        try { await connection.query("ROLLBACK"); } catch { discard = true; }
+      }
+      throw error;
+    } finally {
+      connection.release(discard);
+    }
+
+    return NextResponse.json({
+      status: "connected",
+      provider: "gigachat",
+      modelCatalogCount: modelIds.length,
+      checkedAt: new Date().toISOString(),
+      generationPerformed: false,
+    }, { headers: noStore });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    const status = message === "BUSINESS_DIRECTOR_ACTIVE_OWNER_MEMBERSHIP_REQUIRED" ? 403
+      : message === "BUSINESS_DIRECTOR_TENANT_SELECTION_REQUIRED" ? 409
+        : message === "gigachat_oauth_failed" || message === "gigachat_models_check_failed" ? 502
+          : 503;
+    const code = message === "BUSINESS_DIRECTOR_ACTIVE_OWNER_MEMBERSHIP_REQUIRED" ? "OWNER_MEMBERSHIP_REQUIRED"
+      : message === "BUSINESS_DIRECTOR_TENANT_SELECTION_REQUIRED" ? "TENANT_SELECTION_REQUIRED"
+        : message === "gigachat_oauth_failed" ? "GIGACHAT_AUTH_FAILED"
+          : message === "gigachat_models_check_failed" ? "GIGACHAT_MODELS_UNAVAILABLE"
+            : "PROVIDER_VERIFICATION_FAILED";
+    return NextResponse.json({ error: code }, { status, headers: noStore });
+  }
+}

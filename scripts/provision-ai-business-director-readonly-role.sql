@@ -109,7 +109,7 @@ BEGIN
     'tenants','owners','tenant_memberships','proposals','action_executions',
     'integration_instances','budgets','budget_reservations','audit_events',
     'business_cycle_runs','business_cycle_run_events','business_opportunities',
-    'forecasts','actual_results'
+    'forecasts','actual_results','integration_credential_envelopes'
   ]) AS required(table_name)
   LEFT JOIN pg_class c ON c.relname = required.table_name
   LEFT JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'ai_business_director'
@@ -117,6 +117,13 @@ BEGIN
 
   IF missing_rls IS NOT NULL THEN
     RAISE EXCEPTION 'RLS is not enabled on required runtime tables: %', missing_rls;
+  END IF;
+
+  IF has_table_privilege('ai_bd_runtime_readonly', 'ai_business_director.integration_credential_envelopes', 'SELECT')
+     OR has_table_privilege('ai_bd_runtime_readonly', 'ai_business_director.integration_credential_envelopes', 'INSERT')
+     OR has_table_privilege('ai_bd_runtime_readonly', 'ai_business_director.integration_credential_envelopes', 'UPDATE')
+     OR has_table_privilege('ai_bd_runtime_readonly', 'ai_business_director.integration_credential_envelopes', 'DELETE') THEN
+    RAISE EXCEPTION 'Read-only runtime role must never access encrypted provider credentials';
   END IF;
 
   -- A role-specific REVOKE cannot cancel privileges inherited from PUBLIC.

@@ -3,6 +3,8 @@ import type { SqlPool } from "../../../packages/ai-business-director-postgres/sr
 
 let runtimePool: SqlPool | undefined;
 let bootstrapPool: SqlPool | undefined;
+let profileWriterPool: SqlPool | undefined;
+let credentialWriterPool: SqlPool | undefined;
 
 function createPool(connectionString: string, max: number): SqlPool {
   return createPostgresJsPool(connectionString, {
@@ -69,6 +71,8 @@ export async function checkBusinessDirectorDatabase(): Promise<{ migrationsAppli
       "012_membership_self_lookup.sql",
       "013_owner_self_lookup.sql",
       "014_tenant_self_lookup.sql",
+      "015_integration_credential_envelopes.sql",
+      "016_gigachat_integration_registration.sql",
     ];
     const migrations = await connection.query<{ migration_id: string }>(
       "SELECT migration_id FROM ai_business_director_schema_migrations ORDER BY migration_id",
@@ -83,7 +87,30 @@ export async function checkBusinessDirectorDatabase(): Promise<{ migrationsAppli
   }
 }
 
+/** Dedicated profile-writer credential. It may update only aggregate Business Profile fields. */
+export function getBusinessDirectorProfileWriterPool(): SqlPool {
+  if (profileWriterPool) return profileWriterPool;
+  const connectionString = process.env.AI_BD_PROFILE_WRITER_DATABASE_URL;
+  if (!connectionString || !connectionString.trim()) {
+    throw new Error("BUSINESS_DIRECTOR_PROFILE_WRITER_DATABASE_URL_NOT_CONFIGURED");
+  }
+  profileWriterPool = createPool(connectionString, 1);
+  return profileWriterPool;
+}
+
 /** Server-only access to the restricted runtime pool; never expose credentials. */
 export function getBusinessDirectorRuntimePool(): SqlPool {
   return getRuntimePool();
+}
+
+
+/** Dedicated credential-vault writer. Plaintext provider keys never use the general runtime or profile writer pool. */
+export function getBusinessDirectorCredentialWriterPool(): SqlPool {
+  if (credentialWriterPool) return credentialWriterPool;
+  const connectionString = process.env.AI_BD_CREDENTIAL_WRITER_DATABASE_URL;
+  if (!connectionString || !connectionString.trim()) {
+    throw new Error("BUSINESS_DIRECTOR_CREDENTIAL_WRITER_DATABASE_URL_NOT_CONFIGURED");
+  }
+  credentialWriterPool = createPool(connectionString, 1);
+  return credentialWriterPool;
 }

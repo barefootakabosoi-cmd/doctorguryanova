@@ -183,6 +183,11 @@ export class PostgresBudgetReservationRepository implements BudgetReservationRep
       ) {
         return { outcome: "denied", reason: "idempotency_conflict" };
       }
+      // A settled or released reservation is terminal. Replaying its key
+      // must never authorize a second provider call or recreate a reservation.
+      if (row.status !== "reserved") {
+        return { outcome: "denied", reason: "idempotency_conflict" };
+      }
       return { outcome: "already_reserved", reservationId: row.id };
     }
 

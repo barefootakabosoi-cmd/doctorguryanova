@@ -77,8 +77,469 @@ function formatMoney(minor: number, currency: string) {
   }).format(minor / 100);
 }
 
+async function readJsonResponse<T>(response: Response): Promise<T> {
+  const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
+  if (!contentType.includes("application/json")) {
+    throw new Error(response.status === 401
+      ? "Сессия завершилась. Обновите страницу и войдите снова."
+      : "Сервер вернул страницу доступа вместо ответа API. Обновите страницу и повторите.");
+  }
+  return await response.json() as T;
+}
+
 function EmptyState({ children }: { children: React.ReactNode }) {
   return <p className="rounded-xl bg-porcelain px-4 py-3 text-sm leading-6 text-ink/60">{children}</p>;
+}
+
+
+type EconomicsInputs = {
+  monthlyRevenue: number;
+  variableCosts: number;
+  fixedCosts: number;
+  marketingCosts: number;
+  newCustomers: number;
+};
+
+type EconomicsSnapshot = {
+  tenantId: string;
+  currency: string;
+  version: number;
+  economics: null | {
+    periodStart: string;
+    periodEnd: string;
+    currency: string;
+    monthlyRevenueMinor: number;
+    variableCostsMinor: number;
+    fixedCostsMinor: number;
+    marketingCostsMinor: number;
+    newCustomers: number;
+    updatedAt: string;
+    source: "owner_provided";
+  };
+};
+
+const emptyEconomics: EconomicsInputs = {
+  monthlyRevenue: 0,
+  variableCosts: 0,
+  fixedCosts: 0,
+  marketingCosts: 0,
+  newCustomers: 0,
+};
+
+function EconomicsPanel() {
+  const [inputs, setInputs] = useState<EconomicsInputs>(emptyEconomics);
+  const [period, setPeriod] = useState(() => new Date().toISOString().slice(0, 7));
+  const [currency, setCurrency] = useState("RUB");
+  const [version, setVersion] = useState(0);
+  const [loaded, setLoaded] = useState(false);
+  const [hasSaved, setHasSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function load() {
+    setLoaded(false);
+    setError(null);
+    try {
+      const response = await fetch("/api/admin/business-director/economics", {
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      const data = await response.json() as EconomicsSnapshot | { error?: string };
+      if (!response.ok || !("version" in data)) {
+        throw new Error(data && "error" in data && data.error === "PROFILE_WRITER_NOT_CONFIGURED"
+          ? "Для записи финансовых данных ещё не подготовлена отдельная роль БД."
+          : data && "error" in data && data.error === "BUSINESS_PROFILE_NOT_FOUND"
+            ? "Профиль бизнеса ещё не создан. Сначала нужно заполнить Business Profile."
+            : "Не удалось загрузить финансовый профиль.");
+      }
+      setCurrency(data.currency);
+      setVersion(data.version);
+      if (data.economics) {
+        setHasSaved(true);
+        setPeriod(data.economics.periodStart.slice(0, 7));
+        setInputs({
+          monthlyRevenue: data.economics.monthlyRevenueMinor / 100,
+          variableCosts: data.economics.variableCostsMinor / 100,
+          fixedCosts: data.economics.fixedCostsMinor / 100,
+          marketingCosts: data.economics.marketingCostsMinor / 100,
+          newCustomers: data.economics.newCustomers,
+        });
+      } else {
+        setHasSaved(false);
+        setInputs(emptyEconomics);
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Не удалось загрузить финансовый профиль.");
+    } finally {
+      setLoaded(true);
+    }
+  }
+
+  useEffect(() => { void load(); }, []);
+
+  const revenue = inputs.monthlyRevenue;
+  const contribution = revenue - inputs.variableCosts;
+  const operatingProfit = contribution - inputs.fixedCosts - inputs.marketingCosts;
+  const contributionRate = revenue > 0 ? contribution / revenue : null;
+  const operatingMargin = revenue > 0 ? operatingProfit / revenue : null;
+  const breakEvenRevenue = contributionRate !== null && contributionRate > 0
+    ? (inputs.fixedCosts + inputs.marketingCosts) / contributionRate
+    : null;
+  const cac = inputs.newCustomers > 0 ? inputs.marketingCosts / inputs.newCustomers : null;
+  const money = (value: number) => new Intl.NumberFormat("ru-RU", {
+    style: "currency", currency, maximumFractionDigits: 0,
+  }).format(value);
+  const percent = (value: number | null) => value === null
+    ? "—"
+    : new Intl.NumberFormat("ru-RU", { style: "percent", maximumFractionDigits: 1 }).format(value);
+
+  const fields: Array<{ key: keyof EconomicsInputs; label: string; suffix: string }> = [
+    { key: "monthlyRevenue", label: "Выручка за период", suffix: currency },
+    { key: "variableCosts", label: "Переменные расходы", suffix: currency },
+    { key: "fixedCosts", label: "Постоянные расходы", suffix: currency },
+    { key: "marketingCosts", label: "Расходы на маркетинг", suffix: currency },
+    { key: "newCustomers", label: "Новые клиенты", suffix: "чел." },
+  ];
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const [year, month] = period.split("-").map(Number);
+      const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+      const today = new Date();
+      const todayIso = today.toISOString().slice(0, 10);
+      const periodEnd = `${period}-${String(lastDay).padStart(2, "0")}` > todayIso
+        ? todayIso
+        : `${period}-${String(lastDay).padStart(2, "0")}`;
+      const payload = {
+        periodStart: `${period}-01`,
+        periodEnd,
+        monthlyRevenueMinor: Math.round(inputs.monthlyRevenue * 100),
+        variableCostsMinor: Math.round(inputs.variableCosts * 100),
+        fixedCostsMinor: Math.round(inputs.fixedCosts * 100),
+        marketingCostsMinor: Math.round(inputs.marketingCosts * 100),
+        newCustomers: Math.round(inputs.newCustomers),
+        expectedVersion: version,
+      };
+      if (Object.values(payload).some(value => typeof value === "number" && (!Number.isSafeInteger(value) || value < 0)) ||
+          !Number.isInteger(inputs.newCustomers)) {
+        throw new Error("Проверьте суммы и количество клиентов: нужны неотрицательные корректные числа.");
+      }
+      const response = await fetch("/api/admin/business-director/economics", {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await response.json() as EconomicsSnapshot | { error?: string };
+      if (!response.ok || !("version" in data)) {
+        throw new Error(data && "error" in data && data.error === "VERSION_CONFLICT"
+          ? "Профиль изменился в другой вкладке. Обновите данные и повторите сохранение."
+          : data && "error" in data && data.error === "PROFILE_WRITER_NOT_CONFIGURED"
+            ? "Отдельная роль БД для сохранения ещё не настроена."
+            : "Сохранить финансовые показатели не удалось.");
+      }
+      setVersion(data.version);
+      setCurrency(data.currency);
+      setHasSaved(true);
+      setMessage("Сохранено в Business Profile. Источник данных: владелец бизнеса.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Сохранение не выполнено.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="space-y-4 rounded-2xl border border-sage bg-white p-5 shadow-sm">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h2 className="font-serif text-2xl text-pine">Экономика и рентабельность</h2>
+          <p className="mt-1 text-sm text-ink/60">Финансовые показатели сохраняются в профиле бизнеса и доступны модулю Discovery.</p>
+        </div>
+        <span className="w-fit rounded-full bg-sage px-3 py-1 text-xs text-pine">
+          {hasSaved ? "Business Profile · данные владельца" : "Ожидает первых данных"}
+        </span>
+      </div>
+      {!loaded && <p className="text-sm text-ink/55">Загружаем финансовый профиль…</p>}
+      {error && <p role="alert" className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">{error}</p>}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+        <label className="block">
+          <span className="mb-1.5 block text-xs text-ink/60">Отчётный месяц</span>
+          <input type="month" value={period} onChange={event => setPeriod(event.target.value)}
+            className="w-full rounded-xl border border-sage bg-porcelain px-3 py-2.5 text-sm text-ink" />
+        </label>
+        {fields.map(field => (
+          <label key={field.key} className="block">
+            <span className="mb-1.5 block text-xs leading-5 text-ink/60">{field.label}</span>
+            <div className="flex items-center rounded-xl border border-sage bg-porcelain px-3 focus-within:ring-2 focus-within:ring-spruce/30">
+              <input
+                type="number"
+                min="0"
+                step={field.key === "newCustomers" ? "1" : "0.01"}
+                inputMode="decimal"
+                value={inputs[field.key] || ""}
+                onChange={event => setInputs(current => ({
+                  ...current,
+                  [field.key]: Math.max(0, Number(event.target.value) || 0),
+                }))}
+                className="min-w-0 w-full bg-transparent py-2.5 text-sm text-ink outline-none"
+                placeholder="0"
+                aria-label={field.label}
+              />
+              <span className="text-xs text-ink/45">{field.suffix}</span>
+            </div>
+          </label>
+        ))}
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <article className="rounded-xl bg-porcelain p-4">
+          <p className="text-xs text-ink/55">Операционная прибыль</p>
+          <p className={`mt-2 font-serif text-2xl ${operatingProfit >= 0 ? "text-pine" : "text-amber-800"}`}>
+            {hasSaved ? money(operatingProfit) : "—"}
+          </p>
+          <p className="mt-1 text-xs text-ink/45">После расходов и маркетинга</p>
+        </article>
+        <article className="rounded-xl bg-porcelain p-4">
+          <p className="text-xs text-ink/55">Операционная рентабельность</p>
+          <p className="mt-2 font-serif text-2xl text-pine">{hasSaved ? percent(operatingMargin) : "—"}</p>
+          <p className="mt-1 text-xs text-ink/45">Прибыль / выручка</p>
+        </article>
+        <article className="rounded-xl bg-porcelain p-4">
+          <p className="text-xs text-ink/55">Точка безубыточности</p>
+          <p className="mt-2 font-serif text-2xl text-pine">{!hasSaved || breakEvenRevenue === null ? "—" : money(breakEvenRevenue)}</p>
+          <p className="mt-1 text-xs text-ink/45">Расчётная выручка за период</p>
+        </article>
+        <article className="rounded-xl bg-porcelain p-4">
+          <p className="text-xs text-ink/55">Стоимость привлечения клиента</p>
+          <p className="mt-2 font-serif text-2xl text-pine">{!hasSaved || cac === null ? "—" : money(cac)}</p>
+          <p className="mt-1 text-xs text-ink/45">Маркетинг / новые клиенты</p>
+        </article>
+      </div>
+      <div className="flex flex-col gap-3 border-t border-sage pt-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-1">
+          <p className="text-xs leading-5 text-ink/50">
+            Хранятся агрегированные цифры владельца. Они не загружаются из бухгалтерии и не содержат пациентских или клиентских записей.
+          </p>
+          {message && <p role="status" className="text-xs text-pine">{message}</p>}
+        </div>
+        <button type="button" onClick={() => void save()} disabled={!loaded || saving || version < 1}
+          className="w-fit rounded-full bg-pine px-5 py-2.5 text-sm text-white transition hover:bg-spruce disabled:opacity-50">
+          {saving ? "Сохраняем…" : "Сохранить в Business Profile"}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+
+type DiscoveryReport = {
+  generatedAt: string;
+  observations: Array<{ id: string; source: string; summary: string; reference?: string }>;
+  opportunityRanking: Array<{ opportunityId: string; eligibleForStrategy: boolean; score?: number }>;
+  strategyDecision: { decision: string; recommendedCandidateId?: string | null };
+  growthChannels: Array<{ id: string; title: string; type: string; confidence: number }>;
+  ownerQuestions: string[];
+  missingInformation: string[];
+  limitations: string[];
+};
+
+function DiscoveryPanel() {
+  const [apiKey, setApiKey] = useState("");
+  const [savingKey, setSavingKey] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [connected, setConnected] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [report, setReport] = useState<DiscoveryReport | null>(null);
+
+  async function saveKey() {
+    setSavingKey(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const response = await fetch("/api/admin/business-director/provider-key", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ apiKey }),
+      });
+      const data = await readJsonResponse<{ status?: string; error?: string; connection?: string }>(response);
+      if (!response.ok || data.status !== "stored") {
+        throw new Error(data.error === "DISCOVERY_VAULT_NOT_CONFIGURED"
+          ? "Сначала нужно настроить отдельное хранилище секретов."
+          : "Не удалось безопасно сохранить ключ провайдера.");
+      }
+      setApiKey("");
+      setConnected(data.connection === "connected");
+      setMessage(data.connection === "connected"
+        ? "Ключ зашифрован. Интеграция уже проверена и подключена."
+        : "Ключ зашифрован и сохранён. Теперь проверьте подключение к GigaChat.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Не удалось сохранить ключ.");
+    } finally {
+      setSavingKey(false);
+    }
+  }
+
+  async function verifyConnection() {
+    setVerifying(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const response = await fetch("/api/admin/business-director/provider-key/verify", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const data = await readJsonResponse<{ status?: string; error?: string; modelCatalogCount?: number; generationPerformed?: boolean }>(response);
+      if (!response.ok || data.status !== "connected") {
+        const messages: Record<string, string> = {
+          GIGACHAT_AUTH_FAILED: "GigaChat не принял Authorization Key. Проверьте ключ и scope в кабинете Sber.",
+          GIGACHAT_MODELS_UNAVAILABLE: "OAuth прошёл, но каталог моделей GigaChat сейчас недоступен.",
+          DISCOVERY_VAULT_NOT_CONFIGURED: "Хранилище ключей ещё не настроено на сервере.",
+          DISCOVERY_INTEGRATION_NOT_CONFIGURED: "Интеграция ещё не зарегистрирована. Сначала сохраните ключ.",
+        };
+        throw new Error(messages[data.error ?? ""] ?? "Проверка подключения не пройдена.");
+      }
+      setConnected(true);
+      setMessage(`GigaChat подключён. Каталог моделей доступен (${data.modelCatalogCount ?? 0}). Генерация не запускалась, расходы на модели не выполнялись.`);
+    } catch (reason) {
+      setConnected(false);
+      setError(reason instanceof Error ? reason.message : "Проверка подключения не выполнена.");
+    } finally {
+      setVerifying(false);
+    }
+  }
+
+  async function runDiscovery() {
+    setRunning(true);
+    setError(null);
+    setMessage(null);
+    setReport(null);
+    try {
+      const response = await fetch("/api/admin/business-director/discovery", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const data = await readJsonResponse<{ status?: string; report?: DiscoveryReport; message?: string; error?: string }>(response);
+      if (!response.ok) {
+        const messages: Record<string, string> = {
+          DISCOVERY_NOT_CONFIGURED: "Discovery ещё не настроен: проверьте отдельные DB-роли, ключ шифрования, провайдера и лимиты.",
+          DISCOVERY_DEPENDENCY_NOT_CONFIGURED: "Не настроено одно из обязательных подключений Discovery.",
+          DISCOVERY_BUDGET_NOT_APPROVED: "Нет действующего лимита и постоянного разрешения владельца на вызов модели.",
+          BUSINESS_PROFILE_NOT_FOUND: "Сначала необходимо создать Business Profile.",
+        };
+        throw new Error(messages[data.error ?? ""] ?? "Запуск Discovery не выполнен. Подробности секретов не раскрываются.");
+      }
+      if (data.status === "no_evidence") {
+        setMessage(data.message ?? "Не удалось получить публичные данные; модель и бюджет не использовались.");
+      } else if (data.status === "completed" && data.report) {
+        setReport(data.report);
+        setMessage("Анализ завершён. Рекомендации основаны только на собранных публичных данных и отдельно отмеченных допущениях.");
+      } else {
+        throw new Error("Сервер вернул неизвестное состояние Discovery.");
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Discovery завершился ошибкой.");
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  return (
+    <section className="space-y-4 rounded-2xl border border-sage bg-white p-5 shadow-sm">
+      <div>
+        <h2 className="font-serif text-2xl text-pine">Business Discovery</h2>
+        <p className="mt-1 text-sm leading-6 text-ink/60">
+          Директор самостоятельно исследует публичные страницы бизнеса, сопоставляет наблюдения с целями и экономикой и готовит гипотезы роста.
+          На этом этапе нет доступа к пациентам, бронированиям, платежам, рекламным расходам или публикациям.
+        </p>
+      </div>
+      <div className="grid gap-3 md:grid-cols-[1fr_auto]">
+        <label className="block">
+          <span className="mb-1.5 block text-xs text-ink/60">GigaChat Authorization Key</span>
+          <input
+            type="password"
+            autoComplete="new-password"
+            value={apiKey}
+            onChange={event => setApiKey(event.target.value)}
+            placeholder="Authorization Key из Sber Studio"
+            className="w-full rounded-xl border border-sage bg-porcelain px-3 py-2.5 text-sm text-ink"
+          />
+          <span className="mt-1 block text-xs text-ink/45">Вставьте значение целиком без префикса Basic. Ключ будет зашифрован на сервере и привязан к текущему tenant.</span>
+        </label>
+        <button type="button" onClick={() => void saveKey()} disabled={savingKey || apiKey.trim().length < 8}
+          className="self-end rounded-full border border-pine px-5 py-2.5 text-sm text-pine transition hover:bg-sage disabled:opacity-50">
+          {savingKey ? "Сохраняем…" : "Сохранить ключ"}
+        </button>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" onClick={() => void verifyConnection()} disabled={verifying}
+          className="rounded-full border border-pine px-5 py-2.5 text-sm text-pine transition hover:bg-sage disabled:opacity-50">
+          {verifying ? "Проверяем…" : connected ? "Проверить ещё раз" : "Проверить подключение"}
+        </button>
+        <span className={`text-xs ${connected ? "text-pine" : "text-ink/50"}`}>
+          {connected ? "GigaChat: подключён" : "После сохранения ключа требуется проверка OAuth и списка моделей"}
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-sage pt-4">
+        <p className="max-w-2xl text-xs leading-5 text-ink/50">
+          Вызов модели допускается только при наличии собранных наблюдений, настроенного tenant-бюджета и заранее утверждённой владельцем политики с жёстким лимитом.
+          Иначе анализ остановится без расходов.
+        </p>
+        <button type="button" onClick={() => void runDiscovery()} disabled={running}
+          className="rounded-full bg-pine px-5 py-2.5 text-sm text-white transition hover:bg-spruce disabled:opacity-50">
+          {running ? "Исследуем бизнес…" : "Запустить Discovery"}
+        </button>
+      </div>
+      {message && <p role="status" className="rounded-xl bg-sage px-4 py-3 text-sm text-pine">{message}</p>}
+      {error && <p role="alert" className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">{error}</p>}
+      {report && (
+        <div className="space-y-4 border-t border-sage pt-4">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <article className="rounded-xl bg-porcelain p-4"><p className="text-xs text-ink/55">Наблюдения</p><p className="mt-1 font-serif text-2xl text-pine">{report.observations.length}</p></article>
+            <article className="rounded-xl bg-porcelain p-4"><p className="text-xs text-ink/55">Возможности</p><p className="mt-1 font-serif text-2xl text-pine">{report.opportunityRanking.length}</p></article>
+            <article className="rounded-xl bg-porcelain p-4"><p className="text-xs text-ink/55">Каналы роста</p><p className="mt-1 font-serif text-2xl text-pine">{report.growthChannels.length}</p></article>
+          </div>
+          <div>
+            <h3 className="text-sm font-medium text-pine">Стратегическое решение</h3>
+            <p className="mt-1 text-sm text-ink/70">
+              {report.strategyDecision.recommendedCandidateId
+                ? `Рекомендуемый сценарий: ${report.strategyDecision.recommendedCandidateId}`
+                : "Пока нет сценария, который можно рекомендовать на основании имеющихся данных."}
+            </p>
+          </div>
+          {report.opportunityRanking.length > 0 && (
+            <div>
+              <h3 className="text-sm font-medium text-pine">Найденные возможности</h3>
+              <ul className="mt-2 space-y-2">
+                {report.opportunityRanking.map(item => (
+                  <li key={item.opportunityId} className="rounded-lg border border-sage px-3 py-2 text-sm text-ink">
+                    {item.opportunityId} · {item.eligibleForStrategy ? "допущена к оценке стратегии" : "требует проверки"}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {report.ownerQuestions.length > 0 && (
+            <div><h3 className="text-sm font-medium text-pine">Вопросы владельцу</h3><ul className="mt-2 list-inside list-disc space-y-1 text-sm text-ink/70">{report.ownerQuestions.map((item, index) => <li key={index}>{item}</li>)}</ul></div>
+          )}
+          {report.missingInformation.length > 0 && (
+            <div><h3 className="text-sm font-medium text-pine">Недостающие данные</h3><ul className="mt-2 list-inside list-disc space-y-1 text-sm text-ink/70">{report.missingInformation.map((item, index) => <li key={index}>{item}</li>)}</ul></div>
+          )}
+          {report.limitations.length > 0 && <p className="text-xs leading-5 text-ink/50">{report.limitations.join(" ")}</p>}
+        </div>
+      )}
+    </section>
+  );
 }
 
 export default function BusinessDirectorPage() {
@@ -265,7 +726,7 @@ export default function BusinessDirectorPage() {
           </p>
           <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-sage pt-4 sm:grid-cols-4">
             <div><dt className="text-xs text-ink/50">Окружение</dt><dd className="mt-1 text-sm text-ink">{status?.environment ?? "—"}</dd></div>
-            <div><dt className="text-xs text-ink/50">Миграции</dt><dd className="mt-1 text-sm text-ink">{status?.migrations === "applied" ? `Применены (${status.migrationCount ?? 14}/14)` : "Не применялись"}</dd></div>
+            <div><dt className="text-xs text-ink/50">Миграции</dt><dd className="mt-1 text-sm text-ink">{status?.migrations === "applied" ? `Применены (${status.migrationCount ?? 15}/15)` : "Не применялись"}</dd></div>
             <div><dt className="text-xs text-ink/50">Tenant</dt><dd className="mt-1 text-sm text-ink">{status?.tenant === "provisioned" ? "Создан" : status?.tenant === "selection_required" ? "Требуется выбор" : "Не создан"}</dd></div>
             <div><dt className="text-xs text-ink/50">Исполнение</dt><dd className="mt-1 text-sm text-ink">Отключено</dd></div>
           </dl>
@@ -295,6 +756,9 @@ export default function BusinessDirectorPage() {
           <p className="mt-2 text-sm leading-5 text-ink/60">Время формирования серверного снимка Owner Console.</p>
         </article>
       </section>
+
+      <EconomicsPanel />
+      <DiscoveryPanel />
 
       <section className="space-y-4">
         <div>

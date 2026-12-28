@@ -23,6 +23,22 @@ if psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-
 fi
 psql -v ON_ERROR_STOP=1 -c "REVOKE SELECT ON public.ai_bd_site_canary FROM PUBLIC"
 psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-readonly-role.sql"
+psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-credential-writer-role.sql"
+psql -v ON_ERROR_STOP=1 <<'SQL'
+DO $provider_writer$
+BEGIN
+  IF NOT has_column_privilege('ai_bd_credential_writer', 'ai_business_director.integration_instances', 'id', 'SELECT')
+     OR NOT has_column_privilege('ai_bd_credential_writer', 'ai_business_director.integration_instances', 'status', 'UPDATE')
+     OR has_column_privilege('ai_bd_credential_writer', 'ai_business_director.integration_instances', 'tenant_id', 'UPDATE')
+     OR has_column_privilege('ai_bd_credential_writer', 'ai_business_director.integration_instances', 'credential_ciphertext', 'SELECT')
+     OR NOT has_table_privilege('ai_bd_credential_writer', 'ai_business_director.audit_events', 'INSERT')
+     OR has_table_privilege('ai_bd_credential_writer', 'ai_business_director.audit_events', 'UPDATE') THEN
+    RAISE EXCEPTION 'credential writer integration lifecycle grants exceed or miss the required allowlist';
+  END IF;
+END
+$provider_writer$;
+SQL
+psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-profile-writer-role.sql"
 psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-bootstrap-role.sql"
 psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/disable-ai-business-director-bootstrap-role.sql"
 bootstrap_disabled="$(psql -X -tA -v ON_ERROR_STOP=1 -c "SELECT (NOT rolcanlogin AND NOT rolbypassrls) FROM pg_roles WHERE rolname = 'ai_bd_bootstrap'")"
@@ -50,10 +66,106 @@ VALUES (:'tenant_b'::uuid, :'owner_b'::uuid, 'owner', 'active');
 INSERT INTO tenant_memberships (tenant_id, owner_id, role, status)
 VALUES (:'tenant_a'::uuid, :'owner_revoked'::uuid, 'owner', 'revoked');
 
+-- The dedicated credential writer can access only its authenticated tenant's
+-- encrypted envelopes. It cannot read/write the business profile or site schema.
+BEGIN;
+SET LOCAL ROLE ai_bd_credential_writer;
+SELECT set_config('app.actor_subject', 'ci-owner-a', true);
+SELECT set_config('app.tenant_id', :'tenant_a', true);
+INSERT INTO integration_credential_envelopes
+  (tenant_id,integration_id,provider,purpose,envelope)
+VALUES
+  (:'tenant_a'::uuid,gen_random_uuid(),'ci-openai','provider_api_key',
+   '{"version":1,"algorithm":"A256GCM","aadVersion":1,"keyId":"ci-key-v1","iv":"AAAAAAAAAAAAAAAA","ciphertext":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}'::jsonb)
+RETURNING integration_id AS credential_integration \gset
+SELECT set_config('ci.credential_integration', :'credential_integration', true);
+UPDATE integration_credential_envelopes
+SET envelope = envelope, expires_at = now() + interval '1 day', updated_at = now()
+WHERE tenant_id = :'tenant_a'::uuid AND integration_id = :'credential_integration'::uuid;
+DO $credential_writer$
+DECLARE visible_rows integer;
+BEGIN
+  SELECT count(envelope) INTO visible_rows FROM integration_credential_envelopes;
+  IF visible_rows <> 1 THEN
+    RAISE EXCEPTION 'credential writer could not read its tenant-scoped ciphertext';
+  END IF;
+  IF has_table_privilege(current_user,'ai_business_director.business_profiles','SELECT')
+     OR has_table_privilege(current_user,'ai_business_director.business_profiles','UPDATE')
+     OR has_table_privilege(current_user,'ai_business_director.integration_credential_envelopes','TRUNCATE') THEN
+    RAISE EXCEPTION 'credential writer has privileges outside its narrow purpose';
+  END IF;
+  IF has_column_privilege(current_user,'ai_business_director.integration_credential_envelopes','tenant_id','UPDATE')
+     OR has_column_privilege(current_user,'ai_business_director.integration_credential_envelopes','integration_id','UPDATE')
+     OR has_column_privilege(current_user,'ai_business_director.integration_credential_envelopes','provider','UPDATE')
+     OR has_column_privilege(current_user,'ai_business_director.integration_credential_envelopes','purpose','UPDATE')
+     OR has_column_privilege(current_user,'ai_business_director.integration_credential_envelopes','created_at','UPDATE') THEN
+    RAISE EXCEPTION 'credential writer must not update envelope identity or creation metadata';
+  END IF;
+  BEGIN
+    UPDATE integration_credential_envelopes
+    SET tenant_id = tenant_id
+    WHERE integration_id = current_setting('ci.credential_integration')::uuid;
+    RAISE EXCEPTION 'credential writer unexpectedly updated an identity column';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+  BEGIN
+    INSERT INTO integration_credential_envelopes
+      (tenant_id,integration_id,provider,purpose,envelope)
+    VALUES
+      ((SELECT id FROM tenants WHERE slug='ci-tenant-b'),gen_random_uuid(),'ci-openai','provider_api_key',
+       '{"version":1,"algorithm":"A256GCM","aadVersion":1,"keyId":"ci-key-v1","iv":"AAAAAAAAAAAAAAAA","ciphertext":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}'::jsonb);
+    RAISE EXCEPTION 'cross-tenant credential insert was not rejected';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END $credential_writer$;
+ROLLBACK;
+
 INSERT INTO business_profiles (tenant_id, industry, currency, timezone)
 VALUES (:'tenant_a'::uuid, 'test', 'RUB', 'Europe/Moscow');
 INSERT INTO business_profiles (tenant_id, industry, currency, timezone)
 VALUES (:'tenant_b'::uuid, 'test', 'EUR', 'Europe/Berlin');
+
+-- The dedicated profile writer can update only the aggregate economics JSON
+-- and version for its active tenant, plus append an audit event.
+BEGIN;
+SET LOCAL ROLE ai_bd_profile_writer;
+SELECT set_config('app.actor_subject', 'ci-owner-a', true);
+SELECT set_config('app.tenant_id', :'tenant_a', true);
+UPDATE business_profiles
+SET profile = jsonb_set(profile, '{economics}', '{"source":"owner_provided"}'::jsonb, true),
+    version = version + 1,
+    updated_at = now()
+WHERE tenant_id = :'tenant_a'::uuid;
+INSERT INTO audit_events
+  (tenant_id, actor_type, actor_id, event_type, entity_type, entity_id, safe_summary, correlation_id)
+VALUES
+  (:'tenant_a'::uuid, 'owner', :'owner_a', 'business_economics.updated',
+   'business_profile', :'tenant_a', 'CI owner economics update', 'ci-profile-economics');
+DO $profile_writer$
+DECLARE visible_profiles integer;
+BEGIN
+  SELECT count(tenant_id) INTO visible_profiles FROM business_profiles;
+  IF visible_profiles <> 1 THEN
+    RAISE EXCEPTION 'profile writer must see only its tenant profile';
+  END IF;
+  IF NOT has_column_privilege(current_user,'ai_business_director.business_profiles','profile','UPDATE')
+     OR has_column_privilege(current_user,'ai_business_director.business_profiles','currency','UPDATE')
+     OR has_table_privilege(current_user,'ai_business_director.business_profiles','DELETE')
+     OR NOT has_table_privilege(current_user,'ai_business_director.audit_events','INSERT')
+     OR has_table_privilege(current_user,'ai_business_director.audit_events','UPDATE')
+     OR has_table_privilege(current_user,'ai_business_director.audit_events','SELECT') THEN
+    RAISE EXCEPTION 'profile writer privilege boundary is incorrect';
+  END IF;
+  BEGIN
+    UPDATE business_profiles SET currency = currency;
+    RAISE EXCEPTION 'profile writer unexpectedly changed the business currency';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END $profile_writer$;
+ROLLBACK;
 
 INSERT INTO integration_connection_lifecycle
   (tenant_id, integration_id, provider, state, requested_capabilities, requested_scopes,
