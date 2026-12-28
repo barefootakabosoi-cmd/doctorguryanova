@@ -16,6 +16,35 @@ export interface GigaChatProviderConfig {
 }
 
 type TokenResponse = { access_token?: unknown; expires_at?: unknown };
+
+async function fetchForVerification(
+  fetchImpl: typeof fetch,
+  input: RequestInfo | URL,
+  init: RequestInit,
+  stage: "oauth" | "models",
+): Promise<Response> {
+  try {
+    return await fetchImpl(input, init);
+  } catch (error) {
+    const name = error instanceof Error ? error.name : "";
+    if (name === "AbortError" || name === "TimeoutError") {
+      throw new Error(stage === "oauth" ? "gigachat_oauth_timeout" : "gigachat_models_timeout");
+    }
+    if (error instanceof TypeError) {
+      throw new Error(stage === "oauth" ? "gigachat_oauth_network_error" : "gigachat_models_network_error");
+    }
+    throw new Error(stage === "oauth" ? "gigachat_oauth_transport_error" : "gigachat_models_transport_error");
+  }
+}
+
+async function parseVerificationJson<T>(response: Response, stage: "oauth" | "models"): Promise<T> {
+  try {
+    return await response.json() as T;
+  } catch {
+    throw new Error(stage === "oauth" ? "gigachat_oauth_invalid_response" : "gigachat_models_invalid_response");
+  }
+}
+
 type ChatResponse = {
   id?: unknown;
   choices?: Array<{ message?: { content?: unknown } }>;
@@ -95,7 +124,7 @@ export class GigaChatModelProvider implements ModelProvider {
     this.tokenPromise = (async () => {
       const authUrl = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth";
       const basic = this.getAuthorizationKey();
-      const response = await this.fetchImpl(authUrl, {
+      const response = await fetchForVerification(this.fetchImpl, authUrl, {
         method: "POST",
         redirect: "error",
         signal,
@@ -106,9 +135,9 @@ export class GigaChatModelProvider implements ModelProvider {
           RqUID: crypto.randomUUID(),
         },
         body: new URLSearchParams({ scope: this.config.scope }).toString(),
-      });
+      }, "oauth");
       if (!response.ok) throw new Error("gigachat_oauth_failed");
-      const payload = await response.json() as TokenResponse;
+      const payload = await parseVerificationJson<TokenResponse>(response, "oauth");
       if (typeof payload.access_token !== "string" || !payload.access_token ||
           (payload.expires_at !== undefined && (!Number.isSafeInteger(payload.expires_at) || (payload.expires_at as number) <= this.now()))) {
         throw new Error("gigachat_oauth_invalid_response");
@@ -127,14 +156,14 @@ export class GigaChatModelProvider implements ModelProvider {
   async verifyConnection(signal: AbortSignal): Promise<{ modelIds: string[] }> {
     const token = await this.getAccessToken(signal);
     const url = new URL("models", this.endpoint.toString().replace(/\/$/, "") + "/");
-    const response = await this.fetchImpl(url, {
+    const response = await fetchForVerification(this.fetchImpl, url, {
       method: "GET",
       redirect: "error",
       signal,
       headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
-    });
+    }, "models");
     if (!response.ok) throw new Error("gigachat_models_check_failed");
-    const payload = await response.json() as { data?: unknown };
+    const payload = await parseVerificationJson<{ data?: unknown }>(response, "models");
     if (!Array.isArray(payload.data)) throw new Error("gigachat_models_invalid_response");
     const modelIds = payload.data
       .map((item) => item && typeof item === "object" ? (item as Record<string, unknown>).id : null)
