@@ -24,8 +24,9 @@ export class PostgresTenantCredentialVault {
 
   async storeApiKey(
     input: { tenantId: TenantId; integrationId: IntegrationId; provider: string; apiKey: string },
-    onStage?: (stage: "credential_encrypt" | "credential_envelope_write") => void,
+    onStage?: (stage: "credential_vault_membership" | "credential_encrypt" | "credential_envelope_write") => void,
   ): Promise<void> {
+    onStage?.("credential_vault_membership");
     this.assertTenant(input.tenantId);
     await this.unitOfWork.run(this.context, async (store: CredentialEnvelopeStore) => {
       await new AesGcmCredentialVault(store, this.keyConfiguration).storeApiKey(input, onStage);
