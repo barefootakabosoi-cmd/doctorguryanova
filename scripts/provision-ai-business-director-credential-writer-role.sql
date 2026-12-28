@@ -99,6 +99,10 @@ BEGIN
      OR has_column_privilege('ai_bd_credential_writer','ai_business_director.integration_credential_envelopes','purpose','UPDATE')
      OR has_column_privilege('ai_bd_credential_writer','ai_business_director.integration_credential_envelopes','created_at','UPDATE')
      OR NOT has_column_privilege('ai_bd_credential_writer','ai_business_director.integration_credential_envelopes','envelope','SELECT')
+     OR NOT has_column_privilege('ai_bd_credential_writer','ai_business_director.integration_instances','id','SELECT')
+     OR NOT has_column_privilege('ai_bd_credential_writer','ai_business_director.integration_instances','id','INSERT')
+     OR NOT has_column_privilege('ai_bd_credential_writer','ai_business_director.integration_instances','status','UPDATE')
+     OR NOT has_table_privilege('ai_bd_credential_writer','ai_business_director.audit_events','INSERT')
      OR has_table_privilege('ai_bd_credential_writer','ai_business_director.integration_credential_envelopes','TRUNCATE') THEN
     RAISE EXCEPTION 'credential writer must have scoped encrypted-envelope access only';
   END IF;
