@@ -81,7 +81,7 @@ export async function POST(request: NextRequest) {
     diagnosticStage = "request_validation";
     const body = await request.json() as Record<string, unknown>;
     const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
-    if (!apiKey || apiKey.length > 32_768 || /[\\r\\n]/.test(apiKey)) {
+    if (!apiKey || apiKey.length > 32_768 || /[\r\n]/.test(apiKey)) {
       return NextResponse.json({ error: "INVALID_PROVIDER_KEY" }, { status: 422, headers: noStore });
     }
 
