@@ -24,6 +24,20 @@ fi
 psql -v ON_ERROR_STOP=1 -c "REVOKE SELECT ON public.ai_bd_site_canary FROM PUBLIC"
 psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-readonly-role.sql"
 psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-credential-writer-role.sql"
+psql -v ON_ERROR_STOP=1 <<'SQL'
+DO $provider_writer$
+BEGIN
+  IF NOT has_column_privilege('ai_bd_credential_writer', 'ai_business_director.integration_instances', 'id', 'SELECT')
+     OR NOT has_column_privilege('ai_bd_credential_writer', 'ai_business_director.integration_instances', 'status', 'UPDATE')
+     OR has_column_privilege('ai_bd_credential_writer', 'ai_business_director.integration_instances', 'tenant_id', 'UPDATE')
+     OR has_column_privilege('ai_bd_credential_writer', 'ai_business_director.integration_instances', 'credential_ciphertext', 'SELECT')
+     OR NOT has_table_privilege('ai_bd_credential_writer', 'ai_business_director.audit_events', 'INSERT')
+     OR has_table_privilege('ai_bd_credential_writer', 'ai_business_director.audit_events', 'UPDATE') THEN
+    RAISE EXCEPTION 'credential writer integration lifecycle grants exceed or miss the required allowlist';
+  END IF;
+END
+$provider_writer$;
+SQL
 psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-profile-writer-role.sql"
 psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/provision-ai-business-director-bootstrap-role.sql"
 psql -v ON_ERROR_STOP=1 -f "$ROOT_DIR/scripts/disable-ai-business-director-bootstrap-role.sql"
