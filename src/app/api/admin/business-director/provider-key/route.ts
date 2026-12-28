@@ -16,6 +16,32 @@ export const dynamic = "force-dynamic";
 
 const noStore = { "Cache-Control": "no-store" };
 
+type SafeDatabaseDiagnostic = {
+  sqlState?: string;
+  constraint?: string;
+  schema?: string;
+  table?: string;
+  column?: string;
+};
+
+/** Extract only PostgreSQL's structured, non-value diagnostic fields. Never log message/detail/hint/query/parameters. */
+function getSafeDatabaseDiagnostic(error: unknown): SafeDatabaseDiagnostic {
+  if (!error || typeof error !== "object") return {};
+  const value = error as Record<string, unknown>;
+  const safeName = (input: unknown): string | undefined =>
+    typeof input === "string" && /^[A-Za-z0-9_.-]{1,128}$/.test(input) ? input : undefined;
+  const sqlState = typeof value.code === "string" && /^[0-9A-Z]{5}$/.test(value.code)
+    ? value.code
+    : undefined;
+  return {
+    ...(sqlState ? { sqlState } : {}),
+    ...(safeName(value.constraint) ? { constraint: safeName(value.constraint) } : {}),
+    ...(safeName(value.schema) ? { schema: safeName(value.schema) } : {}),
+    ...(safeName(value.table) ? { table: safeName(value.table) } : {}),
+    ...(safeName(value.column) ? { column: safeName(value.column) } : {}),
+  };
+}
+
 /**
  * Creates (or reuses) a disconnected GigaChat integration, then stores the
  * owner-supplied Authorization Key in the tenant vault. It does not claim the
@@ -217,9 +243,11 @@ export async function POST(request: NextRequest) {
                     : diagnosticStage === "credential_envelope_write" ? "CREDENTIAL_ENVELOPE_WRITE_FAILED"
                       : diagnosticStage === "credential_audit_write" ? "CREDENTIAL_AUDIT_WRITE_FAILED"
                         : "CREDENTIAL_SAVE_FAILED";
+    const databaseDiagnostic = getSafeDatabaseDiagnostic(error);
     console.error("[business-director] provider key save failed", {
       code, stage: diagnosticStage,
       errorName: error instanceof Error ? error.name.slice(0, 80) : "NonErrorThrown",
+      ...databaseDiagnostic,
       correlationId: request.headers.get("x-correlation-id")?.slice(0, 120) ?? "unassigned",
     });
     return NextResponse.json({ error: code, stage: diagnosticStage }, { status, headers: noStore });
