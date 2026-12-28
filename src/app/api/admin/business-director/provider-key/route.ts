@@ -24,21 +24,35 @@ type SafeDatabaseDiagnostic = {
   column?: string;
 };
 
-/** Extract only PostgreSQL's structured, non-value diagnostic fields. Never log message/detail/hint/query/parameters. */
+/** Extract only PostgreSQL's structured, non-value diagnostic fields.
+ * Some pool/driver adapters wrap the native PostgreSQL error in `cause`;
+ * walk a short cause chain so SQLSTATE and constraint metadata are not lost.
+ * Never log message/detail/hint/query/parameters or arbitrary object fields.
+ */
 function getSafeDatabaseDiagnostic(error: unknown): SafeDatabaseDiagnostic {
-  if (!error || typeof error !== "object") return {};
-  const value = error as Record<string, unknown>;
   const safeName = (input: unknown): string | undefined =>
     typeof input === "string" && /^[A-Za-z0-9_.-]{1,128}$/.test(input) ? input : undefined;
-  const sqlState = typeof value.code === "string" && /^[0-9A-Z]{5}$/.test(value.code)
-    ? value.code
-    : undefined;
+  let current: unknown = error;
+  let sqlState: string | undefined;
+  let constraint: string | undefined;
+  let schema: string | undefined;
+  let table: string | undefined;
+  let column: string | undefined;
+  for (let depth = 0; depth < 5 && current && typeof current === "object"; depth += 1) {
+    const value = current as Record<string, unknown>;
+    if (!sqlState && typeof value.code === "string" && /^[0-9A-Z]{5}$/.test(value.code)) sqlState = value.code;
+    constraint ??= safeName(value.constraint);
+    schema ??= safeName(value.schema);
+    table ??= safeName(value.table);
+    column ??= safeName(value.column);
+    current = value.cause;
+  }
   return {
     ...(sqlState ? { sqlState } : {}),
-    ...(safeName(value.constraint) ? { constraint: safeName(value.constraint) } : {}),
-    ...(safeName(value.schema) ? { schema: safeName(value.schema) } : {}),
-    ...(safeName(value.table) ? { table: safeName(value.table) } : {}),
-    ...(safeName(value.column) ? { column: safeName(value.column) } : {}),
+    ...(constraint ? { constraint } : {}),
+    ...(schema ? { schema } : {}),
+    ...(table ? { table } : {}),
+    ...(column ? { column } : {}),
   };
 }
 
