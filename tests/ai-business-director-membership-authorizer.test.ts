@@ -87,6 +87,7 @@ describe("PostgreSQL tenant membership authorizer", () => {
     });
     expect(calls[1].sql).toContain("m.tenant_id = $2::uuid");
     expect(calls[1].sql).toContain("m.owner_id = $3::uuid");
+    expect(calls[1].sql).toContain("FOR UPDATE OF m, t");
     expect(calls[1].values).toEqual(["basic-auth:trusted-subject", context.tenantId, activeOwner.owner_id]);
   });
 
