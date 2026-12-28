@@ -3,9 +3,9 @@ import type { TenantMembershipAuthorizer, SqlConnection, SqlPool } from "./sql";
 import { PostgresCredentialEnvelopeStore } from "./credential-envelopes";
 
 /**
- * Dedicated credential-writer boundary. Its pool must use ai_bd_credential_writer,
- * never the read-only application pool. Membership is authenticated and locked
- * again inside the same transaction before any envelope access.
+ * Dedicated credential-writer boundary. Its pool must use a dedicated credential
+ * writer role, never the read-only application pool. Membership is authenticated
+ * and locked inside the same transaction before any protected read or write.
  */
 export class PostgresCredentialWriterUnitOfWork {
   constructor(
@@ -14,7 +14,6 @@ export class PostgresCredentialWriterUnitOfWork {
   ) {}
 
   async run<T>(context: TenantContext, callback: (store: PostgresCredentialEnvelopeStore, connection: SqlConnection) => Promise<T>): Promise<T> {
-    await this.membership.assertActiveMembership(context);
     const connection = await this.pool.connect();
     let open = false;
     let discard = false;
