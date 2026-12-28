@@ -61,7 +61,9 @@ export async function POST(request: NextRequest) {
       { keyId, keyBase64 },
     );
 
-    diagnosticStage = "provider_oauth_and_models";
+    // withApiKey decrypts the stored credential before invoking the callback.
+    // Keep this stage separate from the provider network requests below.
+    diagnosticStage = "credential_vault_decrypt";
     const scope = process.env.GIGACHAT_SCOPE === "GIGACHAT_API_B2B" || process.env.GIGACHAT_SCOPE === "GIGACHAT_API_CORP"
       ? process.env.GIGACHAT_SCOPE
       : "GIGACHAT_API_PERS";
@@ -80,7 +82,10 @@ export async function POST(request: NextRequest) {
           currency: "RUB",
           estimateCostMinor: () => 0,
         });
-        const result = await provider.verifyConnection(AbortSignal.timeout(15_000));
+        const result = await provider.verifyConnection(
+          AbortSignal.timeout(15_000),
+          stage => { diagnosticStage = stage; },
+        );
         return result.modelIds;
       },
     });
