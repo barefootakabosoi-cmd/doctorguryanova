@@ -64,9 +64,38 @@ export async function POST(request: NextRequest) {
       signal: AbortSignal.timeout(15000),
     });
     oauthStatus = oauth.status;
-    if (!oauth.ok) return json({ oauth: { status: oauthStatus, authenticated: false }, models, balance });
+    const oauthPayload = await oauth.json().catch(() => ({})) as {
+      access_token?: unknown;
+      code?: unknown;
+      message?: unknown;
+    };
+    if (!oauth.ok) {
+      const providerCode = typeof oauthPayload.code === "number" && Number.isSafeInteger(oauthPayload.code)
+        ? oauthPayload.code
+        : typeof oauthPayload.code === "string" && /^[A-Z0-9_.-]{1,64}$/.test(oauthPayload.code)
+          ? oauthPayload.code
+          : undefined;
+      const knownMessages = new Set([
+        "scope is empty",
+        "scope from db not fully includes consumed scope",
+        "scope data format invalid",
+      ]);
+      const providerMessage = typeof oauthPayload.message === "string" && knownMessages.has(oauthPayload.message)
+        ? oauthPayload.message
+        : undefined;
+      return json({
+        oauth: {
+          status: oauthStatus,
+          authenticated: false,
+          ...(providerCode !== undefined ? { providerCode } : {}),
+          ...(providerMessage ? { providerMessage } : {}),
+        },
+        models,
+        balance,
+      });
+    }
 
-    const tokenBody = await oauth.json() as { access_token?: unknown };
+    const tokenBody = oauthPayload as { access_token?: unknown };
     const accessToken = typeof tokenBody.access_token === "string" ? tokenBody.access_token : "";
     if (!accessToken) return json({ oauth: { status: oauthStatus, authenticated: false }, models, balance });
 
