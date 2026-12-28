@@ -72,6 +72,21 @@ BEGIN;
 SET LOCAL ROLE ai_bd_credential_writer;
 SELECT set_config('app.actor_subject', 'ci-owner-a', true);
 SELECT set_config('app.tenant_id', :'tenant_a', true);
+INSERT INTO integration_instances
+  (id, tenant_id, provider, display_name, status, capabilities, created_at)
+VALUES
+  (gen_random_uuid(), :'tenant_a'::uuid, 'ci-credential-writer', 'Credential Writer CI',
+   'disconnected', '[]'::jsonb, now())
+RETURNING id AS writer_integration \gset
+UPDATE integration_instances
+SET status = 'disconnected', connected_at = NULL, last_verified_at = NULL
+WHERE id = :'writer_integration'::uuid AND tenant_id = :'tenant_a'::uuid;
+INSERT INTO audit_events
+  (id, tenant_id, actor_type, actor_id, event_type, entity_type, entity_id, safe_summary, correlation_id)
+VALUES
+  (gen_random_uuid(), :'tenant_a'::uuid, 'owner', :'owner_a',
+   'ci.credential_writer', 'integration', :'writer_integration',
+   'CI credential writer registration and audit grant check', 'ci-credential-writer');
 INSERT INTO integration_credential_envelopes
   (tenant_id,integration_id,provider,purpose,envelope)
 VALUES
