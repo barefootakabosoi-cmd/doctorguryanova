@@ -11,14 +11,15 @@ class VaultTestConnection implements SqlConnection {
   transactionOpen = false;
   readonly rows = new Map<string, EnvelopeRow>();
   readonly statements: string[] = [];
+  private transactionSnapshot: Map<string, EnvelopeRow> | null = null;
   released = false;
 
   async query<Row = Record<string, unknown>>(sql: string, values: readonly unknown[] = []): Promise<SqlQueryResult<Row>> {
     const normalized = sql.replace(/\\s+/g, " ").trim();
     this.statements.push(normalized);
-    if (normalized === "BEGIN") { this.transactionOpen = true; return { rows: [], rowCount: null }; }
-    if (normalized === "COMMIT") { this.transactionOpen = false; return { rows: [], rowCount: null }; }
-    if (normalized === "ROLLBACK") { this.transactionOpen = false; return { rows: [], rowCount: null }; }
+    if (normalized === "BEGIN") { this.transactionOpen = true; this.transactionSnapshot = new Map(this.rows); return { rows: [], rowCount: null }; }
+    if (normalized === "COMMIT") { this.transactionOpen = false; this.transactionSnapshot = null; return { rows: [], rowCount: null }; }
+    if (normalized === "ROLLBACK") { this.transactionOpen = false; if (this.transactionSnapshot) { this.rows.clear(); for (const [key, value] of this.transactionSnapshot) this.rows.set(key, value); } this.transactionSnapshot = null; return { rows: [], rowCount: null }; }
     if (normalized.startsWith("SELECT set_config('app.tenant_id'")) {
       this.tenantId = String(values[0]);
       return { rows: [{ set_config: this.tenantId } as Row], rowCount: 1 };
@@ -96,6 +97,29 @@ describe("Postgres tenant credential vault boundary", () => {
     await vault.deleteApiKey({ tenantId, integrationId, provider: "openai-compatible" });
     expect(pool.connection.rows.size).toBe(0);
     expect(membership.checks).toBe(6);
+  });
+
+  it("uses one transaction-bound connection for composite saves and rolls back envelope writes on failure", async () => {
+    const pool = new VaultTestPool();
+    const membership = new VaultTestMembership();
+    const uow = new PostgresCredentialWriterUnitOfWork(pool, membership);
+
+    await expect(uow.run(context, async (store, connection) => {
+      expect(connection).toBe(pool.connection);
+      await store.put({
+        tenantId, integrationId, provider: "gigachat", purpose: "provider_api_key",
+        envelope: {
+          version: 1, algorithm: "A256GCM", aadVersion: 1,
+          keyId: "test-kek-v1", iv: "AAAAAAAAAAAAAAAA",
+          ciphertext: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        },
+      });
+      throw new Error("simulated_audit_failure");
+    })).rejects.toThrow("simulated_audit_failure");
+
+    expect(pool.connection.statements).toContain("ROLLBACK");
+    expect(pool.connection.statements).not.toContain("COMMIT");
+    expect(pool.connection.rows.size).toBe(0);
   });
 
   it("rejects cross-tenant requests and non-owner contexts before touching the vault", async () => {
