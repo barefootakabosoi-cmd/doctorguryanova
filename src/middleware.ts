@@ -4,8 +4,20 @@ import { isPreviewDeployment } from '@/lib/preview-guard';
 
 const STATE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
+// Admin pages and owner APIs must never be served from a stale browser/CDN cache.
+function continueRequest(req: NextRequest): NextResponse {
+  const response = NextResponse.next();
+  const pathname = req.nextUrl.pathname;
+  if (pathname.startsWith('/admin') || pathname.startsWith('/api/admin')) {
+    response.headers.set('Cache-Control', 'private, no-store, no-cache, max-age=0, must-revalidate');
+    response.headers.set('Pragma', 'no-cache');
+    response.headers.set('Expires', '0');
+  }
+  return response;
+}
+
 function csrfDeny(): NextResponse {
-  return new NextResponse('CSRF validation failed', { status: 403 });
+  return new NextResponse('CSRF validation failed', { status: 403, headers: { 'Cache-Control': 'no-store' } });
 }
 
 function checkCSRF(req: NextRequest, isBasic: boolean): NextResponse | null {
@@ -64,10 +76,10 @@ function deny(req: NextRequest) {
   if (!auth || !auth.startsWith('Basic ')) {
     return new NextResponse('Authentication required', {
       status: 401,
-      headers: { 'WWW-Authenticate': 'Basic realm="Admin"' },
+      headers: { 'WWW-Authenticate': 'Basic realm="Admin"', 'Cache-Control': 'no-store' },
     });
   }
-  return new NextResponse('Invalid credentials', { status: 401 });
+  return new NextResponse('Invalid credentials', { status: 401, headers: { 'Cache-Control': 'no-store' } });
 }
 
 export function middleware(req: NextRequest) {
@@ -93,7 +105,7 @@ export function middleware(req: NextRequest) {
     p.startsWith('/api/payment/webhook') ||
     p.startsWith('/api/telegram/webhook')
   ) {
-    return NextResponse.next();
+    return continueRequest(req);
   }
 
   const authHeader = req.headers.get('authorization') || '';
