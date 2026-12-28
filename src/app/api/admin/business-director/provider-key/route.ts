@@ -135,6 +135,34 @@ export async function POST(request: NextRequest) {
       apiKey,
     });
 
+    // Append a redacted audit record; never include the key or its fingerprint.
+    await membership.assertActiveMembership(context);
+    const auditConnection = await pool.connect();
+    let auditOpen = false;
+    let discardAuditConnection = false;
+    try {
+      await auditConnection.query("BEGIN");
+      auditOpen = true;
+      await auditConnection.query("SELECT set_config('app.tenant_id', $1, true)", [context.tenantId]);
+      await membership.assertActiveMembershipInTransaction(context, auditConnection);
+      await auditConnection.query(
+        `INSERT INTO ai_business_director.audit_events
+          (id, tenant_id, actor_type, actor_id, event_type, entity_type, entity_id, safe_summary, correlation_id, occurred_at)
+         VALUES ($1, $2::uuid, 'owner', $3, 'integration.provider_key_saved', 'integration', $4, $5, $6, now())`,
+        [randomUUID(), context.tenantId, context.actor.id ?? null, integration.id,
+          "GigaChat Authorization Key encrypted and stored; provider verification pending.", correlationId],
+      );
+      await auditConnection.query("COMMIT");
+      auditOpen = false;
+    } catch (error) {
+      if (auditOpen) {
+        try { await auditConnection.query("ROLLBACK"); } catch { discardAuditConnection = true; }
+      }
+      throw error;
+    } finally {
+      auditConnection.release(discardAuditConnection);
+    }
+
     return NextResponse.json({
       status: "stored",
       provider,
