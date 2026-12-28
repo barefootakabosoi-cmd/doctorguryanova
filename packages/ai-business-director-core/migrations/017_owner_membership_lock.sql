@@ -1,6 +1,6 @@
 -- A narrow SECURITY DEFINER helper allows application roles to lock an
 -- authenticated owner's membership row without granting them UPDATE on
--- tenant_memberships or tenants. RLS remains active (both tables FORCE RLS),
+-- tenant_memberships or tenants. RLS remains active (all three tables FORCE RLS),
 -- and callers must set app.actor_subject/app.tenant_id in their transaction.
 
 CREATE OR REPLACE FUNCTION ai_business_director.lock_active_owner_membership(
@@ -36,7 +36,19 @@ DECLARE
   membership_owner oid;
   membership_owner_name text;
   function_owner oid;
+  distinct_table_owners integer;
 BEGIN
+  SELECT count(DISTINCT relowner) INTO distinct_table_owners
+  FROM pg_class
+  WHERE oid IN (
+    'ai_business_director.tenant_memberships'::regclass,
+    'ai_business_director.owners'::regclass,
+    'ai_business_director.tenants'::regclass
+  );
+  IF distinct_table_owners <> 1 THEN
+    RAISE EXCEPTION 'membership lock helper requires a shared owner for membership, owner, and tenant tables';
+  END IF;
+
   SELECT relowner, pg_get_userbyid(relowner)
     INTO membership_owner, membership_owner_name
   FROM pg_class
