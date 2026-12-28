@@ -110,7 +110,8 @@ implements TenantMembershipAuthorizer<TenantContext> {
          AND m.owner_id = $3::uuid
          AND m.status = 'active'
          AND m.role = 'owner'
-         AND t.status = 'active'`,
+         AND t.status = 'active'
+       FOR UPDATE OF m, t`,
       [this.externalSubject, context.tenantId, context.actor.id],
     );
     if (result.rows.length !== 1) {
