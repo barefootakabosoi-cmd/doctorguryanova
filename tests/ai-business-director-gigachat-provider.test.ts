@@ -122,6 +122,34 @@ describe("GigaChatModelProvider", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(3);
   });
 
+  it("verifies OAuth and the model catalog without submitting a completion", async () => {
+    const authorizationKey = btoa("client-id:client-secret");
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(response({ access_token: "read-only-token", expires_at: 1_800_000_000_000 }))
+      .mockResolvedValueOnce(response({ data: [{ id: "GigaChat:latest" }, { id: "GigaChat:pro" }] }));
+    const provider = new GigaChatModelProvider({
+      id: "gigachat",
+      endpoint: "https://api.giga.chat/v1",
+      allowedHosts: ["api.giga.chat"],
+      clientCredentials: authorizationKey,
+      scope: "GIGACHAT_API_PERS",
+      models: ["GigaChat:latest"],
+      currency: "EUR",
+      estimateCostMinor: () => 1,
+      fetchImpl,
+      now: () => 1_700_000_000_000,
+    });
+
+    const result = await provider.verifyConnection(new AbortController().signal);
+
+    expect(result.modelIds).toEqual(["GigaChat:latest", "GigaChat:pro"]);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    const [modelsUrl, modelsOptions] = fetchImpl.mock.calls[1];
+    expect(String(modelsUrl)).toBe("https://api.giga.chat/v1/models");
+    expect(modelsOptions?.method).toBe("GET");
+    expect(new Headers(modelsOptions?.headers).get("Authorization")).toBe("Bearer read-only-token");
+  });
+
   it("rejects non-allowlisted endpoints and unsupported OAuth scopes", () => {
     const base = {
       id: "gigachat",
