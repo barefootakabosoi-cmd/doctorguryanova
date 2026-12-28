@@ -32,11 +32,22 @@ $function$;
 DO $owner_check$
 DECLARE
   membership_owner oid;
+  membership_owner_name text;
   function_owner oid;
 BEGIN
-  SELECT relowner INTO membership_owner
+  SELECT relowner, pg_get_userbyid(relowner)
+    INTO membership_owner, membership_owner_name
   FROM pg_class
   WHERE oid = 'ai_business_director.tenant_memberships'::regclass;
+
+  -- The function must execute with the table owner's narrowly scoped SQL
+  -- privileges. In managed Neon setups the migration login may be a member
+  -- of this NOLOGIN owner role; fail closed if ownership cannot be transferred.
+  EXECUTE format(
+    'ALTER FUNCTION ai_business_director.lock_active_owner_membership(text,uuid,uuid) OWNER TO %I',
+    membership_owner_name
+  );
+
   SELECT proowner INTO function_owner
   FROM pg_proc
   WHERE oid = 'ai_business_director.lock_active_owner_membership(text,uuid,uuid)'::regprocedure;
