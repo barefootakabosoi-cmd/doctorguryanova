@@ -1,4 +1,5 @@
 import type { ModelProvider, ModelRequest, ModelResponse, ModelUsage } from "./gateway";
+import { gigachatFetch } from "./gigachat-https";
 
 export interface GigaChatProviderConfig {
   id: string;
@@ -51,7 +52,7 @@ export class GigaChatModelProvider implements ModelProvider {
     this.endpoint = endpoint;
     this.id = config.id;
     this.models = [...new Set(config.models)];
-    this.fetchImpl = config.fetchImpl ?? fetch;
+    this.fetchImpl = config.fetchImpl ?? gigachatFetch;
     this.now = config.now ?? Date.now;
   }
 
