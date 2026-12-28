@@ -3,7 +3,6 @@ import type { NextRequest } from 'next/server';
 import { isPreviewDeployment } from '@/lib/preview-guard';
 
 const STATE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-const GIGACHAT_DIAGNOSTIC_PATH = '/api/admin/business-director/gigachat-diagnostic';
 
 function csrfDeny(): NextResponse {
   return new NextResponse('CSRF validation failed', { status: 403 });
@@ -73,15 +72,10 @@ function deny(req: NextRequest) {
 
 export function middleware(req: NextRequest) {
   const p = req.nextUrl.pathname;
-  const isGigachatDiagnostic = p === GIGACHAT_DIAGNOSTIC_PATH;
 
   if (isPreviewDeployment()) {
     if (p.startsWith('/api')) {
-      // The diagnostic route is read-only against GigaChat and authenticates
-      // itself with a short-lived, timing-safe token. Keep every other Preview
-      // state-changing API request blocked.
-      const isAllowedDiagnosticPost = req.method === 'POST' && isGigachatDiagnostic;
-      if (STATE_METHODS.has(req.method) && !isAllowedDiagnosticPost) {
+      if (STATE_METHODS.has(req.method)) {
         return new NextResponse('Preview deployment — write requests blocked', { status: 503 });
       }
       if (p.startsWith('/api/cron') || p.startsWith('/api/telegram/setup')) {
@@ -128,7 +122,7 @@ export function middleware(req: NextRequest) {
   const needsAuth =
     p.startsWith('/admin') ||
     p.startsWith('/api/content') ||
-    (p.startsWith('/api/admin') && !isGigachatDiagnostic) ||
+    p.startsWith('/api/admin') ||
     p.startsWith('/api/ai') ||
     p.startsWith('/api/telegram/setup') ||
     p.startsWith('/api/marketing');
