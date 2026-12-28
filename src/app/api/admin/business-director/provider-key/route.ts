@@ -3,7 +3,6 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   PostgresTenantMembershipAuthorizer,
   PostgresCredentialWriterUnitOfWork,
-  PostgresTenantCredentialVault,
 } from "../../../../../../packages/ai-business-director-postgres/src";
 import { AesGcmCredentialVault } from "../../../../../../packages/ai-business-director-integration-lifecycle/src/credential-vault";
 import { getBusinessDirectorOwnerIdentity } from "@/lib/business-director/owner-identity";
