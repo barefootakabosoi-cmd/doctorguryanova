@@ -5,6 +5,7 @@ import {
   PostgresCredentialWriterUnitOfWork,
   PostgresTenantCredentialVault,
 } from "../../../../../../packages/ai-business-director-postgres/src";
+import { AesGcmCredentialVault } from "../../../../../../packages/ai-business-director-integration-lifecycle/src/credential-vault";
 import { getBusinessDirectorOwnerIdentity } from "@/lib/business-director/owner-identity";
 import {
   getBusinessDirectorCredentialWriterPool,
@@ -114,24 +115,17 @@ export async function POST(request: NextRequest) {
     const runtimeMembership = new PostgresTenantMembershipAuthorizer(runtimePool, owner.subject);
     const context = await runtimeMembership.resolveContext(correlationId);
 
-    // Registration uses the dedicated credential-writer role. Its migration
-    // grants are restricted to integration identity columns and connection state.
+    // One writer transaction owns integration registration, encrypted envelope
+    // persistence, and audit append. Any failed stage rolls the entire operation back.
     diagnosticStage = "credential_writer_database";
     const pool = getBusinessDirectorCredentialWriterPool();
     const membership = new PostgresTenantMembershipAuthorizer(pool, owner.subject);
-    diagnosticStage = "credential_writer_membership";
-    await membership.assertActiveMembership(context);
-    diagnosticStage = "integration_registration";
-    const connection = await pool.connect();
-    let transactionOpen = false;
-    let discard = false;
-    let integration: { id: string; status: string; capabilities: unknown } | undefined;
-    try {
-      await connection.query("BEGIN");
-      transactionOpen = true;
-      await connection.query("SELECT set_config('app.tenant_id', $1, true)", [context.tenantId]);
-      await membership.assertActiveMembershipInTransaction(context, connection);
+    const unitOfWork = new PostgresCredentialWriterUnitOfWork(pool, membership);
+    let integrationId = "";
 
+    diagnosticStage = "credential_writer_transaction";
+    await unitOfWork.run(context, async (store, connection) => {
+      diagnosticStage = "integration_registration";
       await connection.query(
         `INSERT INTO ai_business_director.integration_instances
           (id, tenant_id, provider, display_name, status, capabilities, created_at)
@@ -152,6 +146,7 @@ export async function POST(request: NextRequest) {
           }]),
         ],
       );
+
       const selected = await connection.query<{ id: string; status: string; capabilities: unknown }>(
         `SELECT id, status, capabilities
          FROM ai_business_director.integration_instances
@@ -159,83 +154,46 @@ export async function POST(request: NextRequest) {
          LIMIT 1`,
         [context.tenantId, provider, "GigaChat"],
       );
-      integration = selected.rows[0];
+      const integration = selected.rows[0];
       if (!integration) throw new Error("DISCOVERY_INTEGRATION_REGISTRATION_FAILED");
-      const capabilities = Array.isArray(integration.capabilities)
-        ? integration.capabilities
-        : typeof integration.capabilities === "string"
-          ? JSON.parse(integration.capabilities) as unknown
-          : [];
+
+      let capabilities: unknown = integration.capabilities;
+      if (typeof capabilities === "string") capabilities = JSON.parse(capabilities) as unknown;
       if (!Array.isArray(capabilities) || !capabilities.some((item) =>
         item && typeof item === "object" && (item as Record<string, unknown>).key === "model.generate"
       )) {
         throw new Error("DISCOVERY_INTEGRATION_CAPABILITY_MISMATCH");
       }
-      // A replacement key invalidates the previous connection verification.
-      await connection.query(
+      integrationId = integration.id;
+
+      // Replacing a key invalidates any prior verification. Keep this update
+      // in the same transaction as the new envelope and audit event.
+      const reset = await connection.query<{ id: string }>(
         `UPDATE ai_business_director.integration_instances
          SET status = 'disconnected', connected_at = NULL, last_verified_at = NULL
-         WHERE id = $1::uuid AND tenant_id = $2::uuid`,
-        [integration.id, context.tenantId],
+         WHERE id = $1::uuid AND tenant_id = $2::uuid
+         RETURNING id`,
+        [integrationId, context.tenantId],
       );
-      await connection.query("COMMIT");
-      transactionOpen = false;
-    } catch (error) {
-      if (transactionOpen) {
-        try { await connection.query("ROLLBACK"); } catch { discard = true; }
-      }
-      throw error;
-    } finally {
-      connection.release(discard);
-    }
+      if (reset.rows.length !== 1) throw new Error("DISCOVERY_INTEGRATION_REGISTRATION_FAILED");
 
-    diagnosticStage = "credential_vault_transaction";
-    const vault = new PostgresTenantCredentialVault(
-      new PostgresCredentialWriterUnitOfWork(pool, membership),
-      context,
-      { keyId, keyBase64 },
-    );
-    await vault.storeApiKey({
-      tenantId: context.tenantId,
-      integrationId: integration.id as import("../../../../../../packages/ai-business-director-core/src/contracts").IntegrationId,
-      provider,
-      apiKey,
-    }, stage => { diagnosticStage = stage; });
+      diagnosticStage = "credential_encrypt";
+      await new AesGcmCredentialVault(store, { keyId, keyBase64 }).storeApiKey({
+        tenantId: context.tenantId,
+        integrationId: integrationId as import("../../../../../../packages/ai-business-director-core/src/contracts").IntegrationId,
+        provider,
+        apiKey,
+      }, stage => { diagnosticStage = stage; });
 
-    // Append a redacted audit record; never include the key or its fingerprint.
-    diagnosticStage = "credential_audit_write";
-    await membership.assertActiveMembership(context);
-    const auditConnection = await pool.connect();
-    let auditOpen = false;
-    let discardAuditConnection = false;
-    try {
-      await auditConnection.query("BEGIN");
-      auditOpen = true;
-      await auditConnection.query("SELECT set_config('app.tenant_id', $1, true)", [context.tenantId]);
-      await membership.assertActiveMembershipInTransaction(context, auditConnection);
-      await auditConnection.query(
+      diagnosticStage = "credential_audit_write";
+      await connection.query(
         `INSERT INTO ai_business_director.audit_events
           (id, tenant_id, actor_type, actor_id, event_type, entity_type, entity_id, safe_summary, correlation_id, occurred_at)
          VALUES ($1, $2::uuid, 'owner', $3, 'integration.provider_key_saved', 'integration', $4, $5, $6, now())`,
-        [randomUUID(), context.tenantId, context.actor.id ?? null, integration.id,
+        [randomUUID(), context.tenantId, context.actor.id ?? null, integrationId,
           "GigaChat Authorization Key encrypted and stored; provider verification pending.", correlationId],
       );
-      await auditConnection.query("COMMIT");
-      auditOpen = false;
-    } catch (error) {
-      if (auditOpen) {
-        try { await auditConnection.query("ROLLBACK"); } catch { discardAuditConnection = true; }
-      }
-      // The encrypted envelope is already committed. Do not report the key as
-      // unsaved or invite duplicate submissions merely because audit append failed.
-      console.error("[business-director] provider key audit append failed", {
-        stage: diagnosticStage,
-        errorName: error instanceof Error ? error.name.slice(0, 80) : "NonErrorThrown",
-        correlationId,
-      });
-    } finally {
-      auditConnection.release(discardAuditConnection);
-    }
+    });
 
     return NextResponse.json({
       status: "stored",
@@ -254,12 +212,11 @@ export async function POST(request: NextRequest) {
           : message === "DISCOVERY_INTEGRATION_REGISTRATION_FAILED" ? "INTEGRATION_REGISTRATION_FAILED"
             : message === "credential_vault_tenant_authorization_failed" ? "CREDENTIAL_WRITER_AUTHORIZATION_FAILED"
               : diagnosticStage === "credential_writer_database" ? "CREDENTIAL_WRITER_DATABASE_UNAVAILABLE"
-                : diagnosticStage === "credential_writer_membership" ? "CREDENTIAL_WRITER_AUTHORIZATION_FAILED"
-                  : diagnosticStage === "credential_vault_membership" ? "CREDENTIAL_WRITER_AUTHORIZATION_FAILED"
-                    : diagnosticStage === "credential_encrypt" ? "CREDENTIAL_ENCRYPTION_FAILED"
-                    : diagnosticStage === "credential_envelope_write" ? "CREDENTIAL_ENVELOPE_WRITE_FAILED"
-                      : diagnosticStage === "credential_audit_write" ? "CREDENTIAL_AUDIT_WRITE_FAILED"
-                        : "CREDENTIAL_SAVE_FAILED";
+        : diagnosticStage === "credential_writer_membership" ? "CREDENTIAL_WRITER_AUTHORIZATION_FAILED"
+          : diagnosticStage === "credential_encrypt" ? "CREDENTIAL_ENCRYPTION_FAILED"
+            : diagnosticStage === "credential_envelope_write" ? "CREDENTIAL_ENVELOPE_WRITE_FAILED"
+              : diagnosticStage === "credential_audit_write" ? "CREDENTIAL_AUDIT_WRITE_FAILED"
+                : "CREDENTIAL_SAVE_FAILED";
     const databaseDiagnostic = getSafeDatabaseDiagnostic(error);
     const envelopeValidationFailures = error && typeof error === "object" &&
       Array.isArray((error as Record<string, unknown>).envelopeValidationFailures)
