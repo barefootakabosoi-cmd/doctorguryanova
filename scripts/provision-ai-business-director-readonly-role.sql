@@ -1,6 +1,6 @@
 -- Provision the read-only runtime role for the Business Director pilot.
 -- Run against the existing site database only after the isolated
--- ai_business_director schema and migrations 001–014 have been verified.
+-- ai_business_director schema and migrations 001–017 have been verified.
 --
 -- This script deliberately does not set a password. Create/set the login secret
 -- for ai_bd_runtime_readonly in the Neon dashboard, then store its connection
