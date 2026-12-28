@@ -89,6 +89,12 @@ BEGIN
   IF visible_rows <> 1 THEN
     RAISE EXCEPTION 'credential writer could not read its tenant-scoped ciphertext';
   END IF;
+  IF NOT ai_business_director.lock_active_owner_membership(
+    'ci-owner-a', current_setting('app.tenant_id')::uuid,
+    (SELECT id FROM owners WHERE external_subject = 'ci-owner-a')
+  ) THEN
+    RAISE EXCEPTION 'credential writer could not safely lock its active owner membership';
+  END IF;
   IF has_table_privilege(current_user,'ai_business_director.business_profiles','SELECT')
      OR has_table_privilege(current_user,'ai_business_director.business_profiles','UPDATE')
      OR has_table_privilege(current_user,'ai_business_director.integration_credential_envelopes','TRUNCATE') THEN
@@ -599,6 +605,19 @@ BEGIN
   GET DIAGNOSTICS resolved_memberships = ROW_COUNT;
   IF resolved_memberships <> 1 THEN
     RAISE EXCEPTION 'read-only runtime could not resolve its active owner membership';
+  END IF;
+  IF NOT ai_business_director.lock_active_owner_membership(
+    'ci-owner-a', current_setting('ci.tenant_a')::uuid,
+    (SELECT id FROM owners WHERE external_subject = 'ci-owner-a')
+  ) THEN
+    RAISE EXCEPTION 'read-only runtime could not safely lock its active owner membership';
+  END IF;
+
+  IF ai_business_director.lock_active_owner_membership(
+    'ci-owner-revoked', current_setting('ci.tenant_a')::uuid,
+    (SELECT id FROM owners WHERE external_subject = 'ci-owner-revoked')
+  ) THEN
+    RAISE EXCEPTION 'membership lock helper accepted a revoked owner';
   END IF;
 
   SELECT count(*) INTO visible_tenants FROM tenants;
