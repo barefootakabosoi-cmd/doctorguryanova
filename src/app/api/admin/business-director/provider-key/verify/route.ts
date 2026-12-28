@@ -96,6 +96,13 @@ export async function POST(request: NextRequest) {
         [integration.id, context.tenantId, integration.provider],
       );
       if (updated.rowCount !== 1) throw new Error("DISCOVERY_INTEGRATION_UPDATE_FAILED");
+      await connection.query(
+        `INSERT INTO ai_business_director.audit_events
+          (id, tenant_id, actor_type, actor_id, event_type, entity_type, entity_id, safe_summary, correlation_id, occurred_at)
+         VALUES ($1, $2::uuid, 'owner', $3, 'integration.provider_verified', 'integration', $4, $5, $6, now())`,
+        [randomUUID(), context.tenantId, context.actor.id ?? null, integration.id,
+          "GigaChat OAuth and model catalog check succeeded; no model generation was performed.", correlationId],
+      );
       await connection.query("COMMIT");
       transactionOpen = false;
     } catch (error) {
