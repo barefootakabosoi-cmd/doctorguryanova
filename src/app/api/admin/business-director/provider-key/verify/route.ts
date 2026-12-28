@@ -4,9 +4,9 @@ import {
   PostgresTenantMembershipAuthorizer,
   PostgresTenantUnitOfWork,
   createPostgresTenantRepositoryFactory,
-} from "../../../../../../packages/ai-business-director-postgres/src";
-import { GigaChatModelProvider } from "../../../../../../packages/ai-business-director-model-gateway/src/gigachat-provider";
-import { PostgresCredentialWriterUnitOfWork, PostgresTenantCredentialVault } from "../../../../../../packages/ai-business-director-postgres/src";
+} from "../../../../../../../packages/ai-business-director-postgres/src";
+import { GigaChatModelProvider } from "../../../../../../../packages/ai-business-director-model-gateway/src/gigachat-provider";
+import { PostgresCredentialWriterUnitOfWork, PostgresTenantCredentialVault } from "../../../../../../../packages/ai-business-director-postgres/src";
 import { getBusinessDirectorOwnerIdentity } from "@/lib/business-director/owner-identity";
 import {
   getBusinessDirectorCredentialWriterPool,
