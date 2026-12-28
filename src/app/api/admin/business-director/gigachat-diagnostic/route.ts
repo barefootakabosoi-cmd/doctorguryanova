@@ -15,6 +15,14 @@ function constantTimeMatch(actual: string | null, expected: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
+function safeFailureCode(error: unknown): string {
+  const causeCode = (error as { cause?: { code?: unknown } } | null)?.cause?.code;
+  if (typeof causeCode === "string" && /^[A-Z0-9_]{1,64}$/.test(causeCode)) return causeCode;
+  if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) return "REQUEST_TIMEOUT";
+  if (error instanceof TypeError) return "NETWORK_OR_TLS_ERROR";
+  return "REQUEST_FAILED";
+}
+
 /**
  * Temporary, preview-only GigaChat credential diagnostic.
  * It never generates content and never returns/logs credentials, access tokens,
@@ -38,7 +46,7 @@ export async function POST(request: NextRequest) {
 
   let oauthStatus = 0;
   let models: { status: number; ids: string[] } = { status: 0, ids: [] };
-  let balance: { status: number; items?: Array<{ usage: string; value: number }> ; note?: string } = { status: 0 };
+  let balance: { status: number; items?: Array<{ usage: string; value: number }>; note?: string } = { status: 0 };
 
   try {
     const authorization = Buffer.from(`${clientId}:${clientSecret}`, "utf8").toString("base64");
@@ -103,12 +111,13 @@ export async function POST(request: NextRequest) {
     }
 
     return json({ oauth: { status: oauthStatus, authenticated: true }, models, balance });
-  } catch {
+  } catch (error) {
     return json({
       oauth: { status: oauthStatus || 0, authenticated: false },
       models,
       balance,
       error: "DIAGNOSTIC_REQUEST_FAILED",
+      errorCode: safeFailureCode(error),
     }, 502);
   }
 }
