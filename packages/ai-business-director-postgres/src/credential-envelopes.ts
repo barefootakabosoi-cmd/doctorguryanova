@@ -48,17 +48,25 @@ export class PostgresCredentialEnvelopeStore implements CredentialEnvelopeStore 
     // before INSERT. Return only failed field names; never log envelope values.
     const validation = await this.connection.query<Record<string, unknown>>(
       `SELECT
-         jsonb_typeof($1::jsonb) = 'object' AS is_object,
-         ($1::jsonb ?& ARRAY['version','algorithm','aadVersion','keyId','iv','ciphertext']) AS has_required_fields,
-         ($1::jsonb->>'version') = '1' AS version_valid,
-         ($1::jsonb->>'algorithm') = 'A256GCM' AS algorithm_valid,
-         ($1::jsonb->>'aadVersion') = '1' AS aad_version_valid,
-         length($1::jsonb->>'iv') BETWEEN 16 AND 32 AS iv_length_valid,
-         length($1::jsonb->>'ciphertext') BETWEEN 24 AND 90000 AS ciphertext_length_valid,
-         length($1::jsonb->>'keyId') BETWEEN 1 AND 64 AS key_id_length_valid`,
+         (jsonb_typeof($1::jsonb) = 'object')::text AS is_object,
+         (($1::jsonb ?& ARRAY['version','algorithm','aadVersion','keyId','iv','ciphertext']))::text AS has_required_fields,
+         (($1::jsonb->>'version') = '1')::text AS version_valid,
+         (($1::jsonb->>'algorithm') = 'A256GCM')::text AS algorithm_valid,
+         (($1::jsonb->>'aadVersion') = '1')::text AS aad_version_valid,
+         (length($1::jsonb->>'iv') BETWEEN 16 AND 32)::text AS iv_length_valid,
+         (length($1::jsonb->>'ciphertext') BETWEEN 24 AND 90000)::text AS ciphertext_length_valid,
+         (length($1::jsonb->>'keyId') BETWEEN 1 AND 64)::text AS key_id_length_valid`,
       [serializedEnvelope],
     );
-    const checks = validation.rows[0] ?? {};
+    // Cast SQL booleans to text so the contract is stable across PostgreSQL
+    // drivers/type parsers (boolean, "t"/"f", etc.). Keep native true accepted
+    // for compatibility with existing SqlConnection implementations.
+    const checks = validation.rows[0];
+    if (!checks) {
+      const error = new Error("CREDENTIAL_ENVELOPE_VALIDATION_RESULT_MISSING");
+      error.name = "CredentialEnvelopeValidationResultError";
+      throw error;
+    }
     const failedFields = ([
       ["is_object", "object"],
       ["has_required_fields", "required_fields"],
@@ -68,7 +76,7 @@ export class PostgresCredentialEnvelopeStore implements CredentialEnvelopeStore 
       ["iv_length_valid", "iv_length"],
       ["ciphertext_length_valid", "ciphertext_length"],
       ["key_id_length_valid", "keyId_length"],
-    ] as const).filter(([column]) => checks[column] !== true).map(([, field]) => field);
+    ] as const).filter(([column]) => checks[column] !== true && checks[column] !== "true").map(([, field]) => field);
     if (failedFields.length) {
       const error = new Error("CREDENTIAL_ENVELOPE_VALIDATION_FAILED") as Error & { envelopeValidationFailures: string[] };
       error.name = "CredentialEnvelopeValidationError";
