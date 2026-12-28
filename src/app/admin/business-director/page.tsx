@@ -465,16 +465,16 @@ function DiscoveryPanel() {
       </div>
       <div className="grid gap-3 md:grid-cols-[1fr_auto]">
         <label className="block">
-          <span className="mb-1.5 block text-xs text-ink/60">API-ключ модели</span>
+          <span className="mb-1.5 block text-xs text-ink/60">GigaChat Authorization Key</span>
           <input
             type="password"
             autoComplete="new-password"
             value={apiKey}
             onChange={event => setApiKey(event.target.value)}
-            placeholder="Вставьте ключ здесь — не в чат"
+            placeholder="Authorization Key из Sber Studio"
             className="w-full rounded-xl border border-sage bg-porcelain px-3 py-2.5 text-sm text-ink"
           />
-          <span className="mt-1 block text-xs text-ink/45">Ключ будет зашифрован на сервере и привязан к текущему tenant.</span>
+          <span className="mt-1 block text-xs text-ink/45">Вставьте значение целиком без префикса Basic. Ключ будет зашифрован на сервере и привязан к текущему tenant.</span>
         </label>
         <button type="button" onClick={() => void saveKey()} disabled={savingKey || apiKey.trim().length < 8}
           className="self-end rounded-full border border-pine px-5 py-2.5 text-sm text-pine transition hover:bg-sage disabled:opacity-50">
