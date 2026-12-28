@@ -8,7 +8,7 @@ const gigachatAgent = new Agent({ ca: GIGACHAT_ROOT_CA, keepAlive: true });
 const ALLOWED_HOSTS = new Set(["ngw.devices.sberbank.ru", "api.giga.chat"]);
 
 export const gigachatFetch: typeof fetch = async (input, init) => {
-  const request = input instanceof Request ? new Request(input, init) : new Request(input, init);
+  const request = new Request(input, init);
   const url = new URL(request.url);
   if (url.protocol !== "https:" || !ALLOWED_HOSTS.has(url.hostname) || url.username || url.password) {
     throw new Error("gigachat_request_host_not_allowed");
