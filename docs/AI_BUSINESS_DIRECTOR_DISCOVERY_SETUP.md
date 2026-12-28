@@ -46,7 +46,7 @@ The rates and model endpoint must be verified against the provider's current tar
 
 ## GigaChat provider
 
-The Draft PR includes a dedicated GigaChat REST adapter. It exchanges the tenant-vaulted `Client ID:Base64(Client Secret)` pair for a short-lived OAuth access token, caches the token in memory until shortly before expiry, and sends completions only to the current `https://api.giga.chat/v1` endpoint. OAuth is requested from `https://ngw.devices.sberbank.ru:9443/api/v2/oauth`.
+The Draft PR includes a dedicated GigaChat REST adapter. It accepts the ready-to-use `Authorization Key` from Sber Studio (Base64-encoded `Client ID:Client Secret`) and passes it unchanged as the OAuth `Basic` credential. For backward compatibility it also accepts the legacy internal `Client ID:Base64(Client Secret)` format. It exchanges the credential for a short-lived OAuth access token, caches the token in memory until shortly before expiry, and sends completions only to the current `https://api.giga.chat/v1` endpoint. OAuth is requested from `https://ngw.devices.sberbank.ru:9443/api/v2/oauth`.
 
 For GigaChat, configure these server-only values after the provider integration and owner-approved budget policy exist:
 
