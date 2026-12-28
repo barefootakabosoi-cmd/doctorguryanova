@@ -49,6 +49,34 @@ $owner_check$;
 
 REVOKE ALL ON FUNCTION ai_business_director.lock_active_owner_membership(text,uuid,uuid) FROM PUBLIC;
 
+
+-- Converge both historical credential-writer role names on the same narrow
+-- integration-registration and audit permissions. New deployments should use
+-- ai_bd_credential_writer; the _app role remains compatible during migration.
+DO $integration_grants$
+DECLARE
+  role_name text;
+BEGIN
+  FOREACH role_name IN ARRAY ARRAY['ai_bd_credential_writer','ai_bd_credential_writer_app'] LOOP
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
+      EXECUTE format(
+        'GRANT SELECT (id, tenant_id, provider, display_name, status, capabilities) ON ai_business_director.integration_instances TO %I',
+        role_name
+      );
+      EXECUTE format(
+        'GRANT INSERT (id, tenant_id, provider, display_name, status, capabilities, created_at) ON ai_business_director.integration_instances TO %I',
+        role_name
+      );
+      EXECUTE format(
+        'GRANT UPDATE (status, connected_at, last_verified_at) ON ai_business_director.integration_instances TO %I',
+        role_name
+      );
+      EXECUTE format('GRANT INSERT ON ai_business_director.audit_events TO %I', role_name);
+    END IF;
+  END LOOP;
+END
+$integration_grants$;
+
 DO $grants$
 DECLARE
   role_name text;
