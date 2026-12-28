@@ -123,6 +123,26 @@ export class GigaChatModelProvider implements ModelProvider {
     finally { this.tokenPromise = null; }
   }
 
+  /** Performs a read-only OAuth + model-catalog check. It never submits a completion or incurs model-generation cost. */
+  async verifyConnection(signal: AbortSignal): Promise<{ modelIds: string[] }> {
+    const token = await this.getAccessToken(signal);
+    const url = new URL("models", this.endpoint.toString().replace(/\\/$/, "") + "/");
+    const response = await this.fetchImpl(url, {
+      method: "GET",
+      redirect: "error",
+      signal,
+      headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) throw new Error("gigachat_models_check_failed");
+    const payload = await response.json() as { data?: unknown };
+    if (!Array.isArray(payload.data)) throw new Error("gigachat_models_invalid_response");
+    const modelIds = payload.data
+      .map((item) => item && typeof item === "object" ? (item as Record<string, unknown>).id : null)
+      .filter((id): id is string => typeof id === "string" && id.length > 0);
+    if (modelIds.length === 0) throw new Error("gigachat_models_empty");
+    return { modelIds };
+  }
+
   async generate<T>(request: ModelRequest, signal: AbortSignal): Promise<ModelResponse<T>> {
     if (!this.models.includes(request.model)) throw new Error("model_not_supported");
     const token = await this.getAccessToken(signal);
