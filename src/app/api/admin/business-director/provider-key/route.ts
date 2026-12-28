@@ -1,73 +1,156 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { PostgresTenantMembershipAuthorizer, PostgresCredentialWriterUnitOfWork, PostgresTenantCredentialVault, PostgresTenantUnitOfWork, createPostgresTenantRepositoryFactory } from "../../../../../../packages/ai-business-director-postgres/src";
+import {
+  PostgresTenantMembershipAuthorizer,
+  PostgresCredentialWriterUnitOfWork,
+  PostgresTenantCredentialVault,
+} from "../../../../../../packages/ai-business-director-postgres/src";
 import { getBusinessDirectorOwnerIdentity } from "@/lib/business-director/owner-identity";
-import { getBusinessDirectorCredentialWriterPool, getBusinessDirectorRuntimePool } from "@/lib/business-director/database";
+import {
+  getBusinessDirectorCredentialWriterPool,
+  getBusinessDirectorRuntimePool,
+} from "@/lib/business-director/database";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** Stores an owner-supplied provider key encrypted; the plaintext is never persisted or returned. */
+const noStore = { "Cache-Control": "no-store" };
+
+/**
+ * Creates (or reuses) a disconnected GigaChat integration, then stores the
+ * owner-supplied Authorization Key in the tenant vault. It does not claim the
+ * provider is connected until the separate read-only verification succeeds.
+ */
 export async function POST(request: NextRequest) {
   const owner = getBusinessDirectorOwnerIdentity(request);
-  if (!owner) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401, headers: { "Cache-Control": "no-store" } });
+  if (!owner) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401, headers: noStore });
   const origin = request.headers.get("origin");
   if (!origin || origin !== request.nextUrl.origin) {
-    return NextResponse.json({ error: "REQUEST_ORIGIN_REJECTED" }, { status: 403, headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ error: "REQUEST_ORIGIN_REJECTED" }, { status: 403, headers: noStore });
   }
   if (!request.headers.get("content-type")?.toLowerCase().includes("application/json")) {
-    return NextResponse.json({ error: "INVALID_CONTENT_TYPE" }, { status: 415, headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ error: "INVALID_CONTENT_TYPE" }, { status: 415, headers: noStore });
   }
-
   const declaredLength = Number(request.headers.get("content-length") ?? 0);
-  if (declaredLength > 40_000) return NextResponse.json({ error: "REQUEST_TOO_LARGE" }, { status: 413, headers: { "Cache-Control": "no-store" } });
+  if (declaredLength > 40_000) {
+    return NextResponse.json({ error: "REQUEST_TOO_LARGE" }, { status: 413, headers: noStore });
+  }
 
   try {
     const body = await request.json() as Record<string, unknown>;
     const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
-    if (!apiKey || apiKey.length > 32_768 || /[\r\n]/.test(apiKey)) {
-      return NextResponse.json({ error: "INVALID_PROVIDER_KEY" }, { status: 422, headers: { "Cache-Control": "no-store" } });
+    if (!apiKey || apiKey.length > 32_768 || /[\\r\\n]/.test(apiKey)) {
+      return NextResponse.json({ error: "INVALID_PROVIDER_KEY" }, { status: 422, headers: noStore });
     }
-    const provider = process.env.AI_BD_DISCOVERY_PROVIDER?.trim();
+
+    const provider = process.env.AI_BD_DISCOVERY_PROVIDER?.trim() || "gigachat";
+    if (provider !== "gigachat") {
+      return NextResponse.json({ error: "UNSUPPORTED_PROVIDER" }, { status: 503, headers: noStore });
+    }
     const keyId = process.env.AI_BD_CREDENTIAL_ENCRYPTION_KEY_ID?.trim();
     const keyBase64 = process.env.AI_BD_CREDENTIAL_ENCRYPTION_KEY?.trim();
-    if (!provider || !keyId || !keyBase64) {
-      return NextResponse.json({ error: "DISCOVERY_VAULT_NOT_CONFIGURED" }, { status: 503, headers: { "Cache-Control": "no-store" } });
+    if (!keyId || !keyBase64) {
+      return NextResponse.json({ error: "DISCOVERY_VAULT_NOT_CONFIGURED" }, { status: 503, headers: noStore });
     }
+
     const correlationId = request.headers.get("x-correlation-id")?.slice(0, 120) || randomUUID();
     const runtimePool = getBusinessDirectorRuntimePool();
     const runtimeMembership = new PostgresTenantMembershipAuthorizer(runtimePool, owner.subject);
     const context = await runtimeMembership.resolveContext(correlationId);
-    const readUow = new PostgresTenantUnitOfWork(runtimePool, runtimeMembership, createPostgresTenantRepositoryFactory());
-    const integrationId = await readUow.run(context, async repositories => {
-      const integrations = await repositories.integrations.list(context);
-      const matching = integrations.filter(item =>
-        item.provider === provider && item.status === "connected" && item.capabilities.some(capability => capability.key === "model.generate")
-      );
-      if (matching.length !== 1) throw new Error("DISCOVERY_INTEGRATION_NOT_CONFIGURED");
-      return matching[0].id;
-    });
+
+    // Registration uses the dedicated credential-writer role. Its migration
+    // grants are restricted to integration identity columns and connection state.
     const pool = getBusinessDirectorCredentialWriterPool();
     const membership = new PostgresTenantMembershipAuthorizer(pool, owner.subject);
-    const unitOfWork = new PostgresCredentialWriterUnitOfWork(pool, membership);
-    const vault = new PostgresTenantCredentialVault(unitOfWork, context, { keyId, keyBase64 });
+    await membership.assertActiveMembership(context);
+    const connection = await pool.connect();
+    let transactionOpen = false;
+    let discard = false;
+    let integration: { id: string; status: string; capabilities: unknown } | undefined;
+    try {
+      await connection.query("BEGIN");
+      transactionOpen = true;
+      await connection.query("SELECT set_config('app.tenant_id', $1, true)", [context.tenantId]);
+      await membership.assertActiveMembershipInTransaction(context, connection);
+
+      await connection.query(
+        `INSERT INTO ai_business_director.integration_instances
+          (id, tenant_id, provider, display_name, status, capabilities, created_at)
+         VALUES ($1, $2::uuid, $3, $4, 'disconnected', $5::jsonb, now())
+         ON CONFLICT (tenant_id, provider, display_name) DO NOTHING`,
+        [
+          randomUUID(),
+          context.tenantId,
+          provider,
+          "GigaChat",
+          JSON.stringify([{
+            key: "model.generate",
+            mode: "read",
+            description: "Generate structured business analysis using the owner's approved model budget.",
+            requiresApproval: true,
+            supportsIdempotency: false,
+            supportsVerification: false,
+          }]),
+        ],
+      );
+      const selected = await connection.query<{ id: string; status: string; capabilities: unknown }>(
+        `SELECT id, status, capabilities
+         FROM ai_business_director.integration_instances
+         WHERE tenant_id = $1::uuid AND provider = $2 AND display_name = $3
+         LIMIT 1`,
+        [context.tenantId, provider, "GigaChat"],
+      );
+      integration = selected.rows[0];
+      if (!integration) throw new Error("DISCOVERY_INTEGRATION_REGISTRATION_FAILED");
+      const capabilities = Array.isArray(integration.capabilities)
+        ? integration.capabilities
+        : typeof integration.capabilities === "string"
+          ? JSON.parse(integration.capabilities) as unknown
+          : [];
+      if (!Array.isArray(capabilities) || !capabilities.some((item) =>
+        item && typeof item === "object" && (item as Record<string, unknown>).key === "model.generate"
+      )) {
+        throw new Error("DISCOVERY_INTEGRATION_CAPABILITY_MISMATCH");
+      }
+      await connection.query("COMMIT");
+      transactionOpen = false;
+    } catch (error) {
+      if (transactionOpen) {
+        try { await connection.query("ROLLBACK"); } catch { discard = true; }
+      }
+      throw error;
+    } finally {
+      connection.release(discard);
+    }
+
+    const vault = new PostgresTenantCredentialVault(
+      new PostgresCredentialWriterUnitOfWork(pool, membership),
+      context,
+      { keyId, keyBase64 },
+    );
     await vault.storeApiKey({
       tenantId: context.tenantId,
-      integrationId: integrationId as import("../../../../../../packages/ai-business-director-core/src/contracts").IntegrationId,
+      integrationId: integration.id as import("../../../../../../packages/ai-business-director-core/src/contracts").IntegrationId,
       provider,
       apiKey,
     });
-    return NextResponse.json({ status: "stored", provider }, {
-      headers: { "Cache-Control": "no-store" },
-    });
+
+    return NextResponse.json({
+      status: "stored",
+      provider,
+      connection: integration.status === "connected" ? "connected" : "verification_required",
+    }, { headers: noStore });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     const status = message === "BUSINESS_DIRECTOR_ACTIVE_OWNER_MEMBERSHIP_REQUIRED" ? 403
       : message === "BUSINESS_DIRECTOR_TENANT_SELECTION_REQUIRED" ? 409
-        : 503;
+        : message === "INVALID_PROVIDER_KEY" ? 422
+          : 503;
     const code = message === "BUSINESS_DIRECTOR_ACTIVE_OWNER_MEMBERSHIP_REQUIRED" ? "OWNER_MEMBERSHIP_REQUIRED"
       : message === "BUSINESS_DIRECTOR_TENANT_SELECTION_REQUIRED" ? "TENANT_SELECTION_REQUIRED"
-        : "CREDENTIAL_VAULT_UNAVAILABLE";
-    return NextResponse.json({ error: code }, { status, headers: { "Cache-Control": "no-store" } });
+        : message === "DISCOVERY_INTEGRATION_CAPABILITY_MISMATCH" ? "INTEGRATION_CAPABILITY_MISMATCH"
+          : message === "DISCOVERY_INTEGRATION_REGISTRATION_FAILED" ? "INTEGRATION_REGISTRATION_FAILED"
+            : "CREDENTIAL_VAULT_UNAVAILABLE";
+    return NextResponse.json({ error: code }, { status, headers: noStore });
   }
 }
