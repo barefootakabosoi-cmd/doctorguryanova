@@ -82,11 +82,15 @@ describe("PostgreSQL tenant membership authorizer", () => {
     await authorizer.assertActiveMembershipInTransaction(context, connection);
 
     expect(calls[0]).toEqual({
+      sql: "SELECT set_config('app.tenant_id', $1, true)",
+      values: [context.tenantId],
+    });
+    expect(calls[1]).toEqual({
       sql: "SELECT set_config('app.actor_subject', $1, true)",
       values: ["basic-auth:trusted-subject"],
     });
-    expect(calls[1].sql).toContain("lock_active_owner_membership");
-    expect(calls[1].values).toEqual(["basic-auth:trusted-subject", context.tenantId, activeOwner.owner_id]);
+    expect(calls[2].sql).toContain("lock_active_owner_membership");
+    expect(calls[2].values).toEqual(["basic-auth:trusted-subject", context.tenantId, activeOwner.owner_id]);
   });
 
   it("rejects an inactive or mismatched membership during transaction revalidation", async () => {
