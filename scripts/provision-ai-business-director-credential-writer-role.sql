@@ -1,5 +1,5 @@
 -- Dedicated server-only writer for encrypted integration credentials.
--- Run manually as the Neon database administrator after migration 015.
+-- Run manually as the Neon database administrator after migration 017.
 -- Set the login password in Neon; use only in AI_BD_CREDENTIAL_WRITER_DATABASE_URL.
 -- Never use this URL in browser code or as the general AI-BD runtime connection.
 -- The role has no BYPASSRLS, no role memberships, and no access to site tables.
@@ -104,6 +104,7 @@ BEGIN
      OR NOT has_column_privilege('ai_bd_credential_writer','ai_business_director.integration_instances','id','INSERT')
      OR NOT has_column_privilege('ai_bd_credential_writer','ai_business_director.integration_instances','status','UPDATE')
      OR NOT has_table_privilege('ai_bd_credential_writer','ai_business_director.audit_events','INSERT')
+     OR NOT has_function_privilege('ai_bd_credential_writer','ai_business_director.lock_active_owner_membership(text,uuid,uuid)','EXECUTE')
      OR has_table_privilege('ai_bd_credential_writer','ai_business_director.integration_credential_envelopes','TRUNCATE') THEN
     RAISE EXCEPTION 'credential writer must have scoped encrypted-envelope access only';
   END IF;
