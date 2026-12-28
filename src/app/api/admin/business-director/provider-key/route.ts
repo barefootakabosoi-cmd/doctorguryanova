@@ -112,6 +112,13 @@ export async function POST(request: NextRequest) {
       )) {
         throw new Error("DISCOVERY_INTEGRATION_CAPABILITY_MISMATCH");
       }
+      // A replacement key invalidates the previous connection verification.
+      await connection.query(
+        `UPDATE ai_business_director.integration_instances
+         SET status = 'disconnected', connected_at = NULL, last_verified_at = NULL
+         WHERE id = $1::uuid AND tenant_id = $2::uuid`,
+        [integration.id, context.tenantId],
+      );
       await connection.query("COMMIT");
       transactionOpen = false;
     } catch (error) {
@@ -166,7 +173,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       status: "stored",
       provider,
-      connection: integration.status === "connected" ? "connected" : "verification_required",
+      connection: "verification_required",
     }, { headers: noStore });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
