@@ -126,7 +126,7 @@ export class GigaChatModelProvider implements ModelProvider {
   /** Performs a read-only OAuth + model-catalog check. It never submits a completion or incurs model-generation cost. */
   async verifyConnection(signal: AbortSignal): Promise<{ modelIds: string[] }> {
     const token = await this.getAccessToken(signal);
-    const url = new URL("models", this.endpoint.toString().replace(/\\/$/, "") + "/");
+    const url = new URL("models", this.endpoint.toString().replace(/\/$/, "") + "/");
     const response = await this.fetchImpl(url, {
       method: "GET",
       redirect: "error",
