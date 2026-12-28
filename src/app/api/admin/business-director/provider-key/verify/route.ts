@@ -123,15 +123,25 @@ export async function POST(request: NextRequest) {
     }, { headers: noStore });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
-    const status = message === "BUSINESS_DIRECTOR_ACTIVE_OWNER_MEMBERSHIP_REQUIRED" ? 403
-      : message === "BUSINESS_DIRECTOR_TENANT_SELECTION_REQUIRED" ? 409
-        : message === "gigachat_oauth_failed" || message === "gigachat_models_check_failed" ? 502
-          : 503;
-    const code = message === "BUSINESS_DIRECTOR_ACTIVE_OWNER_MEMBERSHIP_REQUIRED" ? "OWNER_MEMBERSHIP_REQUIRED"
-      : message === "BUSINESS_DIRECTOR_TENANT_SELECTION_REQUIRED" ? "TENANT_SELECTION_REQUIRED"
-        : message === "gigachat_oauth_failed" ? "GIGACHAT_AUTH_FAILED"
-          : message === "gigachat_models_check_failed" ? "GIGACHAT_MODELS_UNAVAILABLE"
-            : "PROVIDER_VERIFICATION_FAILED";
-    return NextResponse.json({ error: code }, { status, headers: noStore });
+    // Expose only allow-listed diagnostic categories. Never return provider bodies,
+    // credentials, tokens, SQL messages, or arbitrary exception text to the browser.
+    const diagnostics: Record<string, { status: number; code: string }> = {
+      BUSINESS_DIRECTOR_ACTIVE_OWNER_MEMBERSHIP_REQUIRED: { status: 403, code: "OWNER_MEMBERSHIP_REQUIRED" },
+      BUSINESS_DIRECTOR_TENANT_SELECTION_REQUIRED: { status: 409, code: "TENANT_SELECTION_REQUIRED" },
+      DISCOVERY_VAULT_NOT_CONFIGURED: { status: 503, code: "DISCOVERY_VAULT_NOT_CONFIGURED" },
+      DISCOVERY_INTEGRATION_NOT_CONFIGURED: { status: 409, code: "DISCOVERY_INTEGRATION_NOT_CONFIGURED" },
+      gigachat_credentials_invalid: { status: 422, code: "GIGACHAT_KEY_FORMAT_INVALID" },
+      gigachat_oauth_failed: { status: 502, code: "GIGACHAT_AUTH_FAILED" },
+      gigachat_oauth_invalid_response: { status: 502, code: "GIGACHAT_OAUTH_INVALID_RESPONSE" },
+      gigachat_models_check_failed: { status: 502, code: "GIGACHAT_MODELS_UNAVAILABLE" },
+      gigachat_models_invalid_response: { status: 502, code: "GIGACHAT_MODELS_INVALID_RESPONSE" },
+      gigachat_models_empty: { status: 502, code: "GIGACHAT_MODELS_EMPTY" },
+    };
+    const diagnostic = diagnostics[message] ?? { status: 503, code: "PROVIDER_VERIFICATION_FAILED" };
+    console.error("[business-director] provider verification failed", {
+      code: diagnostic.code,
+      correlationId: request.headers.get("x-correlation-id")?.slice(0, 120) ?? null,
+    });
+    return NextResponse.json({ error: diagnostic.code }, { status: diagnostic.status, headers: noStore });
   }
 }
