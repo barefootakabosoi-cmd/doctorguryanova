@@ -1,7 +1,7 @@
 -- A narrow SECURITY DEFINER helper allows application roles to lock an
 -- authenticated owner's membership row without granting them UPDATE on
--- tenant_memberships or tenants. RLS remains active (all three tables FORCE RLS),
--- and callers must set app.actor_subject/app.tenant_id in their transaction.
+-- tenant_memberships or tenants. All three tables FORCE RLS; explicit subject
+-- and tenant checks also bind the helper to the transaction-local identity.
 
 CREATE OR REPLACE FUNCTION ai_business_director.lock_active_owner_membership(
   p_external_subject text,
