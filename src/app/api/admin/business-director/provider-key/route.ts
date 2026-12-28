@@ -41,10 +41,13 @@ function getSafeDatabaseDiagnostic(error: unknown): SafeDatabaseDiagnostic {
   for (let depth = 0; depth < 5 && current && typeof current === "object"; depth += 1) {
     const value = current as Record<string, unknown>;
     if (!sqlState && typeof value.code === "string" && /^[0-9A-Z]{5}$/.test(value.code)) sqlState = value.code;
-    constraint ??= safeName(value.constraint);
-    schema ??= safeName(value.schema);
-    table ??= safeName(value.table);
-    column ??= safeName(value.column);
+    // postgres.js exposes PostgreSQL diagnostic identifiers with *_name
+    // suffixes (constraint_name, schema_name, table_name, column_name).
+    // Keep node-postgres aliases too; never inspect message/detail/parameters.
+    constraint ??= safeName(value.constraint) ?? safeName(value.constraint_name);
+    schema ??= safeName(value.schema) ?? safeName(value.schema_name);
+    table ??= safeName(value.table) ?? safeName(value.table_name);
+    column ??= safeName(value.column) ?? safeName(value.column_name);
     current = value.cause;
   }
   return {
