@@ -35,6 +35,7 @@ migrations=(
   013_owner_self_lookup.sql
   014_tenant_self_lookup.sql
   015_integration_credential_envelopes.sql
+  016_gigachat_integration_registration.sql
 )
 
 sql_file="$(mktemp)"
