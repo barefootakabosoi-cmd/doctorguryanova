@@ -20,6 +20,8 @@ const noStore = { "Cache-Control": "no-store" };
 
 /** Read-only provider check: OAuth token + GET /v1/models. Never calls chat/completions. */
 export async function POST(request: NextRequest) {
+  const correlationId = request.headers.get("x-correlation-id")?.slice(0, 120) || randomUUID();
+  let diagnosticStage = "owner_context";
   const owner = getBusinessDirectorOwnerIdentity(request);
   if (!owner) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401, headers: noStore });
   const origin = request.headers.get("origin");
@@ -28,10 +30,11 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const correlationId = request.headers.get("x-correlation-id")?.slice(0, 120) || randomUUID();
+    diagnosticStage = "runtime_database";
     const runtimePool = getBusinessDirectorRuntimePool();
     const runtimeMembership = new PostgresTenantMembershipAuthorizer(runtimePool, owner.subject);
     const context = await runtimeMembership.resolveContext(correlationId);
+    diagnosticStage = "integration_lookup";
     const readUow = new PostgresTenantUnitOfWork(runtimePool, runtimeMembership, createPostgresTenantRepositoryFactory());
     const integration = await readUow.run(context, async repositories => {
       const providerId = process.env.AI_BD_DISCOVERY_PROVIDER?.trim() || "gigachat";
@@ -44,10 +47,12 @@ export async function POST(request: NextRequest) {
       return matches[0];
     });
 
+    diagnosticStage = "credential_vault_config";
     const keyId = process.env.AI_BD_CREDENTIAL_ENCRYPTION_KEY_ID?.trim();
     const keyBase64 = process.env.AI_BD_CREDENTIAL_ENCRYPTION_KEY?.trim();
     if (!keyId || !keyBase64) throw new Error("DISCOVERY_VAULT_NOT_CONFIGURED");
 
+    diagnosticStage = "credential_vault_read";
     const credentialPool = getBusinessDirectorCredentialWriterPool();
     const credentialMembership = new PostgresTenantMembershipAuthorizer(credentialPool, owner.subject);
     const vault = new PostgresTenantCredentialVault(
@@ -56,6 +61,7 @@ export async function POST(request: NextRequest) {
       { keyId, keyBase64 },
     );
 
+    diagnosticStage = "provider_oauth_and_models";
     const scope = process.env.GIGACHAT_SCOPE === "GIGACHAT_API_B2B" || process.env.GIGACHAT_SCOPE === "GIGACHAT_API_CORP"
       ? process.env.GIGACHAT_SCOPE
       : "GIGACHAT_API_PERS";
@@ -79,6 +85,7 @@ export async function POST(request: NextRequest) {
       },
     });
 
+    diagnosticStage = "mark_connected";
     // Mark connected only after OAuth and the read-only model catalog request both succeed.
     await credentialMembership.assertActiveMembership(context);
     const connection = await credentialPool.connect();
@@ -140,7 +147,9 @@ export async function POST(request: NextRequest) {
     const diagnostic = diagnostics[message] ?? { status: 503, code: "PROVIDER_VERIFICATION_FAILED" };
     console.error("[business-director] provider verification failed", {
       code: diagnostic.code,
-      correlationId: request.headers.get("x-correlation-id")?.slice(0, 120) ?? null,
+      stage: diagnosticStage,
+      errorName: error instanceof Error ? error.name.slice(0, 80) : "NonErrorThrown",
+      correlationId,
     });
     return NextResponse.json({ error: diagnostic.code }, { status: diagnostic.status, headers: noStore });
   }
