@@ -16,6 +16,19 @@ function constantTimeMatch(actual: string | null, expected: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
+function decodeBase64Text(value: string): string | null {
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(value)) return null;
+  try {
+    const decoded = Buffer.from(value, "base64");
+    if (decoded.toString("base64").replace(/=+$/, "") !== value.replace(/=+$/, "")) return null;
+    const text = decoded.toString("utf8");
+    if (!text || !/^[\\x20-\\x7E]+$/.test(text)) return null;
+    return text;
+  } catch {
+    return null;
+  }
+}
+
 function safeFailureCode(error: unknown): string {
   const causeCode = (error as { cause?: { code?: unknown } } | null)?.cause?.code;
   if (typeof causeCode === "string" && /^[A-Z0-9_]{1,64}$/.test(causeCode)) return causeCode;
@@ -50,25 +63,51 @@ export async function POST(request: NextRequest) {
   let balance: { status: number; items?: Array<{ usage: string; value: number }>; note?: string } = { status: 0 };
 
   try {
-    const authorization = Buffer.from(`${clientId}:${clientSecret}`, "utf8").toString("base64");
-    const oauth = await gigachatFetch("https://ngw.devices.sberbank.ru:9443/api/v2/oauth", {
-      method: "POST",
-      headers: {
-        Authorization: `Basic ${authorization}`,
-        "Content-Type": "application/x-www-form-urlencoded",
-        Accept: "application/json",
-        RqUID: randomUUID(),
+    const credentialCandidates: Array<{ format: string; authorization: string }> = [
+      {
+        format: "client_id_plus_client_secret",
+        authorization: Buffer.from(`${clientId}:${clientSecret}`, "utf8").toString("base64"),
       },
-      body: new URLSearchParams({ scope }),
-      cache: "no-store",
-      signal: AbortSignal.timeout(15000),
-    });
-    oauthStatus = oauth.status;
-    const oauthPayload = await oauth.json().catch(() => ({})) as {
-      access_token?: unknown;
-      code?: unknown;
-      message?: unknown;
-    };
+    ];
+    const decodedSecret = decodeBase64Text(clientSecret);
+    if (decodedSecret) {
+      if (decodedSecret.startsWith(`${clientId}:`)) {
+        credentialCandidates.push({ format: "authorization_key", authorization: clientSecret });
+      } else {
+        credentialCandidates.push({
+          format: "client_id_plus_base64_decoded_secret",
+          authorization: Buffer.from(`${clientId}:${decodedSecret}`, "utf8").toString("base64"),
+        });
+      }
+    }
+
+    let oauth: Response | null = null;
+    let credentialFormat = credentialCandidates[0].format;
+    let oauthPayload: { access_token?: unknown; code?: unknown; message?: unknown } = {};
+    for (const candidate of credentialCandidates) {
+      credentialFormat = candidate.format;
+      oauth = await gigachatFetch("https://ngw.devices.sberbank.ru:9443/api/v2/oauth", {
+        method: "POST",
+        headers: {
+          Authorization: `Basic ${candidate.authorization}`,
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "application/json",
+          RqUID: randomUUID(),
+        },
+        body: new URLSearchParams({ scope }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(15000),
+      });
+      oauthStatus = oauth.status;
+      oauthPayload = await oauth.json().catch(() => ({})) as {
+        access_token?: unknown;
+        code?: unknown;
+        message?: unknown;
+      };
+      if (oauth.ok || oauthPayload.code !== 4) break;
+    }
+
+    if (!oauth) return json({ error: "OAUTH_REQUEST_NOT_ATTEMPTED" }, 502);
     if (!oauth.ok) {
       const providerCode = typeof oauthPayload.code === "number" && Number.isSafeInteger(oauthPayload.code)
         ? oauthPayload.code
@@ -79,6 +118,8 @@ export async function POST(request: NextRequest) {
         "scope is empty",
         "scope from db not fully includes consumed scope",
         "scope data format invalid",
+        "Can't decode 'Authorization' header",
+        "credentials doesn't match db data",
       ]);
       const providerMessage = typeof oauthPayload.message === "string" && knownMessages.has(oauthPayload.message)
         ? oauthPayload.message
@@ -87,6 +128,7 @@ export async function POST(request: NextRequest) {
         oauth: {
           status: oauthStatus,
           authenticated: false,
+          credentialFormat,
           ...(providerCode !== undefined ? { providerCode } : {}),
           ...(providerMessage ? { providerMessage } : {}),
         },
@@ -140,7 +182,7 @@ export async function POST(request: NextRequest) {
       balance = { status: 0, note: "BALANCE_REQUEST_FAILED" };
     }
 
-    return json({ oauth: { status: oauthStatus, authenticated: true }, models, balance });
+    return json({ oauth: { status: oauthStatus, authenticated: true, credentialFormat }, models, balance });
   } catch (error) {
     return json({
       oauth: { status: oauthStatus || 0, authenticated: false },
