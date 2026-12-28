@@ -22,10 +22,13 @@ export class PostgresTenantCredentialVault {
     }
   }
 
-  async storeApiKey(input: { tenantId: TenantId; integrationId: IntegrationId; provider: string; apiKey: string }): Promise<void> {
+  async storeApiKey(
+    input: { tenantId: TenantId; integrationId: IntegrationId; provider: string; apiKey: string },
+    onStage?: (stage: "credential_encrypt" | "credential_envelope_write") => void,
+  ): Promise<void> {
     this.assertTenant(input.tenantId);
     await this.unitOfWork.run(this.context, async (store: CredentialEnvelopeStore) => {
-      await new AesGcmCredentialVault(store, this.keyConfiguration).storeApiKey(input);
+      await new AesGcmCredentialVault(store, this.keyConfiguration).storeApiKey(input, onStage);
     });
   }
 
