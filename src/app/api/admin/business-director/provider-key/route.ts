@@ -261,10 +261,19 @@ export async function POST(request: NextRequest) {
                       : diagnosticStage === "credential_audit_write" ? "CREDENTIAL_AUDIT_WRITE_FAILED"
                         : "CREDENTIAL_SAVE_FAILED";
     const databaseDiagnostic = getSafeDatabaseDiagnostic(error);
+    const envelopeValidationFailures = error && typeof error === "object" &&
+      Array.isArray((error as Record<string, unknown>).envelopeValidationFailures)
+      ? ((error as Record<string, unknown>).envelopeValidationFailures as unknown[])
+          .filter((field): field is string =>
+            typeof field === "string" &&
+            ["object", "required_fields", "version", "algorithm", "aadVersion",
+              "iv_length", "ciphertext_length", "keyId_length"].includes(field))
+      : undefined;
     console.error("[business-director] provider key save failed", {
       code, stage: diagnosticStage,
       errorName: error instanceof Error ? error.name.slice(0, 80) : "NonErrorThrown",
       ...databaseDiagnostic,
+      ...(envelopeValidationFailures?.length ? { envelopeValidationFailures } : {}),
       correlationId: request.headers.get("x-correlation-id")?.slice(0, 120) ?? "unassigned",
     });
     return NextResponse.json({ error: code, stage: diagnosticStage }, { status, headers: noStore });
