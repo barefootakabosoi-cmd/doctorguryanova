@@ -48,9 +48,11 @@ export class PostgresCredentialEnvelopeStore implements CredentialEnvelopeStore 
     // database CHECK constraint remains the authoritative final guard. Avoid
     // a duplicate SQL preflight: driver-specific row metadata must not decide
     // whether an otherwise valid encrypted envelope can be stored.
-    const envelope = JSON.parse(serializedEnvelope) as Record<string, unknown>;
+    const parsedEnvelope: unknown = JSON.parse(serializedEnvelope);
+    const isObject = parsedEnvelope !== null && typeof parsedEnvelope === "object" && !Array.isArray(parsedEnvelope);
+    const envelope = isObject ? parsedEnvelope as Record<string, unknown> : {};
     const failedFields = ([
-      ["object", envelope !== null && typeof envelope === "object" && !Array.isArray(envelope)],
+      ["object", isObject],
       ["required_fields", ["version", "algorithm", "aadVersion", "keyId", "iv", "ciphertext"]
         .every(field => Object.prototype.hasOwnProperty.call(envelope, field))],
       ["version", envelope.version === 1],
