@@ -8,7 +8,7 @@ function makePool(rows: Array<Record<string, unknown>>) {
   const connection = {
     query: vi.fn(async (sql: string, values?: readonly unknown[]) => {
       calls.push({ sql, values });
-      return { rows: sql.includes("SELECT m.tenant_id") ? rows : [], rowCount: rows.length };
+      return { rows: sql.includes("SELECT m.tenant_id") ? rows : sql.includes("lock_active_owner_membership") ? [{ authorized: rows.length === 1 }] : [], rowCount: rows.length };
     }),
     release: vi.fn(),
   } as unknown as SqlConnection;
@@ -74,7 +74,7 @@ describe("PostgreSQL tenant membership authorizer", () => {
     const connection = {
       query: vi.fn(async (sql: string, values?: readonly unknown[]) => {
         calls.push({ sql, values });
-        return { rows: sql.includes("SELECT m.tenant_id") ? [activeOwner] : [], rowCount: 1 };
+        return { rows: sql.includes("SELECT m.tenant_id") ? [activeOwner] : sql.includes("lock_active_owner_membership") ? [{ authorized: true }] : [], rowCount: 1 };
       }),
       release: vi.fn(),
     } as unknown as SqlConnection;
@@ -85,8 +85,7 @@ describe("PostgreSQL tenant membership authorizer", () => {
       sql: "SELECT set_config('app.actor_subject', $1, true)",
       values: ["basic-auth:trusted-subject"],
     });
-    expect(calls[1].sql).toContain("m.tenant_id = $2::uuid");
-    expect(calls[1].sql).toContain("m.owner_id = $3::uuid");
+    expect(calls[1].sql).toContain("lock_active_owner_membership");
     expect(calls[1].sql).toContain("FOR UPDATE OF m, t");
     expect(calls[1].values).toEqual(["basic-auth:trusted-subject", context.tenantId, activeOwner.owner_id]);
   });
