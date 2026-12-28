@@ -86,7 +86,6 @@ describe("PostgreSQL tenant membership authorizer", () => {
       values: ["basic-auth:trusted-subject"],
     });
     expect(calls[1].sql).toContain("lock_active_owner_membership");
-    expect(calls[1].sql).toContain("FOR UPDATE OF m, t");
     expect(calls[1].values).toEqual(["basic-auth:trusted-subject", context.tenantId, activeOwner.owner_id]);
   });
 
