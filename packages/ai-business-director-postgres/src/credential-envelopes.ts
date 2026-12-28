@@ -43,6 +43,38 @@ export class PostgresCredentialEnvelopeStore implements CredentialEnvelopeStore 
         (input.purpose === "pkce_verifier" && !input.expiresAt)) {
       throw new Error("Invalid tenant-scoped credential envelope identity.");
     }
+    const serializedEnvelope = JSON.stringify(input.envelope);
+    // Evaluate the exact serialized value against the database CHECK contract
+    // before INSERT. Return only failed field names; never log envelope values.
+    const validation = await this.connection.query<Record<string, unknown>>(
+      `SELECT
+         jsonb_typeof($1::jsonb) = 'object' AS is_object,
+         ($1::jsonb ?& ARRAY['version','algorithm','aadVersion','keyId','iv','ciphertext']) AS has_required_fields,
+         ($1::jsonb->>'version') = '1' AS version_valid,
+         ($1::jsonb->>'algorithm') = 'A256GCM' AS algorithm_valid,
+         ($1::jsonb->>'aadVersion') = '1' AS aad_version_valid,
+         length($1::jsonb->>'iv') BETWEEN 16 AND 32 AS iv_length_valid,
+         length($1::jsonb->>'ciphertext') BETWEEN 24 AND 90000 AS ciphertext_length_valid,
+         length($1::jsonb->>'keyId') BETWEEN 1 AND 64 AS key_id_length_valid`,
+      [serializedEnvelope],
+    );
+    const checks = validation.rows[0] ?? {};
+    const failedFields = ([
+      ["is_object", "object"],
+      ["has_required_fields", "required_fields"],
+      ["version_valid", "version"],
+      ["algorithm_valid", "algorithm"],
+      ["aad_version_valid", "aadVersion"],
+      ["iv_length_valid", "iv_length"],
+      ["ciphertext_length_valid", "ciphertext_length"],
+      ["key_id_length_valid", "keyId_length"],
+    ] as const).filter(([column]) => checks[column] !== true).map(([, field]) => field);
+    if (failedFields.length) {
+      const error = new Error("CREDENTIAL_ENVELOPE_VALIDATION_FAILED") as Error & { envelopeValidationFailures: string[] };
+      error.name = "CredentialEnvelopeValidationError";
+      error.envelopeValidationFailures = failedFields;
+      throw error;
+    }
     await this.connection.query(
       `INSERT INTO ai_business_director.integration_credential_envelopes
         (tenant_id,integration_id,provider,purpose,envelope,expires_at,updated_at)
@@ -50,7 +82,7 @@ export class PostgresCredentialEnvelopeStore implements CredentialEnvelopeStore 
        ON CONFLICT (tenant_id,integration_id,provider,purpose)
        DO UPDATE SET envelope=EXCLUDED.envelope, expires_at=EXCLUDED.expires_at, updated_at=now()`,
       [input.tenantId, input.integrationId, input.provider, input.purpose,
-        JSON.stringify(input.envelope), input.expiresAt ?? null],
+        serializedEnvelope, input.expiresAt ?? null],
     );
   }
 
