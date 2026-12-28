@@ -18,6 +18,8 @@ BEGIN
   JOIN ai_business_director.owners AS o ON o.id = m.owner_id
   JOIN ai_business_director.tenants AS t ON t.id = m.tenant_id
   WHERE o.external_subject = p_external_subject
+    AND p_external_subject = nullif(current_setting('app.actor_subject', true), '')
+    AND p_tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
     AND m.tenant_id = p_tenant_id
     AND m.owner_id = p_owner_id
     AND m.status = 'active'
