@@ -37,15 +37,24 @@ GRANT SELECT (tenant_id,integration_id,provider,purpose,envelope,expires_at), IN
 GRANT UPDATE (envelope,expires_at,updated_at)
   ON ai_business_director.integration_credential_envelopes TO ai_bd_credential_writer;
 
--- Provider integration lifecycle: register identity, read only its safe columns,
--- and transition connection state after a successful read-only provider check.
-GRANT SELECT (id, tenant_id, provider, display_name, status, capabilities)
-  ON ai_business_director.integration_instances TO ai_bd_credential_writer_app;
-GRANT INSERT (id, tenant_id, provider, display_name, status, capabilities, created_at)
-  ON ai_business_director.integration_instances TO ai_bd_credential_writer_app;
-GRANT UPDATE (status, connected_at, last_verified_at)
-  ON ai_business_director.integration_instances TO ai_bd_credential_writer_app;
-GRANT INSERT ON ai_business_director.audit_events TO ai_bd_credential_writer_app;
+-- Provider integration lifecycle: grant the same narrow allowlist to whichever
+-- dedicated credential-writer login/role exists in this deployment.
+DO $integration_grants$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ai_bd_credential_writer') THEN
+    EXECUTE 'GRANT SELECT (id, tenant_id, provider, display_name, status, capabilities) ON ai_business_director.integration_instances TO ai_bd_credential_writer';
+    EXECUTE 'GRANT INSERT (id, tenant_id, provider, display_name, status, capabilities, created_at) ON ai_business_director.integration_instances TO ai_bd_credential_writer';
+    EXECUTE 'GRANT UPDATE (status, connected_at, last_verified_at) ON ai_business_director.integration_instances TO ai_bd_credential_writer';
+    EXECUTE 'GRANT INSERT ON ai_business_director.audit_events TO ai_bd_credential_writer';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ai_bd_credential_writer_app') THEN
+    EXECUTE 'GRANT SELECT (id, tenant_id, provider, display_name, status, capabilities) ON ai_business_director.integration_instances TO ai_bd_credential_writer_app';
+    EXECUTE 'GRANT INSERT (id, tenant_id, provider, display_name, status, capabilities, created_at) ON ai_business_director.integration_instances TO ai_bd_credential_writer_app';
+    EXECUTE 'GRANT UPDATE (status, connected_at, last_verified_at) ON ai_business_director.integration_instances TO ai_bd_credential_writer_app';
+    EXECUTE 'GRANT INSERT ON ai_business_director.audit_events TO ai_bd_credential_writer_app';
+  END IF;
+END
+$integration_grants$;
 
 DO $verify$
 DECLARE
