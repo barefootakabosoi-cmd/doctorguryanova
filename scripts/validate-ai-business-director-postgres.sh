@@ -607,6 +607,7 @@ BEGIN
   IF resolved_memberships <> 1 THEN
     RAISE EXCEPTION 'read-only runtime could not resolve its active owner membership';
   END IF;
+  PERFORM set_config('app.tenant_id', current_setting('ci.tenant_a'), true);
   IF NOT ai_business_director.lock_active_owner_membership(
     'ci-owner-a', current_setting('ci.tenant_a')::uuid,
     (SELECT id FROM owners WHERE external_subject = 'ci-owner-a')
@@ -614,12 +615,15 @@ BEGIN
     RAISE EXCEPTION 'read-only runtime could not safely lock its active owner membership';
   END IF;
 
+  PERFORM set_config('app.actor_subject', 'ci-owner-revoked', true);
   IF ai_business_director.lock_active_owner_membership(
     'ci-owner-revoked', current_setting('ci.tenant_a')::uuid,
     (SELECT id FROM owners WHERE external_subject = 'ci-owner-revoked')
   ) THEN
     RAISE EXCEPTION 'membership lock helper accepted a revoked owner';
   END IF;
+  PERFORM set_config('app.actor_subject', 'ci-owner-a', true);
+  PERFORM set_config('app.tenant_id', '', true);
 
   SELECT count(*) INTO visible_tenants FROM tenants;
   IF visible_tenants <> 1 THEN
