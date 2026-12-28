@@ -72,6 +72,54 @@ BEGIN
 END
 $owner_check$;
 
+
+-- SELECT FOR UPDATE is subject to UPDATE RLS policies as well as UPDATE
+-- privileges. Add narrowly scoped UPDATE policies for the NOLOGIN table-owner
+-- role that owns the SECURITY DEFINER helper. The helper itself performs no
+-- UPDATE; these policies only permit locking the current owner's three rows.
+DO $lock_policies$
+DECLARE
+  owner_name text;
+BEGIN
+  SELECT pg_get_userbyid(relowner) INTO owner_name
+  FROM pg_class
+  WHERE oid = 'ai_business_director.tenant_memberships'::regclass;
+
+  EXECUTE format(
+    'CREATE POLICY ai_bd_membership_lock_update ON ai_business_director.tenant_memberships FOR UPDATE TO %I USING (
+       tenant_id = nullif(current_setting(''app.tenant_id'', true), '''')::uuid
+       AND status = ''active'' AND role = ''owner''
+       AND owner_id IN (
+         SELECT id FROM ai_business_director.owners
+         WHERE external_subject = nullif(current_setting(''app.actor_subject'', true), '''')
+       )
+     ) WITH CHECK (
+       tenant_id = nullif(current_setting(''app.tenant_id'', true), '''')::uuid
+       AND status = ''active'' AND role = ''owner''
+       AND owner_id IN (
+         SELECT id FROM ai_business_director.owners
+         WHERE external_subject = nullif(current_setting(''app.actor_subject'', true), '''')
+       )
+     )',
+    owner_name
+  );
+
+  EXECUTE format(
+    'CREATE POLICY ai_bd_owner_lock_update ON ai_business_director.owners FOR UPDATE TO %I
+     USING (external_subject = nullif(current_setting(''app.actor_subject'', true), ''''))
+     WITH CHECK (external_subject = nullif(current_setting(''app.actor_subject'', true), ''''))',
+    owner_name
+  );
+
+  EXECUTE format(
+    'CREATE POLICY ai_bd_tenant_lock_update ON ai_business_director.tenants FOR UPDATE TO %I
+     USING (id = nullif(current_setting(''app.tenant_id'', true), '''')::uuid)
+     WITH CHECK (id = nullif(current_setting(''app.tenant_id'', true), '''')::uuid)',
+    owner_name
+  );
+END
+$lock_policies$;
+
 REVOKE ALL ON FUNCTION ai_business_director.lock_active_owner_membership(text,uuid,uuid) FROM PUBLIC;
 
 
