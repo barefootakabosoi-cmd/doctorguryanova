@@ -140,8 +140,14 @@ export async function POST(request: NextRequest) {
       gigachat_credentials_invalid: { status: 422, code: "GIGACHAT_KEY_FORMAT_INVALID" },
       gigachat_oauth_failed: { status: 502, code: "GIGACHAT_AUTH_FAILED" },
       gigachat_oauth_invalid_response: { status: 502, code: "GIGACHAT_OAUTH_INVALID_RESPONSE" },
+      gigachat_oauth_timeout: { status: 504, code: "GIGACHAT_OAUTH_TIMEOUT" },
+      gigachat_oauth_network_error: { status: 502, code: "GIGACHAT_OAUTH_NETWORK_ERROR" },
+      gigachat_oauth_transport_error: { status: 502, code: "GIGACHAT_OAUTH_TRANSPORT_ERROR" },
       gigachat_models_check_failed: { status: 502, code: "GIGACHAT_MODELS_UNAVAILABLE" },
       gigachat_models_invalid_response: { status: 502, code: "GIGACHAT_MODELS_INVALID_RESPONSE" },
+      gigachat_models_timeout: { status: 504, code: "GIGACHAT_MODELS_TIMEOUT" },
+      gigachat_models_network_error: { status: 502, code: "GIGACHAT_MODELS_NETWORK_ERROR" },
+      gigachat_models_transport_error: { status: 502, code: "GIGACHAT_MODELS_TRANSPORT_ERROR" },
       gigachat_models_empty: { status: 502, code: "GIGACHAT_MODELS_EMPTY" },
     };
     const diagnostic = diagnostics[message] ?? { status: 503, code: "PROVIDER_VERIFICATION_FAILED" };
