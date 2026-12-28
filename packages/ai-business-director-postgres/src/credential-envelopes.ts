@@ -44,7 +44,7 @@ export class PostgresCredentialEnvelopeStore implements CredentialEnvelopeStore 
       throw new Error("Invalid tenant-scoped credential envelope identity.");
     }
     await this.connection.query(
-      `INSERT INTO integration_credential_envelopes
+      `INSERT INTO ai_business_director.integration_credential_envelopes
         (tenant_id,integration_id,provider,purpose,envelope,expires_at,updated_at)
        VALUES ($1,$2,$3,$4,$5::jsonb,$6::timestamptz,now())
        ON CONFLICT (tenant_id,integration_id,provider,purpose)
@@ -61,7 +61,7 @@ export class PostgresCredentialEnvelopeStore implements CredentialEnvelopeStore 
     purpose: "oauth_tokens" | "pkce_verifier" | "provider_api_key";
   }): Promise<EncryptedCredentialEnvelope | null> {
     const result = await this.connection.query<Row>(
-      `SELECT envelope FROM integration_credential_envelopes
+      `SELECT envelope FROM ai_business_director.integration_credential_envelopes
        WHERE tenant_id=$1 AND integration_id=$2 AND provider=$3 AND purpose=$4
          AND (expires_at IS NULL OR expires_at > now())
        LIMIT 1`,
@@ -77,7 +77,7 @@ export class PostgresCredentialEnvelopeStore implements CredentialEnvelopeStore 
     purpose: "oauth_tokens" | "pkce_verifier" | "provider_api_key";
   }): Promise<void> {
     await this.connection.query(
-      `DELETE FROM integration_credential_envelopes
+      `DELETE FROM ai_business_director.integration_credential_envelopes
        WHERE tenant_id=$1 AND integration_id=$2 AND provider=$3 AND purpose=$4`,
       [input.tenantId, input.integrationId, input.provider, input.purpose],
     );
