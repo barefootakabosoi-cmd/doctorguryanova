@@ -803,3 +803,27 @@ if [[ "$migrator_disabled" != "t" ]]; then
   echo "Migration role was not disabled after the test." >&2
   exit 1
 fi
+
+# The SECURITY DEFINER membership lock must still work after the migration
+# role loses BYPASSRLS, with the helper owner subject to FORCE RLS.
+psql -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+SET LOCAL ROLE ai_bd_runtime_readonly;
+SELECT set_config('app.actor_subject', 'ci-owner-a', true);
+SELECT id AS lock_tenant_id FROM tenants WHERE slug = 'ci-tenant-a' \gset
+SELECT set_config('app.tenant_id', :'lock_tenant_id', true);
+SELECT id AS lock_owner_id FROM owners WHERE external_subject = 'ci-owner-a' \gset
+DO $post_migration_lock$
+DECLARE authorized boolean;
+BEGIN
+  SELECT ai_business_director.lock_active_owner_membership(
+    'ci-owner-a',
+    current_setting('app.tenant_id')::uuid,
+    (SELECT id FROM owners WHERE external_subject = 'ci-owner-a')
+  ) INTO authorized;
+  IF NOT authorized THEN
+    RAISE EXCEPTION 'membership lock helper failed after migration role lost BYPASSRLS';
+  END IF;
+END $post_migration_lock$;
+ROLLBACK;
+SQL
