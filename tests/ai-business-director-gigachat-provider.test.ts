@@ -64,6 +64,35 @@ describe("GigaChatModelProvider", () => {
     expect(result.providerRequestId).toBe("request-123");
   });
 
+  it("uses the ready-to-use Authorization Key from Sber Studio without double encoding", async () => {
+    const authorizationKey = btoa("client-id:client-secret");
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(response({ access_token: "short-lived-token", expires_at: 1_800_000_000_000 }))
+      .mockResolvedValueOnce(response({
+        choices: [{ message: { content: "{\"ok\":true}" } }],
+        usage: { prompt_tokens: 2, completion_tokens: 3 },
+      }));
+    const provider = new GigaChatModelProvider({
+      id: "gigachat",
+      endpoint: "https://api.giga.chat/v1",
+      allowedHosts: ["api.giga.chat"],
+      clientCredentials: authorizationKey,
+      scope: "GIGACHAT_API_PERS",
+      models: ["GigaChat:latest"],
+      currency: "EUR",
+      estimateCostMinor: () => 5,
+      fetchImpl,
+      now: () => 1_700_000_000_000,
+    });
+
+    await provider.generate(request, new AbortController().signal);
+
+    const [, authOptions] = fetchImpl.mock.calls[0];
+    expect(new Headers(authOptions?.headers).get("Authorization")).toBe(
+      `Basic ${authorizationKey}`,
+    );
+  });
+
   it("reuses a still-valid OAuth token for subsequent completions", async () => {
     const fetchImpl = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(response({ access_token: "cached-token", expires_at: 1_800_000_000_000 }))
