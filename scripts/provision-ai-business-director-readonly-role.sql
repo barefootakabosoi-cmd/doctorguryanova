@@ -37,6 +37,7 @@ END
 $database_grants$;
 
 GRANT USAGE ON SCHEMA ai_business_director TO ai_bd_runtime_readonly;
+GRANT EXECUTE ON FUNCTION ai_business_director.lock_active_owner_membership(text,uuid,uuid) TO ai_bd_runtime_readonly;
 ALTER ROLE ai_bd_runtime_readonly SET search_path = ai_business_director, pg_catalog;
 
 GRANT SELECT ON
