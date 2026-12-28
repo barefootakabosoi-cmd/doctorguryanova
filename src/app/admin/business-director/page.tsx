@@ -400,10 +400,17 @@ function DiscoveryPanel() {
       const data = await readJsonResponse<{ status?: string; error?: string; modelCatalogCount?: number; generationPerformed?: boolean }>(response);
       if (!response.ok || data.status !== "connected") {
         const messages: Record<string, string> = {
-          GIGACHAT_AUTH_FAILED: "GigaChat не принял Authorization Key. Проверьте ключ и scope в кабинете Sber.",
+          GIGACHAT_KEY_FORMAT_INVALID: "Формат Authorization Key не распознан. Нужен полный ключ Sber Studio (Base64 от Client ID:Client Secret), без префикса Basic.",
+          GIGACHAT_AUTH_FAILED: "GigaChat отклонил авторизацию. Проверьте, что Authorization Key соответствует проекту и выбран правильный scope.",
+          GIGACHAT_OAUTH_INVALID_RESPONSE: "Сервис авторизации GigaChat вернул неожиданный ответ. Повторите проверку позже.",
           GIGACHAT_MODELS_UNAVAILABLE: "OAuth прошёл, но каталог моделей GigaChat сейчас недоступен.",
+          GIGACHAT_MODELS_INVALID_RESPONSE: "GigaChat вернул каталог моделей в неожиданном формате.",
+          GIGACHAT_MODELS_EMPTY: "GigaChat ответил, но не вернул доступных моделей для этого ключа.",
           DISCOVERY_VAULT_NOT_CONFIGURED: "Хранилище ключей ещё не настроено на сервере.",
           DISCOVERY_INTEGRATION_NOT_CONFIGURED: "Интеграция ещё не зарегистрирована. Сначала сохраните ключ.",
+          OWNER_MEMBERSHIP_REQUIRED: "Для текущей учётной записи не подтверждены права владельца.",
+          TENANT_SELECTION_REQUIRED: "Не выбран рабочий профиль бизнеса.",
+          PROVIDER_VERIFICATION_FAILED: "Внутренняя проверка сервера не прошла. Диагностика записана без сохранения секретов.",
         };
         throw new Error(messages[data.error ?? ""] ?? "Проверка подключения не пройдена.");
       }
