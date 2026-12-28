@@ -77,8 +77,7 @@ implements TenantMembershipAuthorizer<TenantContext> {
     try {
       await connection.query("BEGIN");
       open = true;
-      await connection.query("SELECT set_config('app.actor_subject', $1, true)", [this.externalSubject]);
-      await this.assertMembershipRow(context, connection);
+      await this.assertActiveMembershipInTransaction(context, connection);
       await connection.query("COMMIT");
       open = false;
     } catch (error) {
@@ -92,6 +91,7 @@ implements TenantMembershipAuthorizer<TenantContext> {
   }
 
   async assertActiveMembershipInTransaction(context: TenantContext, connection: SqlConnection): Promise<void> {
+    await connection.query("SELECT set_config('app.tenant_id', $1, true)", [context.tenantId]);
     await connection.query("SELECT set_config('app.actor_subject', $1, true)", [this.externalSubject]);
     await this.assertMembershipRow(context, connection);
   }
