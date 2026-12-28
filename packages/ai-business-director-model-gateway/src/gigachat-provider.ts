@@ -5,6 +5,7 @@ export interface GigaChatProviderConfig {
   id: string;
   endpoint: string;
   allowedHosts: readonly string[];
+  /** Ready-to-use Base64 Authorization Key, or legacy "Client ID:Base64(Client Secret)" pair. */
   clientCredentials: string;
   scope: "GIGACHAT_API_PERS" | "GIGACHAT_API_B2B" | "GIGACHAT_API_CORP";
   models: readonly string[];
@@ -22,9 +23,11 @@ type ChatResponse = {
 };
 
 /**
- * Server-only GigaChat REST adapter. Exchanges tenant-vaulted Client ID:Client
- * Secret credentials for a short-lived OAuth token and caches it in memory
- * until shortly before expiry. No token or credential is persisted in logs.
+ * Server-only GigaChat REST adapter. Accepts the ready-to-use Authorization Key
+ * from Sber Studio (Base64(Client ID:Client Secret)) or the legacy
+ * "Client ID:Base64(Client Secret)" pair. Exchanges it for a short-lived OAuth
+ * token and caches it in memory until shortly before expiry. No token or
+ * credential is persisted in logs.
  */
 export class GigaChatModelProvider implements ModelProvider {
   readonly id: string;
@@ -39,11 +42,9 @@ export class GigaChatModelProvider implements ModelProvider {
   constructor(private readonly config: GigaChatProviderConfig) {
     let endpoint: URL;
     try { endpoint = new URL(config.endpoint); } catch { throw new Error("invalid_model_provider_endpoint"); }
-    const parts = config.clientCredentials.split(":");
     if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password ||
         endpoint.hash || endpoint.search || !config.allowedHosts.includes(endpoint.hostname) ||
-        endpoint.hostname !== "api.giga.chat" || parts.length !== 2 ||
-        !parts[0]?.trim() || !parts[1]?.trim() ||
+        endpoint.hostname !== "api.giga.chat" || !config.clientCredentials.trim() ||
         !config.models.length || config.models.some(model => !model.trim()) ||
         !/^[A-Z]{3}$/.test(config.currency) ||
         !["GIGACHAT_API_PERS", "GIGACHAT_API_B2B", "GIGACHAT_API_CORP"].includes(config.scope)) {
@@ -56,22 +57,44 @@ export class GigaChatModelProvider implements ModelProvider {
     this.now = config.now ?? Date.now;
   }
 
+  private getAuthorizationKey(): string {
+    const credentials = this.config.clientCredentials.trim();
+    try {
+      // Legacy vault format: Client ID:Base64(Client Secret).
+      if (credentials.includes(":")) {
+        const separator = credentials.indexOf(":");
+        const clientId = credentials.slice(0, separator).trim();
+        const encodedSecret = credentials.slice(separator + 1).trim();
+        if (!clientId || !encodedSecret) throw new Error("invalid_credentials");
+        const binary = atob(encodedSecret);
+        const clientSecret = new TextDecoder("utf-8", { fatal: true }).decode(
+          Uint8Array.from(binary, char => char.charCodeAt(0)),
+        );
+        return btoa(`${clientId}:${clientSecret}`);
+      }
+
+      // Sber Studio Authorization Key is already Base64(Client ID:Client Secret).
+      const decoded = atob(credentials);
+      const decodedText = new TextDecoder("utf-8", { fatal: true }).decode(
+        Uint8Array.from(decoded, char => char.charCodeAt(0)),
+      );
+      const separator = decodedText.indexOf(":");
+      if (separator <= 0 || separator === decodedText.length - 1) {
+        throw new Error("invalid_credentials");
+      }
+      // Normalize padding/encoding while preserving the decoded credential pair.
+      return btoa(decodedText);
+    } catch {
+      throw new Error("gigachat_credentials_invalid");
+    }
+  }
+
   private async getAccessToken(signal: AbortSignal): Promise<string> {
     if (this.accessToken && this.now() < this.tokenExpiresAt - 60_000) return this.accessToken;
     if (this.tokenPromise) return this.tokenPromise;
     this.tokenPromise = (async () => {
       const authUrl = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth";
-      const [clientId, encodedSecret] = this.config.clientCredentials.split(":");
-      let clientSecret: string;
-      try {
-        const binary = atob(encodedSecret);
-        clientSecret = new TextDecoder("utf-8", { fatal: true }).decode(
-          Uint8Array.from(binary, char => char.charCodeAt(0)),
-        );
-      } catch {
-        throw new Error("gigachat_credentials_invalid");
-      }
-      const basic = btoa(`${clientId}:${clientSecret}`);
+      const basic = this.getAuthorizationKey();
       const response = await this.fetchImpl(authUrl, {
         method: "POST",
         redirect: "error",
