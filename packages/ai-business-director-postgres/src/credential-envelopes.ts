@@ -44,43 +44,28 @@ export class PostgresCredentialEnvelopeStore implements CredentialEnvelopeStore 
       throw new Error("Invalid tenant-scoped credential envelope identity.");
     }
     const serializedEnvelope = JSON.stringify(input.envelope);
-    // Evaluate the exact serialized value against the database CHECK contract
-    // before INSERT. Return only failed field names; never log envelope values.
-    const validation = await this.connection.query<Record<string, unknown>>(
-      `SELECT
-         (jsonb_typeof($1::jsonb) = 'object')::text AS is_object,
-         (($1::jsonb ?& ARRAY['version','algorithm','aadVersion','keyId','iv','ciphertext']))::text AS has_required_fields,
-         (($1::jsonb->>'version') = '1')::text AS version_valid,
-         (($1::jsonb->>'algorithm') = 'A256GCM')::text AS algorithm_valid,
-         (($1::jsonb->>'aadVersion') = '1')::text AS aad_version_valid,
-         (length($1::jsonb->>'iv') BETWEEN 16 AND 32)::text AS iv_length_valid,
-         (length($1::jsonb->>'ciphertext') BETWEEN 24 AND 90000)::text AS ciphertext_length_valid,
-         (length($1::jsonb->>'keyId') BETWEEN 1 AND 64)::text AS key_id_length_valid`,
-      [serializedEnvelope],
-    );
-    // Cast SQL booleans to text so the contract is stable across PostgreSQL
-    // drivers/type parsers (boolean, "t"/"f", etc.). Keep native true accepted
-    // for compatibility with existing SqlConnection implementations.
-    const checks = validation.rows[0];
-    if (!checks) {
-      const error = new Error("CREDENTIAL_ENVELOPE_VALIDATION_RESULT_MISSING");
-      error.name = "CredentialEnvelopeValidationResultError";
-      throw error;
-    }
+    // Validate the envelope shape locally before attempting persistence. The
+    // database CHECK constraint remains the authoritative final guard. Avoid
+    // a duplicate SQL preflight: driver-specific row metadata must not decide
+    // whether an otherwise valid encrypted envelope can be stored.
+    const parsedEnvelope: unknown = JSON.parse(serializedEnvelope);
+    const isObject = parsedEnvelope !== null && typeof parsedEnvelope === "object" && !Array.isArray(parsedEnvelope);
+    const envelope = isObject ? parsedEnvelope as Record<string, unknown> : {};
     const failedFields = ([
-      ["is_object", "object"],
-      ["has_required_fields", "required_fields"],
-      ["version_valid", "version"],
-      ["algorithm_valid", "algorithm"],
-      ["aad_version_valid", "aadVersion"],
-      ["iv_length_valid", "iv_length"],
-      ["ciphertext_length_valid", "ciphertext_length"],
-      ["key_id_length_valid", "keyId_length"],
-    ] as const).filter(([column]) => checks[column] !== true && checks[column] !== "true").map(([, field]) => field);
+      ["object", isObject],
+      ["required_fields", ["version", "algorithm", "aadVersion", "keyId", "iv", "ciphertext"]
+        .every(field => Object.prototype.hasOwnProperty.call(envelope, field))],
+      ["version", envelope.version === 1],
+      ["algorithm", envelope.algorithm === "A256GCM"],
+      ["aadVersion", envelope.aadVersion === 1],
+      ["iv_length", typeof envelope.iv === "string" && envelope.iv.length >= 16 && envelope.iv.length <= 32],
+      ["ciphertext_length", typeof envelope.ciphertext === "string" && envelope.ciphertext.length >= 24 && envelope.ciphertext.length <= 90000],
+      ["keyId_length", typeof envelope.keyId === "string" && envelope.keyId.length >= 1 && envelope.keyId.length <= 64],
+    ] as const).filter(([, valid]) => !valid).map(([field]) => field);
     if (failedFields.length) {
       const error = new Error("CREDENTIAL_ENVELOPE_VALIDATION_FAILED") as Error & { envelopeValidationFailures: string[] };
       error.name = "CredentialEnvelopeValidationError";
-      error.envelopeValidationFailures = failedFields;
+      error.envelopeValidationFailures = [...failedFields];
       throw error;
     }
     await this.connection.query(
