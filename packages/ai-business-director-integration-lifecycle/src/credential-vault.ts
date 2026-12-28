@@ -144,8 +144,13 @@ export class AesGcmCredentialVault {
 
 
   /** Store a provider API key as an encrypted tenant-scoped envelope. */
-  async storeApiKey(input: { tenantId: TenantId; integrationId: IntegrationId; provider: string; apiKey: string }): Promise<void> {
+  async storeApiKey(
+    input: { tenantId: TenantId; integrationId: IntegrationId; provider: string; apiKey: string },
+    onStage?: (stage: "credential_encrypt" | "credential_envelope_write") => void,
+  ): Promise<void> {
+    onStage?.("credential_encrypt");
     const envelope = await this.encrypt({ ...input, purpose: "provider_api_key" }, input.apiKey);
+    onStage?.("credential_envelope_write");
     await this.store.put({ tenantId: input.tenantId, integrationId: input.integrationId, provider: input.provider, purpose: "provider_api_key", envelope });
   }
 

@@ -22,6 +22,7 @@ const noStore = { "Cache-Control": "no-store" };
  * provider is connected until the separate read-only verification succeeds.
  */
 export async function POST(request: NextRequest) {
+  let diagnosticStage = "owner_context";
   const owner = getBusinessDirectorOwnerIdentity(request);
   if (!owner) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401, headers: noStore });
   const origin = request.headers.get("origin");
@@ -37,32 +38,47 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    diagnosticStage = "request_validation";
     const body = await request.json() as Record<string, unknown>;
     const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
     if (!apiKey || apiKey.length > 32_768 || /[\\r\\n]/.test(apiKey)) {
       return NextResponse.json({ error: "INVALID_PROVIDER_KEY" }, { status: 422, headers: noStore });
     }
 
+    diagnosticStage = "provider_configuration";
     const provider = process.env.AI_BD_DISCOVERY_PROVIDER?.trim() || "gigachat";
     if (provider !== "gigachat") {
       return NextResponse.json({ error: "UNSUPPORTED_PROVIDER" }, { status: 503, headers: noStore });
     }
+    diagnosticStage = "credential_key_validation";
     const keyId = process.env.AI_BD_CREDENTIAL_ENCRYPTION_KEY_ID?.trim();
     const keyBase64 = process.env.AI_BD_CREDENTIAL_ENCRYPTION_KEY?.trim();
     if (!keyId || !keyBase64) {
-      return NextResponse.json({ error: "DISCOVERY_VAULT_NOT_CONFIGURED" }, { status: 503, headers: noStore });
+      return NextResponse.json({ error: "DISCOVERY_VAULT_NOT_CONFIGURED", stage: diagnosticStage }, { status: 503, headers: noStore });
+    }
+    const validBase64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(keyBase64);
+    let encryptionKeyBytes = 0;
+    if (validBase64) {
+      try { encryptionKeyBytes = atob(keyBase64).length; } catch { encryptionKeyBytes = 0; }
+    }
+    if (!/^[a-zA-Z0-9._-]{1,64}$/.test(keyId) || !validBase64 || encryptionKeyBytes !== 32) {
+      return NextResponse.json({ error: "CREDENTIAL_ENCRYPTION_KEY_INVALID", stage: diagnosticStage }, { status: 503, headers: noStore });
     }
 
     const correlationId = request.headers.get("x-correlation-id")?.slice(0, 120) || randomUUID();
+    diagnosticStage = "runtime_context";
     const runtimePool = getBusinessDirectorRuntimePool();
     const runtimeMembership = new PostgresTenantMembershipAuthorizer(runtimePool, owner.subject);
     const context = await runtimeMembership.resolveContext(correlationId);
 
     // Registration uses the dedicated credential-writer role. Its migration
     // grants are restricted to integration identity columns and connection state.
+    diagnosticStage = "credential_writer_database";
     const pool = getBusinessDirectorCredentialWriterPool();
     const membership = new PostgresTenantMembershipAuthorizer(pool, owner.subject);
+    diagnosticStage = "credential_writer_membership";
     await membership.assertActiveMembership(context);
+    diagnosticStage = "integration_registration";
     const connection = await pool.connect();
     let transactionOpen = false;
     let discard = false;
@@ -130,6 +146,7 @@ export async function POST(request: NextRequest) {
       connection.release(discard);
     }
 
+    diagnosticStage = "credential_vault_transaction";
     const vault = new PostgresTenantCredentialVault(
       new PostgresCredentialWriterUnitOfWork(pool, membership),
       context,
@@ -140,9 +157,10 @@ export async function POST(request: NextRequest) {
       integrationId: integration.id as import("../../../../../../packages/ai-business-director-core/src/contracts").IntegrationId,
       provider,
       apiKey,
-    });
+    }, stage => { diagnosticStage = stage; });
 
     // Append a redacted audit record; never include the key or its fingerprint.
+    diagnosticStage = "credential_audit_write";
     await membership.assertActiveMembership(context);
     const auditConnection = await pool.connect();
     let auditOpen = false;
@@ -165,7 +183,13 @@ export async function POST(request: NextRequest) {
       if (auditOpen) {
         try { await auditConnection.query("ROLLBACK"); } catch { discardAuditConnection = true; }
       }
-      throw error;
+      // The encrypted envelope is already committed. Do not report the key as
+      // unsaved or invite duplicate submissions merely because audit append failed.
+      console.error("[business-director] provider key audit append failed", {
+        stage: diagnosticStage,
+        errorName: error instanceof Error ? error.name.slice(0, 80) : "NonErrorThrown",
+        correlationId,
+      });
     } finally {
       auditConnection.release(discardAuditConnection);
     }
@@ -185,7 +209,19 @@ export async function POST(request: NextRequest) {
       : message === "BUSINESS_DIRECTOR_TENANT_SELECTION_REQUIRED" ? "TENANT_SELECTION_REQUIRED"
         : message === "DISCOVERY_INTEGRATION_CAPABILITY_MISMATCH" ? "INTEGRATION_CAPABILITY_MISMATCH"
           : message === "DISCOVERY_INTEGRATION_REGISTRATION_FAILED" ? "INTEGRATION_REGISTRATION_FAILED"
-            : "CREDENTIAL_VAULT_UNAVAILABLE";
-    return NextResponse.json({ error: code }, { status, headers: noStore });
+            : message === "credential_vault_tenant_authorization_failed" ? "CREDENTIAL_WRITER_AUTHORIZATION_FAILED"
+              : diagnosticStage === "credential_writer_database" ? "CREDENTIAL_WRITER_DATABASE_UNAVAILABLE"
+                : diagnosticStage === "credential_writer_membership" ? "CREDENTIAL_WRITER_AUTHORIZATION_FAILED"
+                  : diagnosticStage === "credential_vault_membership" ? "CREDENTIAL_WRITER_AUTHORIZATION_FAILED"
+                    : diagnosticStage === "credential_encrypt" ? "CREDENTIAL_ENCRYPTION_FAILED"
+                    : diagnosticStage === "credential_envelope_write" ? "CREDENTIAL_ENVELOPE_WRITE_FAILED"
+                      : diagnosticStage === "credential_audit_write" ? "CREDENTIAL_AUDIT_WRITE_FAILED"
+                        : "CREDENTIAL_SAVE_FAILED";
+    console.error("[business-director] provider key save failed", {
+      code, stage: diagnosticStage,
+      errorName: error instanceof Error ? error.name.slice(0, 80) : "NonErrorThrown",
+      correlationId: request.headers.get("x-correlation-id")?.slice(0, 120) ?? "unassigned",
+    });
+    return NextResponse.json({ error: code, stage: diagnosticStage }, { status, headers: noStore });
   }
 }

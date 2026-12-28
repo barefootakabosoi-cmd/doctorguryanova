@@ -368,11 +368,23 @@ function DiscoveryPanel() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ apiKey }),
       });
-      const data = await readJsonResponse<{ status?: string; error?: string; connection?: string }>(response);
+      const data = await readJsonResponse<{ status?: string; error?: string; stage?: string; connection?: string }>(response);
       if (!response.ok || data.status !== "stored") {
-        throw new Error(data.error === "DISCOVERY_VAULT_NOT_CONFIGURED"
-          ? "Сначала нужно настроить отдельное хранилище секретов."
-          : "Не удалось безопасно сохранить ключ провайдера.");
+        const saveErrors: Record<string, string> = {
+          DISCOVERY_VAULT_NOT_CONFIGURED: "Хранилище секретов не настроено в Production.",
+          CREDENTIAL_ENCRYPTION_KEY_INVALID: "Ключ шифрования в Production задан неверно: требуется Base64-ключ ровно на 32 байта.",
+          CREDENTIAL_WRITER_DATABASE_UNAVAILABLE: "Не удалось подключиться к отдельной базе записи секретов.",
+          CREDENTIAL_WRITER_AUTHORIZATION_FAILED: "Отдельная роль хранилища не прошла проверку прав владельца.",
+          CREDENTIAL_ENCRYPTION_FAILED: "Не удалось зашифровать ключ. Проверьте конфигурацию AES-256-GCM.",
+          CREDENTIAL_ENVELOPE_WRITE_FAILED: "Шифрование прошло, но запись конверта в Neon не удалась.",
+          CREDENTIAL_AUDIT_WRITE_FAILED: "Ключ сохранён, но запись аудита не завершилась. Не отправляйте ключ повторно.",
+          CREDENTIAL_SAVE_FAILED: "Сохранение прервано. Этап: " + (data.stage ?? "не определён") + ".",
+          INTEGRATION_CAPABILITY_MISMATCH: "Регистрация интеграции не прошла проверку возможностей.",
+          INTEGRATION_REGISTRATION_FAILED: "Не удалось зарегистрировать интеграцию.",
+          OWNER_MEMBERSHIP_REQUIRED: "Не подтверждены права владельца.",
+          TENANT_SELECTION_REQUIRED: "Сначала выберите бизнес-профиль.",
+        };
+        throw new Error(saveErrors[data.error ?? ""] ?? "Сохранение не завершено. Код: " + (data.error ?? "UNKNOWN") + "; этап: " + (data.stage ?? "не определён") + ".");
       }
       setApiKey("");
       setConnected(data.connection === "connected");
