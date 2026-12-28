@@ -1,5 +1,6 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { gigachatFetch } from "../../../../../../packages/ai-business-director-model-gateway/src/gigachat-https";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -50,7 +51,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const authorization = Buffer.from(`${clientId}:${clientSecret}`, "utf8").toString("base64");
-    const oauth = await fetch("https://ngw.devices.sberbank.ru:9443/api/v2/oauth", {
+    const oauth = await gigachatFetch("https://ngw.devices.sberbank.ru:9443/api/v2/oauth", {
       method: "POST",
       headers: {
         Authorization: `Basic ${authorization}`,
@@ -70,7 +71,7 @@ export async function POST(request: NextRequest) {
     if (!accessToken) return json({ oauth: { status: oauthStatus, authenticated: false }, models, balance });
 
     try {
-      const response = await fetch("https://api.giga.chat/v1/models", {
+      const response = await gigachatFetch("https://api.giga.chat/v1/models", {
         headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
         cache: "no-store",
         signal: AbortSignal.timeout(15000),
@@ -87,7 +88,7 @@ export async function POST(request: NextRequest) {
     }
 
     try {
-      const response = await fetch("https://api.giga.chat/balance", {
+      const response = await gigachatFetch("https://api.giga.chat/balance", {
         headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
         cache: "no-store",
         signal: AbortSignal.timeout(15000),
