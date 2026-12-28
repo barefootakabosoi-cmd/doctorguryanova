@@ -212,7 +212,8 @@ export async function POST(request: NextRequest) {
             : message === "credential_vault_tenant_authorization_failed" ? "CREDENTIAL_WRITER_AUTHORIZATION_FAILED"
               : diagnosticStage === "credential_writer_database" ? "CREDENTIAL_WRITER_DATABASE_UNAVAILABLE"
                 : diagnosticStage === "credential_writer_membership" ? "CREDENTIAL_WRITER_AUTHORIZATION_FAILED"
-                  : diagnosticStage === "credential_encrypt" ? "CREDENTIAL_ENCRYPTION_FAILED"
+                  : diagnosticStage === "credential_vault_membership" ? "CREDENTIAL_WRITER_AUTHORIZATION_FAILED"
+                    : diagnosticStage === "credential_encrypt" ? "CREDENTIAL_ENCRYPTION_FAILED"
                     : diagnosticStage === "credential_envelope_write" ? "CREDENTIAL_ENVELOPE_WRITE_FAILED"
                       : diagnosticStage === "credential_audit_write" ? "CREDENTIAL_AUDIT_WRITE_FAILED"
                         : "CREDENTIAL_SAVE_FAILED";
