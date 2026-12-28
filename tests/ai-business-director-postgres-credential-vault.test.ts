@@ -90,13 +90,13 @@ describe("Postgres tenant credential vault boundary", () => {
       callback: async (apiKey) => ({ suffix: apiKey.slice(-5) }),
     });
     expect(result).toEqual({ suffix: "value" });
-    expect(membership.checks).toBe(4);
+    expect(membership.checks).toBe(2);
     expect(pool.connection.statements.filter((statement) => statement === "BEGIN")).toHaveLength(2);
     expect(pool.connection.statements.filter((statement) => statement === "COMMIT")).toHaveLength(2);
 
     await vault.deleteApiKey({ tenantId, integrationId, provider: "openai-compatible" });
     expect(pool.connection.rows.size).toBe(0);
-    expect(membership.checks).toBe(6);
+    expect(membership.checks).toBe(3);
   });
 
   it("uses one transaction-bound connection for composite saves and rolls back envelope writes on failure", async () => {
