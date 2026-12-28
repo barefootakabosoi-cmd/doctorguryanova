@@ -77,6 +77,16 @@ function formatMoney(minor: number, currency: string) {
   }).format(minor / 100);
 }
 
+async function readJsonResponse<T>(response: Response): Promise<T> {
+  const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
+  if (!contentType.includes("application/json")) {
+    throw new Error(response.status === 401
+      ? "Сессия завершилась. Обновите страницу и войдите снова."
+      : "Сервер вернул страницу доступа вместо ответа API. Обновите страницу и повторите.");
+  }
+  return await response.json() as T;
+}
+
 function EmptyState({ children }: { children: React.ReactNode }) {
   return <p className="rounded-xl bg-porcelain px-4 py-3 text-sm leading-6 text-ink/60">{children}</p>;
 }
@@ -340,6 +350,8 @@ type DiscoveryReport = {
 function DiscoveryPanel() {
   const [apiKey, setApiKey] = useState("");
   const [savingKey, setSavingKey] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [connected, setConnected] = useState(false);
   const [running, setRunning] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -356,18 +368,52 @@ function DiscoveryPanel() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ apiKey }),
       });
-      const data = await response.json() as { status?: string; error?: string };
+      const data = await readJsonResponse<{ status?: string; error?: string; connection?: string }>(response);
       if (!response.ok || data.status !== "stored") {
         throw new Error(data.error === "DISCOVERY_VAULT_NOT_CONFIGURED"
           ? "Сначала нужно настроить отдельное хранилище секретов."
           : "Не удалось безопасно сохранить ключ провайдера.");
       }
       setApiKey("");
-      setMessage("Ключ зашифрован и сохранён в tenant-хранилище. Он не отображается повторно.");
+      setConnected(data.connection === "connected");
+      setMessage(data.connection === "connected"
+        ? "Ключ зашифрован. Интеграция уже проверена и подключена."
+        : "Ключ зашифрован и сохранён. Теперь проверьте подключение к GigaChat.");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Не удалось сохранить ключ.");
     } finally {
       setSavingKey(false);
+    }
+  }
+
+  async function verifyConnection() {
+    setVerifying(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const response = await fetch("/api/admin/business-director/provider-key/verify", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const data = await readJsonResponse<{ status?: string; error?: string; modelCatalogCount?: number; generationPerformed?: boolean }>(response);
+      if (!response.ok || data.status !== "connected") {
+        const messages: Record<string, string> = {
+          GIGACHAT_AUTH_FAILED: "GigaChat не принял Authorization Key. Проверьте ключ и scope в кабинете Sber.",
+          GIGACHAT_MODELS_UNAVAILABLE: "OAuth прошёл, но каталог моделей GigaChat сейчас недоступен.",
+          DISCOVERY_VAULT_NOT_CONFIGURED: "Хранилище ключей ещё не настроено на сервере.",
+          DISCOVERY_INTEGRATION_NOT_CONFIGURED: "Интеграция ещё не зарегистрирована. Сначала сохраните ключ.",
+        };
+        throw new Error(messages[data.error ?? ""] ?? "Проверка подключения не пройдена.");
+      }
+      setConnected(true);
+      setMessage(`GigaChat подключён. Каталог моделей доступен (${data.modelCatalogCount ?? 0}). Генерация не запускалась, расходы на модели не выполнялись.`);
+    } catch (reason) {
+      setConnected(false);
+      setError(reason instanceof Error ? reason.message : "Проверка подключения не выполнена.");
+    } finally {
+      setVerifying(false);
     }
   }
 
@@ -383,7 +429,7 @@ function DiscoveryPanel() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
       });
-      const data = await response.json() as { status?: string; report?: DiscoveryReport; message?: string; error?: string };
+      const data = await readJsonResponse<{ status?: string; report?: DiscoveryReport; message?: string; error?: string }>(response);
       if (!response.ok) {
         const messages: Record<string, string> = {
           DISCOVERY_NOT_CONFIGURED: "Discovery ещё не настроен: проверьте отдельные DB-роли, ключ шифрования, провайдера и лимиты.",
@@ -434,6 +480,15 @@ function DiscoveryPanel() {
           className="self-end rounded-full border border-pine px-5 py-2.5 text-sm text-pine transition hover:bg-sage disabled:opacity-50">
           {savingKey ? "Сохраняем…" : "Сохранить ключ"}
         </button>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" onClick={() => void verifyConnection()} disabled={verifying}
+          className="rounded-full border border-pine px-5 py-2.5 text-sm text-pine transition hover:bg-sage disabled:opacity-50">
+          {verifying ? "Проверяем…" : connected ? "Проверить ещё раз" : "Проверить подключение"}
+        </button>
+        <span className={`text-xs ${connected ? "text-pine" : "text-ink/50"}`}>
+          {connected ? "GigaChat: подключён" : "После сохранения ключа требуется проверка OAuth и списка моделей"}
+        </span>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-sage pt-4">
         <p className="max-w-2xl text-xs leading-5 text-ink/50">
