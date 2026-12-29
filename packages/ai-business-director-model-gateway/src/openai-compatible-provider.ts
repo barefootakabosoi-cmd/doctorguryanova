@@ -39,7 +39,8 @@ export class OpenAICompatibleModelProvider implements ModelProvider {
 
   /** Read-only API-key and model-catalog check. Does not submit a completion or incur model-generation cost. */
   async verifyConnection(signal: AbortSignal): Promise<{ modelIds: string[] }> {
-    const base = this.endpoint.toString().replace(/\\/$/, "");
+    const endpointText = this.endpoint.toString();
+    const base = endpointText.endsWith("/") ? endpointText.slice(0, -1) : endpointText;
     const url = new URL("models", `${base}/`);
     let response: Response;
     try {
