@@ -6,6 +6,7 @@ import {
   createPostgresTenantRepositoryFactory,
 } from "../../../../../../../packages/ai-business-director-postgres/src";
 import { GigaChatModelProvider } from "../../../../../../../packages/ai-business-director-model-gateway/src/gigachat-provider";
+import { OpenAICompatibleModelProvider } from "../../../../../../../packages/ai-business-director-model-gateway/src/openai-compatible-provider";
 import { PostgresCredentialWriterUnitOfWork, PostgresTenantCredentialVault } from "../../../../../../../packages/ai-business-director-postgres/src";
 import { getBusinessDirectorOwnerIdentity } from "@/lib/business-director/owner-identity";
 import {
@@ -36,11 +37,15 @@ export async function POST(request: NextRequest) {
     const context = await runtimeMembership.resolveContext(correlationId);
     diagnosticStage = "integration_lookup";
     const readUow = new PostgresTenantUnitOfWork(runtimePool, runtimeMembership, createPostgresTenantRepositoryFactory());
+    const providerId = process.env.AI_BD_DISCOVERY_PROVIDER?.trim() || "gigachat";
+    const providerDisplayName = providerId === "gigachat" ? "GigaChat"
+      : providerId === "proxyapi" ? "ProxyAPI"
+        : null;
+    if (!providerDisplayName) throw new Error("DISCOVERY_PROVIDER_UNSUPPORTED");
     const integration = await readUow.run(context, async repositories => {
-      const providerId = process.env.AI_BD_DISCOVERY_PROVIDER?.trim() || "gigachat";
       const matches = (await repositories.integrations.list(context)).filter(item =>
         item.provider === providerId &&
-        item.displayName === "GigaChat" &&
+        item.displayName === providerDisplayName &&
         item.capabilities.some(capability => capability.key === "model.generate")
       );
       if (matches.length !== 1) throw new Error("DISCOVERY_INTEGRATION_NOT_CONFIGURED");
@@ -72,20 +77,39 @@ export async function POST(request: NextRequest) {
       integrationId: integration.id,
       provider: integration.provider,
       callback: async apiKey => {
-        const provider = new GigaChatModelProvider({
-          id: "gigachat",
-          endpoint: "https://api.giga.chat/v1",
-          allowedHosts: ["api.giga.chat"],
-          clientCredentials: apiKey,
-          scope,
-          models: ["GigaChat:latest"],
+        if (providerId === "gigachat") {
+          const provider = new GigaChatModelProvider({
+            id: "gigachat",
+            endpoint: "https://api.giga.chat/v1",
+            allowedHosts: ["api.giga.chat"],
+            clientCredentials: apiKey,
+            scope,
+            models: [process.env.AI_BD_DISCOVERY_MODEL?.trim() || "GigaChat:latest"],
+            currency: "RUB",
+            estimateCostMinor: () => 0,
+          });
+          const result = await provider.verifyConnection(
+            AbortSignal.timeout(15_000),
+            stage => { diagnosticStage = stage; },
+          );
+          return result.modelIds;
+        }
+        const endpoint = process.env.AI_BD_DISCOVERY_ENDPOINT?.trim();
+        const model = process.env.AI_BD_DISCOVERY_MODEL?.trim();
+        const allowedHosts = (process.env.AI_BD_DISCOVERY_PROVIDER_HOSTS || "api.proxyapi.ru")
+          .split(",").map(host => host.trim().toLowerCase()).filter(Boolean);
+        if (!endpoint || !model) throw new Error("DISCOVERY_CONFIGURATION_MISSING");
+        const provider = new OpenAICompatibleModelProvider({
+          id: "proxyapi",
+          endpoint,
+          allowedHosts,
+          apiKey,
+          models: [model],
           currency: "RUB",
           estimateCostMinor: () => 0,
         });
-        const result = await provider.verifyConnection(
-          AbortSignal.timeout(15_000),
-          stage => { diagnosticStage = stage; },
-        );
+        const result = await provider.verifyConnection(AbortSignal.timeout(15_000));
+        if (!result.modelIds.includes(model)) throw new Error("openai_compatible_model_not_available");
         return result.modelIds;
       },
     });
@@ -104,8 +128,8 @@ export async function POST(request: NextRequest) {
       const updated = await connection.query(
         `UPDATE ai_business_director.integration_instances
          SET status = 'connected', connected_at = COALESCE(connected_at, now()), last_verified_at = now()
-         WHERE id = $1::uuid AND tenant_id = $2::uuid AND provider = $3 AND display_name = 'GigaChat'`,
-        [integration.id, context.tenantId, integration.provider],
+         WHERE id = $1::uuid AND tenant_id = $2::uuid AND provider = $3 AND display_name = $4`,
+        [integration.id, context.tenantId, integration.provider, integration.displayName],
       );
       if (updated.rowCount !== 1) throw new Error("DISCOVERY_INTEGRATION_UPDATE_FAILED");
       await connection.query(
@@ -113,7 +137,7 @@ export async function POST(request: NextRequest) {
           (id, tenant_id, actor_type, actor_id, event_type, entity_type, entity_id, safe_summary, correlation_id, occurred_at)
          VALUES ($1, $2::uuid, 'owner', $3, 'integration.provider_verified', 'integration', $4, $5, $6, now())`,
         [randomUUID(), context.tenantId, context.actor.id ?? null, integration.id,
-          "GigaChat OAuth and model catalog check succeeded; no model generation was performed.", correlationId],
+          `${integration.displayName} authentication and model catalog check succeeded; no model generation was performed.`, correlationId],
       );
       await connection.query("COMMIT");
       transactionOpen = false;
@@ -128,7 +152,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       status: "connected",
-      provider: "gigachat",
+      provider: integration.provider,
+      providerName: integration.displayName,
       modelCatalogCount: modelIds.length,
       checkedAt: new Date().toISOString(),
       generationPerformed: false,
@@ -154,6 +179,15 @@ export async function POST(request: NextRequest) {
       gigachat_models_network_error: { status: 502, code: "GIGACHAT_MODELS_NETWORK_ERROR" },
       gigachat_models_transport_error: { status: 502, code: "GIGACHAT_MODELS_TRANSPORT_ERROR" },
       gigachat_models_empty: { status: 502, code: "GIGACHAT_MODELS_EMPTY" },
+      openai_compatible_auth_failed: { status: 401, code: "PROXYAPI_AUTH_FAILED" },
+      openai_compatible_models_check_failed: { status: 502, code: "PROXYAPI_MODELS_UNAVAILABLE" },
+      openai_compatible_models_invalid_response: { status: 502, code: "PROXYAPI_MODELS_INVALID_RESPONSE" },
+      openai_compatible_models_empty: { status: 502, code: "PROXYAPI_MODELS_EMPTY" },
+      openai_compatible_models_timeout: { status: 504, code: "PROXYAPI_MODELS_TIMEOUT" },
+      openai_compatible_models_network_error: { status: 502, code: "PROXYAPI_NETWORK_ERROR" },
+      openai_compatible_model_not_available: { status: 422, code: "PROXYAPI_MODEL_NOT_AVAILABLE" },
+      DISCOVERY_PROVIDER_UNSUPPORTED: { status: 503, code: "UNSUPPORTED_PROVIDER" },
+      DISCOVERY_CONFIGURATION_MISSING: { status: 503, code: "DISCOVERY_CONFIGURATION_MISSING" },
     };
     const diagnostic = diagnostics[message] ?? { status: 503, code: "PROVIDER_VERIFICATION_FAILED" };
     console.error("[business-director] provider verification failed", {

@@ -368,7 +368,7 @@ function DiscoveryPanel() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ apiKey }),
       });
-      const data = await readJsonResponse<{ status?: string; error?: string; stage?: string; connection?: string }>(response);
+      const data = await readJsonResponse<{ status?: string; error?: string; stage?: string; connection?: string; providerName?: string }>(response);
       if (!response.ok || data.status !== "stored") {
         const saveErrors: Record<string, string> = {
           DISCOVERY_VAULT_NOT_CONFIGURED: "Хранилище секретов не настроено в Production.",
@@ -390,7 +390,7 @@ function DiscoveryPanel() {
       setConnected(data.connection === "connected");
       setMessage(data.connection === "connected"
         ? "Ключ зашифрован. Интеграция уже проверена и подключена."
-        : "Ключ зашифрован и сохранён. Теперь проверьте подключение к GigaChat.");
+        : `Ключ зашифрован и сохранён для ${data.providerName ?? "выбранного AI-провайдера"}. Теперь проверьте подключение.`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Не удалось сохранить ключ.");
     } finally {
@@ -409,7 +409,7 @@ function DiscoveryPanel() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
       });
-      const data = await readJsonResponse<{ status?: string; error?: string; modelCatalogCount?: number; generationPerformed?: boolean }>(response);
+      const data = await readJsonResponse<{ status?: string; error?: string; providerName?: string; modelCatalogCount?: number; generationPerformed?: boolean }>(response);
       if (!response.ok || data.status !== "connected") {
         const messages: Record<string, string> = {
           GIGACHAT_KEY_FORMAT_INVALID: "Формат Authorization Key не распознан. Нужен полный ключ Sber Studio (Base64 от Client ID:Client Secret), без префикса Basic.",
@@ -423,11 +423,15 @@ function DiscoveryPanel() {
           OWNER_MEMBERSHIP_REQUIRED: "Для текущей учётной записи не подтверждены права владельца.",
           TENANT_SELECTION_REQUIRED: "Не выбран рабочий профиль бизнеса.",
           PROVIDER_VERIFICATION_FAILED: "Внутренняя проверка сервера не прошла. Диагностика записана без сохранения секретов.",
+          PROXYAPI_AUTH_FAILED: "ProxyAPI отклонил ключ. Проверьте API-ключ в кабинете ProxyAPI.",
+          PROXYAPI_MODELS_UNAVAILABLE: "ProxyAPI принял запрос, но каталог моделей сейчас недоступен.",
+          PROXYAPI_MODEL_NOT_AVAILABLE: "Выбранная модель отсутствует в каталоге, доступном этому ключу.",
+          PROXYAPI_NETWORK_ERROR: "Не удалось связаться с ProxyAPI. Проверьте сетевое соединение сервера.",
         };
         throw new Error(messages[data.error ?? ""] ?? "Проверка подключения не пройдена.");
       }
       setConnected(true);
-      setMessage(`GigaChat подключён. Каталог моделей доступен (${data.modelCatalogCount ?? 0}). Генерация не запускалась, расходы на модели не выполнялись.`);
+      setMessage(`${data.providerName ?? "AI-провайдер"} подключён. Каталог моделей доступен (${data.modelCatalogCount ?? 0}). Генерация не запускалась, расходы на модели не выполнялись.`);
     } catch (reason) {
       setConnected(false);
       setError(reason instanceof Error ? reason.message : "Проверка подключения не выполнена.");
@@ -484,16 +488,16 @@ function DiscoveryPanel() {
       </div>
       <div className="grid gap-3 md:grid-cols-[1fr_auto]">
         <label className="block">
-          <span className="mb-1.5 block text-xs text-ink/60">GigaChat Authorization Key</span>
+          <span className="mb-1.5 block text-xs text-ink/60">API-ключ выбранного AI-провайдера</span>
           <input
             type="password"
             autoComplete="new-password"
             value={apiKey}
             onChange={event => setApiKey(event.target.value)}
-            placeholder="Authorization Key из Sber Studio"
+            placeholder="Ключ из кабинета выбранного провайдера"
             className="w-full rounded-xl border border-sage bg-porcelain px-3 py-2.5 text-sm text-ink"
           />
-          <span className="mt-1 block text-xs text-ink/45">Вставьте значение целиком без префикса Basic. Ключ будет зашифрован на сервере и привязан к текущему tenant.</span>
+          <span className="mt-1 block text-xs text-ink/45">Для GigaChat — полный Authorization Key из Sber Studio; для ProxyAPI — API-ключ из кабинета ProxyAPI. Ключ будет зашифрован на сервере и привязан к текущему бизнесу.</span>
         </label>
         <button type="button" onClick={() => void saveKey()} disabled={savingKey || apiKey.trim().length < 8}
           className="self-end rounded-full border border-pine px-5 py-2.5 text-sm text-pine transition hover:bg-sage disabled:opacity-50">
@@ -506,7 +510,7 @@ function DiscoveryPanel() {
           {verifying ? "Проверяем…" : connected ? "Проверить ещё раз" : "Проверить подключение"}
         </button>
         <span className={`text-xs ${connected ? "text-pine" : "text-ink/50"}`}>
-          {connected ? "GigaChat: подключён" : "После сохранения ключа требуется проверка OAuth и списка моделей"}
+          {connected ? "AI-провайдер подключён" : "После сохранения ключа требуется проверка авторизации и списка моделей"}
         </span>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-sage pt-4">
@@ -802,7 +806,7 @@ export default function BusinessDirectorPage() {
           <div>
             <h2 className="font-serif text-2xl text-pine">Проверка подключений</h2>
             <p className="mt-1 text-sm text-ink/60">
-              Только безопасные read-only запросы. GigaChat не генерирует текст, Telegram не отправляет сообщения, GitHub ничего не меняет.
+              Только безопасные read-only запросы. AI-провайдер не генерирует текст, Telegram не отправляет сообщения, GitHub ничего не меняет.
             </p>
           </div>
           <button
@@ -820,6 +824,7 @@ export default function BusinessDirectorPage() {
             {integrationChecks.map(check => {
               const names: Record<string, string> = {
                 gigachat: "GigaChat",
+                proxyapi: "ProxyAPI",
                 yandex_metrika: "Яндекс Метрика",
                 upstash_redis: "Upstash Redis",
                 telegram: "Telegram",

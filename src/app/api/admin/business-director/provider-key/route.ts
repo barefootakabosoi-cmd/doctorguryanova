@@ -90,7 +90,10 @@ export async function POST(request: NextRequest) {
 
     diagnosticStage = "provider_configuration";
     const provider = process.env.AI_BD_DISCOVERY_PROVIDER?.trim() || "gigachat";
-    if (provider !== "gigachat") {
+    const providerDisplayName = provider === "gigachat" ? "GigaChat"
+      : provider === "proxyapi" ? "ProxyAPI"
+        : null;
+    if (!providerDisplayName) {
       return NextResponse.json({ error: "UNSUPPORTED_PROVIDER" }, { status: 503, headers: noStore });
     }
     diagnosticStage = "credential_key_validation";
@@ -134,7 +137,7 @@ export async function POST(request: NextRequest) {
           randomUUID(),
           context.tenantId,
           provider,
-          "GigaChat",
+          providerDisplayName,
           JSON.stringify([{
             key: "model.generate",
             mode: "read",
@@ -151,7 +154,7 @@ export async function POST(request: NextRequest) {
          FROM ai_business_director.integration_instances
          WHERE tenant_id = $1::uuid AND provider = $2 AND display_name = $3
          LIMIT 1`,
-        [context.tenantId, provider, "GigaChat"],
+        [context.tenantId, provider, providerDisplayName],
       );
       const integration = selected.rows[0];
       if (!integration) throw new Error("DISCOVERY_INTEGRATION_REGISTRATION_FAILED");
@@ -190,13 +193,14 @@ export async function POST(request: NextRequest) {
           (id, tenant_id, actor_type, actor_id, event_type, entity_type, entity_id, safe_summary, correlation_id, occurred_at)
          VALUES ($1, $2::uuid, 'owner', $3, 'integration.provider_key_saved', 'integration', $4, $5, $6, now())`,
         [randomUUID(), context.tenantId, context.actor.id ?? null, integrationId,
-          "GigaChat Authorization Key encrypted and stored; provider verification pending.", correlationId],
+`${providerDisplayName} API key encrypted and stored; provider verification pending.`, correlationId],
       );
     });
 
     return NextResponse.json({
       status: "stored",
       provider,
+      providerName: providerDisplayName,
       connection: "verification_required",
     }, { headers: noStore });
   } catch (error) {

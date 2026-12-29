@@ -54,13 +54,38 @@ BEGIN
   FROM pg_class
   WHERE oid = 'ai_business_director.tenant_memberships'::regclass;
 
-  -- The function must execute with the table owner's narrowly scoped SQL
-  -- privileges. In managed Neon setups the migration login may be a member
-  -- of this NOLOGIN owner role; fail closed if ownership cannot be transferred.
-  EXECUTE format(
-    'ALTER FUNCTION ai_business_director.lock_active_owner_membership(text,uuid,uuid) OWNER TO %I',
-    membership_owner_name
-  );
+  -- Neon may grant the migration login membership in the NOLOGIN table-owner
+  -- role with INHERIT but SET disabled. ALTER FUNCTION OWNER requires SET ROLE.
+  -- Temporarily enable SET for the current migration login, transfer ownership,
+  -- then immediately revoke only that SET option. No persistent role elevation remains.
+  IF NOT pg_has_role(current_user, membership_owner_name, 'SET') THEN
+    IF NOT EXISTS (
+      SELECT 1
+      FROM pg_auth_members
+      WHERE roleid = membership_owner
+        AND member = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+        AND admin_option
+    ) THEN
+      RAISE EXCEPTION 'migration login needs ADMIN OPTION on the table-owner role to transfer the lock helper safely';
+    END IF;
+    EXECUTE format(
+      'GRANT %I TO %I WITH SET TRUE GRANTED BY %I',
+      membership_owner_name, current_user, current_user
+    );
+    EXECUTE format(
+      'ALTER FUNCTION ai_business_director.lock_active_owner_membership(text,uuid,uuid) OWNER TO %I',
+      membership_owner_name
+    );
+    EXECUTE format(
+      'REVOKE SET OPTION FOR %I FROM %I GRANTED BY %I',
+      membership_owner_name, current_user, current_user
+    );
+  ELSE
+    EXECUTE format(
+      'ALTER FUNCTION ai_business_director.lock_active_owner_membership(text,uuid,uuid) OWNER TO %I',
+      membership_owner_name
+    );
+  END IF;
 
   SELECT proowner INTO function_owner
   FROM pg_proc

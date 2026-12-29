@@ -37,6 +37,45 @@ export class OpenAICompatibleModelProvider implements ModelProvider {
     this.fetchImpl = config.fetchImpl ?? fetch;
   }
 
+  /** Read-only API-key and model-catalog check. Does not submit a completion or incur model-generation cost. */
+  async verifyConnection(signal: AbortSignal): Promise<{ modelIds: string[] }> {
+    const base = this.endpoint.toString().replace(/\\/$/, "");
+    const url = new URL("models", `${base}/`);
+    let response: Response;
+    try {
+      response = await this.fetchImpl(url, {
+        method: "GET",
+        redirect: "error",
+        signal,
+        headers: {
+          Accept: "application/json",
+          Authorization: `Bearer ${this.config.apiKey}`,
+        },
+      });
+    } catch (error) {
+      const name = error instanceof Error ? error.name : "";
+      throw new Error(name === "AbortError" || name === "TimeoutError"
+        ? "openai_compatible_models_timeout"
+        : "openai_compatible_models_network_error");
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw new Error("openai_compatible_auth_failed");
+    }
+    if (!response.ok) throw new Error("openai_compatible_models_check_failed");
+    let payload: { data?: unknown };
+    try {
+      payload = await response.json() as { data?: unknown };
+    } catch {
+      throw new Error("openai_compatible_models_invalid_response");
+    }
+    if (!Array.isArray(payload.data)) throw new Error("openai_compatible_models_invalid_response");
+    const modelIds = [...new Set(payload.data
+      .map((item) => item && typeof item === "object" ? (item as Record<string, unknown>).id : undefined)
+      .filter((id): id is string => typeof id === "string" && id.trim().length > 0 && id.length <= 200))];
+    if (!modelIds.length) throw new Error("openai_compatible_models_empty");
+    return { modelIds };
+  }
+
   async generate<T>(request: ModelRequest, signal: AbortSignal): Promise<ModelResponse<T>> {
     if (!this.models.includes(request.model)) throw new Error("model_not_supported");
     const url = new URL("chat/completions", this.endpoint.toString().replace(/\/$/, "") + "/");
