@@ -179,8 +179,9 @@ DO $grants$
 DECLARE
   role_name text;
 BEGIN
+  -- Only credential-writer roles call this lock helper. Do not expose it
+  -- to read-only runtime roles: invoking it can acquire row locks.
   FOREACH role_name IN ARRAY ARRAY[
-    'ai_bd_runtime_readonly',
     'ai_bd_credential_writer',
     'ai_bd_credential_writer_app'
   ] LOOP
