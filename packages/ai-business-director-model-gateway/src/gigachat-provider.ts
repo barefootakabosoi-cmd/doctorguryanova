@@ -320,7 +320,7 @@ export class GigaChatModelProvider implements ModelProvider {
       ? (() => {
           try { return parseGigaChatJsonOutput(content); }
           catch (error) {
-            if (error instanceof ModelProviderError && error.safeCode === "invalid_json_output") {
+            if (error instanceof ModelProviderError && error.details.safeCode === "invalid_json_output") {
               return { reply: content.trim() };
             }
             throw error;
