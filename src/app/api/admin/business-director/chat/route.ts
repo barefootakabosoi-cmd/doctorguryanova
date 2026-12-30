@@ -367,6 +367,11 @@ export async function POST(request: NextRequest) {
       errorName: error instanceof Error ? error.name : "UnknownError",
       ...(sqlState ? { sqlState } : {}),
       ...(safeProviderCode && !sqlState ? { safeErrorCode: safeProviderCode } : {}),
+      ...(error instanceof ModelGatewayError && error.providerFailure ? {
+        providerStage: error.providerFailure.stage,
+        providerCode: error.providerFailure.safeCode,
+        ...(error.providerFailure.httpStatus ? { providerHttpStatus: error.providerFailure.httpStatus } : {}),
+      } : {}),
     }));
     return NextResponse.json({ error: result.code, diagnosticId }, {
       status: result.status,
