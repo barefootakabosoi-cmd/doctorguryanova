@@ -38,6 +38,8 @@ vi.mock("../src/lib/business-director/tenant-search-credentials", () => ({
     tenantId: "test-tenant",
     withGoogleSearchConsole: vi.fn().mockResolvedValue(null),
     withYandexWebmaster: vi.fn().mockResolvedValue(null),
+    withYandexMetrika: vi.fn().mockResolvedValue(null),
+    withYandexDirect: vi.fn().mockResolvedValue(null),
   }),
 }));
 
