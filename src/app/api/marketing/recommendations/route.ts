@@ -61,7 +61,14 @@ export async function PATCH(req: NextRequest) {
     await saveRecommendationStatus(id, status as Recommendation["status"]);
     return NextResponse.json({ ok: true });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Internal error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    if (error instanceof z.ZodError) return NextResponse.json({ error: "INVALID_PERIOD" }, { status: 400 });
+    const message = error instanceof Error ? error.message : "";
+    const status = message === "BUSINESS_DIRECTOR_OWNER_IDENTITY_REQUIRED" ? 401
+      : message === "BUSINESS_DIRECTOR_ACTIVE_OWNER_MEMBERSHIP_REQUIRED" ? 403
+        : message === "BUSINESS_DIRECTOR_TENANT_SELECTION_REQUIRED" ? 409 : 503;
+    const code = status === 401 ? "UNAUTHORIZED"
+      : status === 403 ? "OWNER_MEMBERSHIP_REQUIRED"
+        : status === 409 ? "TENANT_SELECTION_REQUIRED" : "RECOMMENDATIONS_UNAVAILABLE";
+    return NextResponse.json({ error: code }, { status, headers: { "Cache-Control": "no-store" } });
   }
 }

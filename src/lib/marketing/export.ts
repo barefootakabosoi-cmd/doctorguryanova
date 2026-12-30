@@ -63,7 +63,7 @@ export async function exportCsv(section: ExportSection, period: MarketingPeriod,
     }
 
     case "pages": {
-      const data = await getSeoData(period);
+      const data = await getSeoData(period, undefined, credentialAccess);
       const rows = data.pages.map((p) => ({
         url: p.url,
         type: p.type,
@@ -76,7 +76,7 @@ export async function exportCsv(section: ExportSection, period: MarketingPeriod,
     }
 
     case "seo": {
-      const data = await getSeoData(period);
+      const data = await getSeoData(period, undefined, credentialAccess);
       const rows = data.issues.map((i) => ({
         url: i.url,
         title: i.title,
