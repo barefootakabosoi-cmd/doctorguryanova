@@ -29,7 +29,7 @@ export class PostgresCredentialEnvelopeStore implements CredentialEnvelopeStore 
     tenantId: TenantId;
     integrationId: IntegrationId;
     provider: string;
-    purpose: "oauth_tokens" | "pkce_verifier" | "provider_api_key";
+    purpose: "oauth_tokens" | "oauth_client_credentials" | "pkce_verifier" | "provider_api_key";
     envelope: EncryptedCredentialEnvelope;
     expiresAt?: string;
   }): Promise<void> {
@@ -53,56 +53,6 @@ export class PostgresCredentialEnvelopeStore implements CredentialEnvelopeStore 
       input.expiresAt ?? null,
     ];
 
-    // Diagnose the exact fifth bind parameter with the same six-value binding
-    // shape as INSERT. This is intentionally temporary until the driver/JSONB
-    // transport discrepancy is resolved; only booleans and field names escape.
-    const probe = await this.connection.query<{
-      object_ok: boolean;
-      required_fields_ok: boolean;
-      version_ok: boolean;
-      algorithm_ok: boolean;
-      aad_version_ok: boolean;
-      iv_length_ok: boolean;
-      ciphertext_length_ok: boolean;
-      key_id_length_ok: boolean;
-    }>(
-      `SELECT
-         length($1::text) > 0 AS tenant_id_bound,
-         length($2::text) > 0 AS integration_id_bound,
-         length($3::text) > 0 AS provider_bound,
-         length($4::text) > 0 AS purpose_bound,
-         jsonb_typeof($5::jsonb) = 'object' AS object_ok,
-         ($5::jsonb ?& ARRAY['version','algorithm','aadVersion','keyId','iv','ciphertext']) AS required_fields_ok,
-         ($5::jsonb->>'version') = '1' AS version_ok,
-         ($5::jsonb->>'algorithm') = 'A256GCM' AS algorithm_ok,
-         ($5::jsonb->>'aadVersion') = '1' AS aad_version_ok,
-         length($5::jsonb->>'iv') BETWEEN 16 AND 32 AS iv_length_ok,
-         length($5::jsonb->>'ciphertext') BETWEEN 24 AND 90000 AS ciphertext_length_ok,
-         length($5::jsonb->>'keyId') BETWEEN 1 AND 64 AS key_id_length_ok,
-         ($6::timestamptz IS NULL OR $6::timestamptz IS NOT NULL) AS expiry_bound`,
-      values,
-    );
-    const checks = probe.rows[0];
-    const failedFields = checks ? ([
-      ["object", checks.object_ok],
-      ["required_fields", checks.required_fields_ok],
-      ["version", checks.version_ok],
-      ["algorithm", checks.algorithm_ok],
-      ["aadVersion", checks.aad_version_ok],
-      ["iv_length", checks.iv_length_ok],
-      ["ciphertext_length", checks.ciphertext_length_ok],
-      ["keyId_length", checks.key_id_length_ok],
-    ] as const).filter(([, passed]) => passed !== true).map(([field]) => field)
-      : ["database_preflight_no_row"];
-    if (failedFields.length) {
-      const error = new Error("CREDENTIAL_ENVELOPE_DATABASE_BINDING_MISMATCH") as Error & {
-        name: string;
-        envelopeValidationFailures: string[];
-      };
-      error.name = "CredentialEnvelopeDatabaseBindingError";
-      error.envelopeValidationFailures = failedFields;
-      throw error;
-    }
 
     await this.connection.query(
       `INSERT INTO ai_business_director.integration_credential_envelopes
@@ -118,7 +68,7 @@ export class PostgresCredentialEnvelopeStore implements CredentialEnvelopeStore 
     tenantId: TenantId;
     integrationId: IntegrationId;
     provider: string;
-    purpose: "oauth_tokens" | "pkce_verifier" | "provider_api_key";
+    purpose: "oauth_tokens" | "oauth_client_credentials" | "pkce_verifier" | "provider_api_key";
   }): Promise<EncryptedCredentialEnvelope | null> {
     const result = await this.connection.query<Row>(
       `SELECT envelope FROM ai_business_director.integration_credential_envelopes
@@ -134,7 +84,7 @@ export class PostgresCredentialEnvelopeStore implements CredentialEnvelopeStore 
     tenantId: TenantId;
     integrationId: IntegrationId;
     provider: string;
-    purpose: "oauth_tokens" | "pkce_verifier" | "provider_api_key";
+    purpose: "oauth_tokens" | "oauth_client_credentials" | "pkce_verifier" | "provider_api_key";
   }): Promise<void> {
     await this.connection.query(
       `DELETE FROM ai_business_director.integration_credential_envelopes

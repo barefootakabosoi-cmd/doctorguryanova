@@ -33,13 +33,13 @@ export const connectorCatalog: readonly ConnectorCatalogEntry[] = [
   {
     provider: "google-search-console", displayName: "Google Search Console", category: "search",
     lifecycle: "catalog_only", authentication: "oauth2", officialApiRequired: true,
-    capabilities: [read("seo.search-performance.read", ["search_impressions", "search_clicks", "average_position", "search_queries", "landing_pages"], ["webmasters.readonly"], 48)],
+    capabilities: [read("seo.search-performance.read", ["search_impressions", "search_clicks", "average_position", "search_queries", "landing_pages"], ["https://www.googleapis.com/auth/webmasters.readonly"], 48)],
     notes: ["Read-only Search Analytics and verified property access.", "No live adapter is included in this package."],
   },
   {
     provider: "yandex-webmaster", displayName: "Яндекс Вебмастер", category: "search",
     lifecycle: "catalog_only", authentication: "oauth2", officialApiRequired: true,
-    capabilities: [read("seo.search-performance.read", ["search_impressions", "search_clicks", "average_position", "search_queries", "landing_pages", "indexing_status"], ["webmaster:read"], 48)],
+    capabilities: [read("seo.search-performance.read", ["search_impressions", "search_clicks", "average_position", "search_queries", "landing_pages", "indexing_status"], ["webmaster:hostinfo", "webmaster:verify"], 48)],
     notes: ["Requires authorized access to the relevant site and supported API methods.", "No live adapter is included in this package."],
   },
   {

@@ -12,12 +12,36 @@ import type { EncryptedCredentialEnvelope } from "./credential-envelope-contract
 export type { EncryptedCredentialEnvelope } from "./credential-envelope-contract";
 import type { OAuthSecretVault, OAuthTokenSet } from "./oauth";
 
+export interface OAuthClientCredentials {
+  clientId: string;
+  clientSecret: string;
+  refreshToken: string;
+  scopes?: readonly string[];
+}
+
+function validateOAuthClientCredentials(value: unknown): OAuthClientCredentials {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Stored OAuth client credentials are invalid.");
+  const credentials = value as Record<string, unknown>;
+  if (typeof credentials.clientId !== "string" || !credentials.clientId.trim() || credentials.clientId.length > 2048 ||
+      typeof credentials.clientSecret !== "string" || !credentials.clientSecret.trim() || credentials.clientSecret.length > 8192 ||
+      typeof credentials.refreshToken !== "string" || !credentials.refreshToken.trim() || credentials.refreshToken.length > 8192 ||
+      (credentials.scopes !== undefined && (!Array.isArray(credentials.scopes) || credentials.scopes.some(scope => typeof scope !== "string")))) {
+    throw new Error("OAuth client credentials are incomplete or invalid.");
+  }
+  return {
+    clientId: credentials.clientId,
+    clientSecret: credentials.clientSecret,
+    refreshToken: credentials.refreshToken,
+    ...(Array.isArray(credentials.scopes) ? { scopes: credentials.scopes as string[] } : {}),
+  };
+}
+
 export interface CredentialEnvelopeStore {
   put(input: {
     tenantId: TenantId;
     integrationId: IntegrationId;
     provider: string;
-    purpose: "oauth_tokens" | "pkce_verifier" | "provider_api_key";
+    purpose: "oauth_tokens" | "oauth_client_credentials" | "pkce_verifier" | "provider_api_key";
     envelope: EncryptedCredentialEnvelope;
     expiresAt?: string;
   }): Promise<void>;
@@ -25,13 +49,13 @@ export interface CredentialEnvelopeStore {
     tenantId: TenantId;
     integrationId: IntegrationId;
     provider: string;
-    purpose: "oauth_tokens" | "pkce_verifier" | "provider_api_key";
+    purpose: "oauth_tokens" | "oauth_client_credentials" | "pkce_verifier" | "provider_api_key";
   }): Promise<EncryptedCredentialEnvelope | null>;
   delete(input: {
     tenantId: TenantId;
     integrationId: IntegrationId;
     provider: string;
-    purpose: "oauth_tokens" | "pkce_verifier" | "provider_api_key";
+    purpose: "oauth_tokens" | "oauth_client_credentials" | "pkce_verifier" | "provider_api_key";
   }): Promise<void>;
 }
 
@@ -44,7 +68,7 @@ function base64ToBytes(value: string): Uint8Array {
   const binary = atob(value);
   return Uint8Array.from(binary, (char) => char.charCodeAt(0));
 }
-type CredentialPurpose = "oauth_tokens" | "pkce_verifier" | "provider_api_key";
+type CredentialPurpose = "oauth_tokens" | "oauth_client_credentials" | "pkce_verifier" | "provider_api_key";
 
 function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   return Uint8Array.from(bytes).buffer as ArrayBuffer;
@@ -174,6 +198,41 @@ export class AesGcmCredentialVault {
 
   async deleteApiKey(input: { tenantId: TenantId; integrationId: IntegrationId; provider: string }): Promise<void> {
     await this.store.delete({ ...input, purpose: "provider_api_key" });
+  }
+
+  /** Store OAuth application credentials separately from issued access/refresh tokens. */
+  async storeOAuthClientCredentials(input: {
+    tenantId: TenantId; integrationId: IntegrationId; provider: string; credentials: OAuthClientCredentials;
+  }): Promise<void> {
+    const credentials = validateOAuthClientCredentials(input.credentials);
+    const envelope = await this.encrypt({ ...input, purpose: "oauth_client_credentials" }, JSON.stringify(credentials));
+    await this.store.put({
+      tenantId: input.tenantId, integrationId: input.integrationId, provider: input.provider,
+      purpose: "oauth_client_credentials", envelope,
+    });
+  }
+
+  /** Decrypt OAuth application credentials only inside a server-side callback. */
+  async withOAuthClientCredentials<T>(input: {
+    tenantId: TenantId; integrationId: IntegrationId; provider: string;
+    callback: (credentials: OAuthClientCredentials) => Promise<T>;
+  }): Promise<T> {
+    const identity = {
+      tenantId: input.tenantId, integrationId: input.integrationId,
+      provider: input.provider, purpose: "oauth_client_credentials" as const,
+    };
+    const envelope = await this.store.get(identity);
+    if (!envelope) throw new Error("OAuth client credentials are not connected.");
+    const raw = await this.decrypt(identity, envelope);
+    let parsed: unknown;
+    try { parsed = JSON.parse(raw) as unknown; } catch { throw new Error("Stored OAuth client credentials are invalid."); }
+    return input.callback(validateOAuthClientCredentials(parsed));
+  }
+
+  async deleteOAuthClientCredentials(input: {
+    tenantId: TenantId; integrationId: IntegrationId; provider: string;
+  }): Promise<void> {
+    await this.store.delete({ ...input, purpose: "oauth_client_credentials" });
   }
 
   async storeTokens(input: { tenantId: TenantId; integrationId: IntegrationId; provider: string; tokens: OAuthTokenSet }): Promise<void> {

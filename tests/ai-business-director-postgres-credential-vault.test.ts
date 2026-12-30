@@ -42,10 +42,11 @@ class VaultTestConnection implements SqlConnection {
       return { rows: rows as Row[], rowCount: 1 };
     }
     if (normalized.startsWith("INSERT INTO ai_business_director.integration_credential_envelopes")) {
-      const [tenantId, integrationId, provider, purpose, rawEnvelope, expiresAt] = values as unknown as string[];
+      const [tenantId, integrationId, provider, purpose, rawEnvelope, expiresAt] = values as unknown as [string, string, string, string, unknown, string | null];
       if (tenantId !== this.tenantId) throw new Error("row_level_security_violation");
       const key = [tenantId, integrationId, provider, purpose].join("|");
-      this.rows.set(key, { tenant_id: tenantId, integration_id: integrationId, provider, purpose, envelope: JSON.parse(rawEnvelope), expires_at: expiresAt ?? null });
+      const envelope = typeof rawEnvelope === "string" ? JSON.parse(rawEnvelope) : rawEnvelope;
+      this.rows.set(key, { tenant_id: tenantId, integration_id: integrationId, provider, purpose, envelope, expires_at: expiresAt ?? null });
       return { rows: [], rowCount: 1 };
     }
     if (normalized.startsWith("SELECT envelope FROM ai_business_director.integration_credential_envelopes")) {
@@ -125,6 +126,41 @@ describe("Postgres tenant credential vault boundary", () => {
     await vault.deleteApiKey({ tenantId, integrationId, provider: "openai-compatible" });
     expect(pool.connection.rows.size).toBe(0);
     expect(membership.checks).toBe(3);
+  });
+
+  it("stores OAuth client credentials under their own encrypted purpose", async () => {
+    const pool = new VaultTestPool();
+    const membership = new VaultTestMembership();
+    const uow = new PostgresCredentialWriterUnitOfWork(pool, membership);
+    const vault = new PostgresTenantCredentialVault(uow, context, { keyId: "test-kek-v1", keyBase64 });
+    await vault.storeOAuthClientCredentials({
+      tenantId, integrationId, provider: "google-search-console",
+      credentials: {
+        clientId: "google-client-id",
+        clientSecret: "google-client-secret",
+        refreshToken: "google-refresh-token",
+        scopes: ["https://www.googleapis.com/auth/webmasters.readonly"],
+      },
+    });
+
+    const stored = [...pool.connection.rows.values()][0];
+    expect(stored.purpose).toBe("oauth_client_credentials");
+    expect(JSON.stringify(stored.envelope)).not.toContain("google-client-secret");
+    const result = await vault.withOAuthClientCredentials({
+      tenantId, integrationId, provider: "google-search-console",
+      callback: async credentials => ({
+        clientId: credentials.clientId,
+        refreshToken: credentials.refreshToken,
+        scopes: credentials.scopes,
+      }),
+    });
+    expect(result).toEqual({
+      clientId: "google-client-id",
+      refreshToken: "google-refresh-token",
+      scopes: ["https://www.googleapis.com/auth/webmasters.readonly"],
+    });
+    await vault.deleteOAuthClientCredentials({ tenantId, integrationId, provider: "google-search-console" });
+    expect(pool.connection.rows.size).toBe(0);
   });
 
   it("uses one transaction-bound connection for composite saves and rolls back envelope writes on failure", async () => {

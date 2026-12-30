@@ -37,6 +37,7 @@ migrations=(
   015_integration_credential_envelopes.sql
   016_gigachat_integration_registration.sql
   017_owner_membership_lock.sql
+  018_oauth_client_credentials_purpose.sql
 )
 
 sql_file="$(mktemp)"
