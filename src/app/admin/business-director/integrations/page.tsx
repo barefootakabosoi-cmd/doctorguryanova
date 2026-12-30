@@ -137,6 +137,7 @@ function CredentialCard({ provider }: { provider: typeof providers[number] }) {
           CREDENTIALS_NOT_AVAILABLE: "Секреты ещё не сохранены. Сначала заполните форму.",
           google_property_not_found: "Google OAuth прошёл, но свойство doctorguryanova.ru не найдено в Search Console.",
           yandex_site_not_found: "Токен принят, но подтверждённая площадка doctorguryanova.ru не найдена.",
+          metrika_site_counter_not_found: "Токен работает, но счётчик сайта doctorguryanova.ru не найден в этом аккаунте Метрики.",
         };
         throw new Error(messages[data.error ?? ""] ?? "Сервис не подтвердил доступ. Проверьте токен и его права.");
       }
