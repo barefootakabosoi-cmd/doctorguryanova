@@ -15,7 +15,12 @@ describe("parseGigaChatJsonOutput", () => {
     expect(parseGigaChatJsonOutput('Результат: {"ok":true} Готово.')).toEqual({ ok: true });
   });
 
-  it("rejects content without a JSON object using a safe provider error", () => {
+  it("rejects content without a JSON object using a safe provider error by default", () => {
     expect(() => parseGigaChatJsonOutput("не могу сформировать ответ")).toThrow(ModelProviderError);
+  });
+
+  it("accepts plain text only when conversational fallback is explicitly enabled", () => {
+    expect(parseGigaChatJsonOutput("Ответ директора обычным текстом.", true)).toBe("Ответ директора обычным текстом.");
+    expect(() => parseGigaChatJsonOutput("Ответ директора обычным текстом.")).toThrow(ModelProviderError);
   });
 });

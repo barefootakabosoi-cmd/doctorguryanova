@@ -27,6 +27,7 @@ type Reply = { reply: string };
 
 const replyValidator = {
   parse(value: unknown): Reply {
+    if (typeof value === "string" && value.trim() && value.length <= 12000) return { reply: value.trim() };
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid_reply");
     const reply = (value as Record<string, unknown>).reply;
     if (typeof reply !== "string" || !reply.trim() || reply.length > 12000) throw new Error("invalid_reply");
@@ -302,7 +303,7 @@ export async function POST(request: NextRequest) {
       "Не давай медицинских рекомендаций, не анализируй пациентов, симптомы, диагнозы или медицинские документы.",
       "Не утверждай, что выполнил действие. У тебя нет права публиковать материалы, менять сайт, управлять рекламой, тратить деньги, отправлять сообщения, менять платежи или бронирования.",
       "Любые внешние действия возможны только как отдельное предложение владельцу и требуют отдельного подтверждения.",
-      'Верни только JSON-объект формата {"reply":"текст ответа"}.',
+      'Предпочитай JSON-объект формата {"reply":"текст ответа"}, но обычный текстовый ответ также допустим.',
     ].join("\n");
 
     const untrustedContext = JSON.stringify({
@@ -325,7 +326,7 @@ export async function POST(request: NextRequest) {
           ? new GigaChatModelProvider({
               id: providerId, endpoint, allowedHosts, clientCredentials: apiKey,
               scope: modelSettings.scope,
-              models: [model], currency, estimateCostMinor,
+              models: [model], currency, estimateCostMinor, allowPlainTextOutput: true,
             })
           : new OpenAICompatibleModelProvider({
               id: providerId, endpoint, allowedHosts, apiKey, models: [model], currency, estimateCostMinor,

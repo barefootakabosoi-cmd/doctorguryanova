@@ -13,6 +13,8 @@ export interface GigaChatProviderConfig {
   estimateCostMinor(input: { model: string; inputTokens: number; outputTokens: number }): number;
   fetchImpl?: typeof fetch;
   now?: () => number;
+  /** Allow plain-text completions for conversational tasks; structured workflows keep strict JSON parsing. */
+  allowPlainTextOutput?: boolean;
   onStage?: (stage: "provider_oauth_request" | "provider_oauth_response" | "provider_completion_request" | "provider_completion_response" | "provider_completion_parse" | "provider_completion_json_decode" | "provider_completion_shape_validate" | "provider_completion_content_extract" | "provider_completion_usage_validate" | "provider_completion_model_json_parse" | "provider_completion_cost_estimate" | "provider_completion_response_build" | "provider_completion_usage_build" | "provider_completion_result_build") => void;
 }
 
@@ -78,12 +80,13 @@ async function parseVerificationJson<T>(response: Response, stage: "oauth" | "mo
 }
 
 /** Parse a JSON response from GigaChat, tolerating common Markdown fences or short prose wrappers. */
-export function parseGigaChatJsonOutput(content: string): unknown {
+export function parseGigaChatJsonOutput(content: string, allowPlainText = false): unknown {
   const trimmed = content.trim();
   const unfenced = trimmed.replace(/^\u0060\u0060\u0060(?:json)?\s*/i, "").replace(/\s*\u0060\u0060\u0060$/, "").trim();
   try { return JSON.parse(unfenced) as unknown; } catch { /* Try to isolate a JSON object below. */ }
 
   const start = unfenced.indexOf("{");
+  if (start < 0 && allowPlainText) return unfenced;
   if (start < 0) throw new ModelProviderError({ stage: "completion", safeCode: "invalid_json_output" });
   let depth = 0;
   let inString = false;
@@ -314,7 +317,7 @@ export class GigaChatModelProvider implements ModelProvider {
       throw new ModelProviderError({ stage: "completion", safeCode: "invalid_usage", httpStatus: response.status });
     }
     this.config.onStage?.("provider_completion_model_json_parse");
-    const value = parseGigaChatJsonOutput(content);
+    const value = parseGigaChatJsonOutput(content, this.config.allowPlainTextOutput === true);
     this.config.onStage?.("provider_completion_cost_estimate");
     const costMinor = this.config.estimateCostMinor({
       model: request.model, inputTokens: inputTokens as number, outputTokens: outputTokens as number,
