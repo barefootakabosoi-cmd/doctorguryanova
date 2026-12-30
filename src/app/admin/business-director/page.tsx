@@ -685,7 +685,55 @@ export default function BusinessDirectorPage() {
       if (!response.ok || !Array.isArray(data.checks)) {
         throw new Error("Проверка внешних API не выполнена.");
       }
-      setIntegrationChecks(data.checks);
+
+      // GigaChat credentials are stored in the Neon vault, not in the legacy Vercel env.
+      // Verify OAuth + model catalog only; never submit a generation request here.
+      const gigaResponse = await fetch("/api/admin/business-director/integrations/verify", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: "gigachat" }),
+      });
+      const gigaData = await gigaResponse.json() as { state?: string; error?: string; detail?: string };
+      const gigaCheck: IntegrationCheck = {
+        provider: "gigachat",
+        state: gigaResponse.ok && gigaData.state === "healthy" ? "healthy" : "failed",
+        checkedAt: new Date().toISOString(),
+        ...(gigaData.detail ? { safeCode: "neon_vault_verified" } : { safeCode: gigaData.error ?? "verification_failed" }),
+      };
+
+      // Bring the already-configured Production Metrika token into Neon once, then verify it there.
+      const importResponse = await fetch("/api/admin/business-director/integrations/import-vercel-metrika", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({}),
+      });
+      const importData = await importResponse.json() as { status?: string; error?: string };
+      let metrikaCheck = data.checks.find(item => item.provider === "yandex_metrika");
+      if (importResponse.ok && (importData.status === "stored" || importData.status === "already_connected")) {
+        const verifyResponse = await fetch("/api/admin/business-director/integrations/verify", {
+          method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ provider: "yandex-metrika" }),
+        });
+        const verifyData = await verifyResponse.json() as { state?: string; error?: string };
+        metrikaCheck = {
+          provider: "yandex_metrika",
+          state: verifyResponse.ok && verifyData.state === "healthy" ? "healthy" : "failed",
+          checkedAt: new Date().toISOString(),
+          safeCode: verifyResponse.ok ? "neon_vault_verified" : verifyData.error ?? "verification_failed",
+        };
+      } else if (importData.error) {
+        metrikaCheck = {
+          provider: "yandex_metrika",
+          state: "failed",
+          checkedAt: new Date().toISOString(),
+          safeCode: importData.error,
+        };
+      }
+
+      const checks = data.checks.filter(item => item.provider !== "gigachat" && item.provider !== "yandex_metrika");
+      checks.push(gigaCheck);
+      if (metrikaCheck) checks.push(metrikaCheck);
+      setIntegrationChecks(checks);
     } catch {
       setIntegrationCheckError("Не удалось выполнить проверку. Секреты и ответы провайдеров не раскрываются.");
     } finally {
@@ -736,6 +784,7 @@ export default function BusinessDirectorPage() {
 
   useEffect(() => {
     void refresh();
+    void checkIntegrations();
   }, []);
 
   const connected = status?.status === "connected";
@@ -777,9 +826,9 @@ export default function BusinessDirectorPage() {
         </div>
       </header>
 
+      <BusinessDirectorChat />
       <ModelSettingsPanel />
       <BudgetControlsPanel />
-      <BusinessDirectorChat />
 
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <article className="rounded-2xl border border-sage bg-white p-5 shadow-sm lg:col-span-2">
@@ -837,9 +886,14 @@ export default function BusinessDirectorPage() {
             <h2 className="font-serif text-xl text-pine">Подключение внешних сервисов</h2>
             <p className="mt-1 text-sm text-ink/60">Добавьте токены Яндекс и Google в защищённом хранилище текущего бизнеса.</p>
           </div>
-          <a href="/admin/business-director/integrations" className="rounded-full bg-pine px-5 py-2.5 text-sm text-white transition hover:bg-spruce">
-            Открыть подключение сервисов
-          </a>
+          <div className="flex flex-wrap gap-2">
+            <a href="/admin/business-director/integrations#integration-yandex-webmaster" className="rounded-full border border-pine px-4 py-2 text-sm text-pine transition hover:bg-sage">
+              Ввести токен Вебмастера
+            </a>
+            <a href="/admin/business-director/integrations#integration-yandex-metrika" className="rounded-full bg-pine px-4 py-2 text-sm text-white transition hover:bg-spruce">
+              Подключить Метрику
+            </a>
+          </div>
         </div>
       </section>
 
@@ -849,18 +903,32 @@ export default function BusinessDirectorPage() {
       <section className="space-y-4">
         <div>
           <h2 className="font-serif text-2xl text-pine">Источники данных</h2>
-          <p className="mt-1 text-sm text-ink/60">Наличие ключа или настройки ещё не означает успешное подключение к API.</p>
+          <p className="mt-1 text-sm text-ink/60">Статус показывается только после реальной проверки API или подтверждения подключения в Neon.</p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {sources.map(source => (
-            <article key={source.name} className="rounded-xl border border-sage bg-white p-4">
-              <div className="flex items-start justify-between gap-3">
-                <h3 className="text-sm font-medium text-pine">{source.name}</h3>
-                <span className="shrink-0 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] text-amber-800">Не подтверждено</span>
-              </div>
-              <p className="mt-2 text-xs leading-5 text-ink/55">{source.detail}</p>
-            </article>
-          ))}
+          {sources.map(source => {
+            const provider = source.name === "Яндекс Метрика" ? "yandex-metrika"
+              : source.name === "Яндекс Вебмастер" ? "yandex-webmaster"
+                : source.name === "Google Search Console" ? "google-search-console"
+                  : source.name === "Яндекс Директ" ? "yandex-direct" : null;
+            const apiCheck = source.name === "Яндекс Метрика"
+              ? integrationChecks.find(item => item.provider === "yandex_metrika") : undefined;
+            const saved = provider ? overview?.integrations.find(item => item.provider === provider) : undefined;
+            const healthy = apiCheck?.state === "healthy" || saved?.status === "connected";
+            const failed = apiCheck?.state === "failed" || saved?.status === "degraded";
+            const stateLabel = healthy ? "Подключено" : failed ? "Ошибка проверки" : "Не проверено";
+            return (
+              <article key={source.name} className="rounded-xl border border-sage bg-white p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <h3 className="text-sm font-medium text-pine">{source.name}</h3>
+                  <span className={healthy ? "shrink-0 rounded-full bg-sage px-2.5 py-1 text-[11px] text-pine"
+                    : failed ? "shrink-0 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] text-amber-800"
+                      : "shrink-0 rounded-full bg-porcelain px-2.5 py-1 text-[11px] text-ink/55"}>{stateLabel}</span>
+                </div>
+                <p className="mt-2 text-xs leading-5 text-ink/55">{source.detail}</p>
+              </article>
+            );
+          })}
         </div>
       </section>
 
