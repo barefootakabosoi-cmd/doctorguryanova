@@ -166,4 +166,66 @@ describe("Postgres tenant credential vault boundary", () => {
     expect(pool.connection.statements).toHaveLength(0);
     expect(pool.connection.rows.size).toBe(0);
   });
+
+  it("stores generic integration bundles and OAuth token sets encrypted under the tenant vault", async () => {
+    const pool = new VaultTestPool();
+    const membership = new VaultTestMembership();
+    const vault = new PostgresTenantCredentialVault(
+      new PostgresCredentialWriterUnitOfWork(pool, membership),
+      context,
+      { keyId: "test-kek-v1", keyBase64 },
+    );
+
+    await vault.storeCredentialBundle({
+      tenantId, integrationId, provider: "google_search_console",
+      credentials: {
+        clientId: "google-client-id",
+        clientSecret: "google-client-secret",
+        refreshToken: "google-refresh-token",
+        propertyUrl: "https://example.com/",
+      },
+    });
+    const encryptedBundle = [...pool.connection.rows.values()][0];
+    expect(JSON.stringify(encryptedBundle.envelope)).not.toContain("google-client-secret");
+    const bundle = await vault.withCredentialBundle({
+      tenantId, integrationId, provider: "google_search_console",
+      callback: async credentials => ({ clientId: credentials.clientId, propertyUrl: credentials.propertyUrl }),
+    });
+    expect(bundle).toEqual({ clientId: "google-client-id", propertyUrl: "https://example.com/" });
+
+    await vault.storeTokens({
+      tenantId, integrationId, provider: "yandex_webmaster",
+      tokens: {
+        accessToken: "yandex-access-token",
+        tokenType: "OAuth",
+        grantedScopes: ["webmaster:hostinfo", "webmaster:verify"],
+      },
+    });
+    const tokens = await vault.withTokens({
+      tenantId, integrationId, provider: "yandex_webmaster",
+      callback: async value => ({ tokenType: value.tokenType, scopes: value.grantedScopes }),
+    });
+    expect(tokens).toEqual({ tokenType: "OAuth", scopes: ["webmaster:hostinfo", "webmaster:verify"] });
+    expect([...pool.connection.rows.values()].every(row => !JSON.stringify(row.envelope).includes("yandex-access-token"))).toBe(true);
+
+    await vault.deleteCredentialBundle({ tenantId, integrationId, provider: "google_search_console" });
+    await vault.deleteTokens({ tenantId, integrationId, provider: "yandex_webmaster" });
+    expect(pool.connection.rows.size).toBe(0);
+  });
+
+  it("rejects malformed credential bundles before persistence", async () => {
+    const pool = new VaultTestPool();
+    const membership = new VaultTestMembership();
+    const vault = new PostgresTenantCredentialVault(
+      new PostgresCredentialWriterUnitOfWork(pool, membership),
+      context,
+      { keyId: "test-kek-v1", keyBase64 },
+    );
+    await expect(vault.storeCredentialBundle({
+      tenantId, integrationId, provider: "yandex_direct",
+      credentials: { accessToken: "token", "bad field": "value" },
+    })).rejects.toThrow("credential_bundle_invalid");
+    expect(pool.connection.rows.size).toBe(0);
+  });
+
 });
