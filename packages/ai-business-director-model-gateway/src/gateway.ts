@@ -21,6 +21,7 @@ export interface ModelGatewayConfig {
   currency: string; maxInputChars: number; maxOutputTokens: number;
   /** Optional owner-configured financial ceiling. Undefined means no monetary cap or reservation. */
   maximumCostMinor?: number;
+  onStage?: (stage: "gateway_provider_response_received" | "gateway_usage_validate" | "gateway_budget_settle" | "gateway_output_validate" | "gateway_result_build") => void;
 }
 export type ModelProviderFailureStage = "oauth" | "completion";
 export interface ModelProviderFailureDetails {
@@ -95,6 +96,8 @@ export class ModelGateway {
       if (timeout) clearTimeout(timeout);
     }
 
+    this.config.onStage?.("gateway_provider_response_received");
+    this.config.onStage?.("gateway_usage_validate");
     const usage = response.usage;
     if (!Number.isSafeInteger(usage.inputTokens) || usage.inputTokens < 0 ||
         !Number.isSafeInteger(usage.outputTokens) || usage.outputTokens < 0 ||
@@ -105,6 +108,7 @@ export class ModelGateway {
       throw new ModelGatewayError("invalid_usage");
     }
     if (hasFinancialCap) {
+      this.config.onStage?.("gateway_budget_settle");
       try {
         await this.config.budget.settle(request.tenantId,idempotencyKey,usage.costMinor);
       } catch {
@@ -112,8 +116,10 @@ export class ModelGateway {
         throw new ModelGatewayError("settlement_pending");
       }
     }
+    this.config.onStage?.("gateway_output_validate");
     let value: T;
     try { value = validator.parse(response.value); } catch { throw new ModelGatewayError("invalid_output"); }
+    this.config.onStage?.("gateway_result_build");
     return { value, usage, ...(response.providerRequestId ? { providerRequestId: response.providerRequestId } : {}) };
   }
 }
