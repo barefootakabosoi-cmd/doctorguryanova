@@ -10,9 +10,9 @@ interface YandexHost {
 
 function hostMatches(host: YandexHost, siteUrl: string): boolean {
   try {
-    const expected = new URL(siteUrl).hostname.replace(/^www\\./, "");
+    const expected = new URL(siteUrl).hostname.replace(/^www\./, "");
     const candidate = host.ascii_host_url || host.unicode_host_url || "";
-    return new URL(candidate).hostname.replace(/^www\\./, "") === expected;
+    return new URL(candidate).hostname.replace(/^www\./, "") === expected;
   } catch {
     return false;
   }

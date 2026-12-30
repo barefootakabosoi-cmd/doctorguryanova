@@ -51,7 +51,7 @@ export async function getGoogleSearchConsoleData(
 
   try {
     const accessToken = await getAccessToken(credentials);
-    const expectedHost = new URL(SITE_URL).hostname.replace(/^www\\./, "");
+    const expectedHost = new URL(SITE_URL).hostname.replace(/^www\./, "");
     const allowedProperties = new Set([
       `sc-domain:${expectedHost}`,
       `https://${expectedHost}/`,

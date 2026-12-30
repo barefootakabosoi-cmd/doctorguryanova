@@ -18,6 +18,7 @@ export async function GET(req: NextRequest) {
     const data = await getSeoData(period, undefined, credentialAccess);
     return NextResponse.json(data, { headers: { "Cache-Control": "no-store" } });
   } catch (error: unknown) {
+    if (error instanceof z.ZodError) return NextResponse.json({ error: "INVALID_PERIOD" }, { status: 400 });
     const message = error instanceof Error ? error.message : "";
     const status = message === "BUSINESS_DIRECTOR_OWNER_IDENTITY_REQUIRED" ? 401
       : message === "BUSINESS_DIRECTOR_ACTIVE_OWNER_MEMBERSHIP_REQUIRED" ? 403
