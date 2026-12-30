@@ -50,6 +50,7 @@ export async function POST(request: NextRequest) {
     const entry = findConnectorCatalogEntry("yandex-metrika", connectorCatalog);
     if (!entry) throw new Error("INTEGRATION_CATALOG_ENTRY_MISSING");
 
+    let alreadyConnected = false;
     await unitOfWork.run(context, async (store, connection) => {
       const integrationId = randomUUID();
       const capabilities = entry.capabilities.map(capability => ({
@@ -67,13 +68,14 @@ export async function POST(request: NextRequest) {
          ON CONFLICT (tenant_id,provider,display_name) DO NOTHING`,
         [integrationId, context.tenantId, "yandex-metrika", entry.displayName, JSON.stringify(capabilities)],
       );
-      const selected = await connection.query<{ id: string }>(
-        `SELECT id FROM ai_business_director.integration_instances
+      const selected = await connection.query<{ id: string; status: string }>(
+        `SELECT id, status FROM ai_business_director.integration_instances
          WHERE tenant_id=$1::uuid AND provider=$2 AND display_name=$3 LIMIT 1`,
         [context.tenantId, "yandex-metrika", entry.displayName],
       );
       const selectedIntegration = selected.rows[0];
       if (!selectedIntegration?.id) throw new Error("INTEGRATION_REGISTRATION_FAILED");
+      if (selectedIntegration.status === "connected") { alreadyConnected = true; return; }
       await connection.query(
         `UPDATE ai_business_director.integration_instances
          SET status='disconnected',connected_at=NULL,last_verified_at=NULL,capabilities=$1::jsonb
@@ -94,6 +96,7 @@ export async function POST(request: NextRequest) {
           "Existing Vercel Yandex Metrika OAuth token imported into tenant encrypted vault; verification pending.", correlationId],
       );
     });
+    if (alreadyConnected) return NextResponse.json({ status: "already_connected", provider: "yandex-metrika" }, { headers: noStore });
     return NextResponse.json({ status: "stored", provider: "yandex-metrika", connection: "verification_required" }, { headers: noStore });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
