@@ -40,12 +40,6 @@ function required(name: string): string {
   return value;
 }
 
-function positiveInteger(name: string, maximum: number): number {
-  const value = Number(required(name));
-  if (!Number.isSafeInteger(value) || value <= 0 || value > maximum) throw new Error("CHAT_CONFIGURATION_INVALID");
-  return value;
-}
-
 type ModelSettings = {
   provider: "gigachat" | "proxyapi"; model: string; inputCostPer1kMinor: number;
   outputCostPer1kMinor: number; maximumCostMinor: number; maxInputChars: number;
