@@ -685,7 +685,55 @@ export default function BusinessDirectorPage() {
       if (!response.ok || !Array.isArray(data.checks)) {
         throw new Error("Проверка внешних API не выполнена.");
       }
-      setIntegrationChecks(data.checks);
+
+      // GigaChat credentials are stored in the Neon vault, not in the legacy Vercel env.
+      // Verify OAuth + model catalog only; never submit a generation request here.
+      const gigaResponse = await fetch("/api/admin/business-director/integrations/verify", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: "gigachat" }),
+      });
+      const gigaData = await gigaResponse.json() as { state?: string; error?: string; detail?: string };
+      const gigaCheck: IntegrationCheck = {
+        provider: "gigachat",
+        state: gigaResponse.ok && gigaData.state === "healthy" ? "healthy" : "failed",
+        checkedAt: new Date().toISOString(),
+        ...(gigaData.detail ? { safeCode: "neon_vault_verified" } : { safeCode: gigaData.error ?? "verification_failed" }),
+      };
+
+      // Bring the already-configured Production Metrika token into Neon once, then verify it there.
+      const importResponse = await fetch("/api/admin/business-director/integrations/import-vercel-metrika", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({}),
+      });
+      const importData = await importResponse.json() as { status?: string; error?: string };
+      let metrikaCheck = data.checks.find(item => item.provider === "yandex_metrika");
+      if (importResponse.ok && (importData.status === "stored" || importData.status === "already_connected")) {
+        const verifyResponse = await fetch("/api/admin/business-director/integrations/verify", {
+          method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ provider: "yandex-metrika" }),
+        });
+        const verifyData = await verifyResponse.json() as { state?: string; error?: string };
+        metrikaCheck = {
+          provider: "yandex_metrika",
+          state: verifyResponse.ok && verifyData.state === "healthy" ? "healthy" : "failed",
+          checkedAt: new Date().toISOString(),
+          safeCode: verifyResponse.ok ? "neon_vault_verified" : verifyData.error ?? "verification_failed",
+        };
+      } else if (importData.error) {
+        metrikaCheck = {
+          provider: "yandex_metrika",
+          state: "failed",
+          checkedAt: new Date().toISOString(),
+          safeCode: importData.error,
+        };
+      }
+
+      const checks = data.checks.filter(item => item.provider !== "gigachat" && item.provider !== "yandex_metrika");
+      checks.push(gigaCheck);
+      if (metrikaCheck) checks.push(metrikaCheck);
+      setIntegrationChecks(checks);
     } catch {
       setIntegrationCheckError("Не удалось выполнить проверку. Секреты и ответы провайдеров не раскрываются.");
     } finally {
