@@ -44,7 +44,7 @@ type ModelSettings = {
   provider: "gigachat" | "proxyapi"; model: string; inputCostPer1kMinor: number;
   outputCostPer1kMinor: number; maximumCostMinor: number; maxInputChars: number;
   maxOutputTokens: number; scope: "GIGACHAT_API_PERS" | "GIGACHAT_API_B2B" | "GIGACHAT_API_CORP";
-  monthlyLimitMinor: number; dailyLimitMinor: number; timezone: string;
+  monthlyLimitMinor?: number; dailyLimitMinor?: number; timezone?: string;
 };
 async function loadModelSettings(
   pool: ReturnType<typeof getBusinessDirectorRuntimePool>,
@@ -68,9 +68,14 @@ async function loadModelSettings(
       ? profileObject.aiBudgetSettings as Record<string, unknown> : {};
     const budgetValue = budgetRoot[String(v.provider)];
     const budget = budgetValue && typeof budgetValue === "object" ? budgetValue as Record<string, unknown> : {};
-    if (budget.enabled !== true || !Number.isSafeInteger(budget.monthlyLimitMinor) || Number(budget.monthlyLimitMinor) < 1 ||
+    // Monthly/daily limits are optional. With no owner-configured budget,
+    // generation remains available and is accounted only by provider usage.
+    // If the owner enables a budget, both limits must be valid and consistent.
+    const budgetEnabled = budget.enabled === true;
+    if (budgetEnabled && (
+        !Number.isSafeInteger(budget.monthlyLimitMinor) || Number(budget.monthlyLimitMinor) < 1 ||
         !Number.isSafeInteger(budget.dailyLimitMinor) || Number(budget.dailyLimitMinor) < 1 ||
-        Number(budget.dailyLimitMinor) > Number(budget.monthlyLimitMinor)) {
+        Number(budget.dailyLimitMinor) > Number(budget.monthlyLimitMinor))) {
       throw new Error("DISCOVERY_BUDGET_POLICY_NOT_CONFIGURED");
     }
     if ((v.provider !== "gigachat" && v.provider !== "proxyapi") ||
@@ -83,9 +88,11 @@ async function loadModelSettings(
     await connection.query("COMMIT");
     return {
       ...(v as unknown as Omit<ModelSettings, "monthlyLimitMinor" | "dailyLimitMinor" | "timezone">),
-      monthlyLimitMinor: Number(budget.monthlyLimitMinor),
-      dailyLimitMinor: Number(budget.dailyLimitMinor),
-      timezone: result.rows[0]?.timezone || "UTC",
+      ...(budgetEnabled ? {
+        monthlyLimitMinor: Number(budget.monthlyLimitMinor),
+        dailyLimitMinor: Number(budget.dailyLimitMinor),
+        timezone: result.rows[0]?.timezone || "UTC",
+      } : {}),
     };
   } catch (error) {
     try { await connection.query("ROLLBACK"); } catch {}
@@ -111,7 +118,7 @@ function failure(error: unknown): { code: string; status: number } {
   return { code: "CHAT_REQUEST_FAILED", status: 502 };
 }
 
-/** Owner-only conversational interface. It can read the Business Profile and use the approved, budgeted model gateway.
+/** Owner-only conversational interface. It can read the Business Profile and use the model gateway.
  * It has no tools for publishing, spending, editing the site, bookings, payments, or patient data.
  */
 export async function POST(request: NextRequest) {
@@ -206,11 +213,14 @@ export async function POST(request: NextRequest) {
         Boolean(policy.budgetId) && policy.maxAmount?.currency === businessContext.currency &&
         policy.budgetLimit?.currency === businessContext.currency
       );
-      if (approved.length !== 1) throw new Error("DISCOVERY_BUDGET_POLICY_NOT_CONFIGURED");
+      const budgetEnabled = modelSettings.monthlyLimitMinor !== undefined;
+      if (budgetEnabled && approved.length !== 1) throw new Error("DISCOVERY_BUDGET_POLICY_NOT_CONFIGURED");
       return {
         integrationId: integration.id as import("../../../../../../packages/ai-business-director-core/src/contracts").IntegrationId,
-        budgetId: approved[0].budgetId!,
-        policyId: approved[0].id,
+        ...(budgetEnabled && approved.length === 1 ? {
+          budgetId: approved[0].budgetId!,
+          policyId: approved[0].id,
+        } : {}),
       };
     });
 
@@ -232,16 +242,25 @@ export async function POST(request: NextRequest) {
     const maxInputChars = modelSettings.maxInputChars;
     const maxOutputTokens = modelSettings.maxOutputTokens;
 
-    const budget = new PostgresModelGatewayBudget(context, readUow, {
-      integrationId: configured.integrationId,
-      budgetId: configured.budgetId,
-      policyId: configured.policyId,
-      capability: "model.generate",
-      currency,
-      monthlyLimitMinor: modelSettings.monthlyLimitMinor,
-      dailyLimitMinor: modelSettings.dailyLimitMinor,
-      timezone: modelSettings.timezone,
-    });
+    // Without an explicitly enabled owner budget, do not block the chat.
+    // ModelGateway still enforces the configured per-request maximumCostMinor.
+    const budget = configured.budgetId && configured.policyId &&
+      modelSettings.monthlyLimitMinor !== undefined && modelSettings.dailyLimitMinor !== undefined
+      ? new PostgresModelGatewayBudget(context, readUow, {
+          integrationId: configured.integrationId,
+          budgetId: configured.budgetId,
+          policyId: configured.policyId,
+          capability: "model.generate",
+          currency,
+          monthlyLimitMinor: modelSettings.monthlyLimitMinor,
+          dailyLimitMinor: modelSettings.dailyLimitMinor,
+          timezone: modelSettings.timezone,
+        })
+      : {
+          reserve: async () => true,
+          settle: async () => undefined,
+          release: async () => undefined,
+        };
 
     const trustedInstructions = [
       "Ты — диалоговый AI Business Director, деловой советник владельца бизнеса.",
