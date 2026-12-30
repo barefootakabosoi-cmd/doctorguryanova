@@ -254,7 +254,7 @@ function CredentialCard({ provider }: { provider: typeof providers[number] }) {
         ))}
         </div>
       )}
-      {<div className="mt-4 flex flex-wrap items-center gap-3">
+      <div className="mt-4 flex flex-wrap items-center gap-3">
         <button
           type="button"
           onClick={() => void save()}
@@ -272,7 +272,7 @@ function CredentialCard({ provider }: { provider: typeof providers[number] }) {
           {verifying ? "Проверяем…" : "Проверить подключение"}
         </button>
         <span className="text-xs text-ink/45">Секреты не возвращаются в браузер и не записываются в журнал.</span>
-      </div>}
+      </div>
       {message && <p role="status" className="mt-3 rounded-xl bg-sage px-3 py-2 text-sm text-pine">{message}</p>}
       {error && <p role="alert" className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">{error}</p>}
     </section>
