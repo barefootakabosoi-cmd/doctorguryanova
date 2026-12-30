@@ -57,11 +57,14 @@ const providers: Array<{
 function CredentialCard({ provider }: { provider: typeof providers[number] }) {
   const [form, setForm] = useState<FormState>(empty);
   const [saving, setSaving] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [verified, setVerified] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function save() {
     setSaving(true);
+    setVerified(false);
     setMessage(null);
     setError(null);
     const credentials = provider.kind === "google"
