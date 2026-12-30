@@ -54,8 +54,9 @@ export async function POST(request: NextRequest) {
 
     const allowedWebsiteHosts = required("AI_BD_DISCOVERY_WEBSITE_HOSTS").split(",").map(host => host.trim().toLowerCase()).filter(Boolean);
     const websiteSource = new PublicWebsiteDiscoverySource({ allowedHosts: allowedWebsiteHosts });
-    const websiteUrls = discoveryContext.publicWebsiteUrls.length > 0
-      ? discoveryContext.publicWebsiteUrls
+    const configuredWebsiteUrls = discoveryContext.publicWebsiteUrls ?? [];
+    const websiteUrls = configuredWebsiteUrls.length > 0
+      ? configuredWebsiteUrls
       : allowedWebsiteHosts.map(host => `https://${host}/`);
     const sourceContext = { ...discoveryContext, publicWebsiteUrls: websiteUrls };
     stage = "public_website_collection";
