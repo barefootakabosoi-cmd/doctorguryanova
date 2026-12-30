@@ -7,7 +7,7 @@ describe("parseGigaChatJsonOutput", () => {
   });
 
   it("parses a fenced JSON object", () => {
-    expect(parseGigaChatJsonOutput('```json\\n{"ok":true}\\n```')).toEqual({ ok: true });
+    expect(parseGigaChatJsonOutput('```json\n{"ok":true}\n```')).toEqual({ ok: true });
   });
 
   it("extracts a JSON object surrounded by short prose", () => {
