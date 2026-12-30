@@ -14,6 +14,8 @@ export async function GET(request:NextRequest){
   if(!owner)return NextResponse.json({error:"UNAUTHORIZED"},{status:401,headers:noStore});
   if(request.headers.get("origin") && request.headers.get("origin")!==request.nextUrl.origin)return NextResponse.json({error:"REQUEST_ORIGIN_REJECTED"},{status:403,headers:noStore});
   const provider=request.nextUrl.searchParams.get("provider");
+  const requestedScope=request.nextUrl.searchParams.get("scope");
+  const scope=requestedScope==="GIGACHAT_API_B2B"||requestedScope==="GIGACHAT_API_CORP"?requestedScope:"GIGACHAT_API_PERS";
   if(provider!=="gigachat"&&provider!=="proxyapi")return NextResponse.json({error:"UNSUPPORTED_PROVIDER"},{status:422,headers:noStore});
   const correlationId=request.headers.get("x-correlation-id")?.slice(0,120)||randomUUID();
   try{
@@ -35,7 +37,7 @@ export async function GET(request:NextRequest){
     const models=await vault.withApiKey({tenantId:context.tenantId,integrationId:integration.id,provider,callback:async apiKey=>{
       const signal=AbortSignal.timeout(15000);
       if(provider==="gigachat"){
-        const adapter=new GigaChatModelProvider({id:provider,endpoint:"https://api.giga.chat",allowedHosts:["api.giga.chat"],clientCredentials:apiKey,scope:"GIGACHAT_API_PERS",models:["catalog-check"],currency:"RUB",estimateCostMinor:()=>0});
+        const adapter=new GigaChatModelProvider({id:provider,endpoint:"https://api.giga.chat",allowedHosts:["api.giga.chat"],clientCredentials:apiKey,scope,models:["catalog-check"],currency:"RUB",estimateCostMinor:()=>0});
         return (await adapter.verifyConnection(signal)).modelIds;
       }
       const adapter=new OpenAICompatibleModelProvider({id:provider,endpoint:"https://api.proxyapi.ru/openai/v1",allowedHosts:["api.proxyapi.ru"],apiKey,models:["catalog-check"],currency:"RUB",estimateCostMinor:()=>0});
