@@ -61,7 +61,7 @@ export default function ModelSettingsPanel(){
     {loading?<p className="text-sm text-ink/60">Загружаем…</p>:<>
       <div className="grid gap-3 md:grid-cols-2">
         <label className="block"><span className="mb-1.5 block text-xs text-ink/60">Провайдер</span>
-          <select value={settings.provider} onChange={e=>{update("provider",e.target.value as Settings["provider"]);setModels([]);}} className="w-full rounded-xl border border-sage bg-porcelain px-3 py-2.5 text-sm">
+          <select value={settings.provider} onChange={e=>{update("provider",e.target.value as Settings["provider"]);update("model","");setModels([]);}} className="w-full rounded-xl border border-sage bg-porcelain px-3 py-2.5 text-sm">
             <option value="gigachat">GigaChat</option><option value="proxyapi">ProxyAPI</option>
           </select></label>
         <label className="block"><span className="mb-1.5 block text-xs text-ink/60">Модель (выберите из каталога)</span>
