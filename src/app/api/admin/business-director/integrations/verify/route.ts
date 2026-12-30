@@ -288,6 +288,10 @@ export async function POST(request: NextRequest) {
                   : message === "BUSINESS_DIRECTOR_ACTIVE_OWNER_MEMBERSHIP_REQUIRED" ? "owner_membership_rejected"
                     : message === "BUSINESS_DIRECTOR_TENANT_SELECTION_REQUIRED" ? "tenant_selection_required"
                       : /^gigachat_(?:oauth|models)_[a-z0-9_]{1,48}$/.test(message) ? message
+                      : stage === "provider_api_check" && /^direct_http_[0-9]{3}$/.test(message)
+                    ? message
+                    : stage === "provider_api_check" && /^direct_api_error_[0-9]{1,12}$/.test(message)
+                      ? message
                       : stage === "provider_api_check" && typeof (error as { code?: unknown })?.code === "string" &&
                         /^[A-Z0-9_]{3,64}$/.test((error as { code: string }).code)
                         ? (error as { code: string }).code : "unclassified";
