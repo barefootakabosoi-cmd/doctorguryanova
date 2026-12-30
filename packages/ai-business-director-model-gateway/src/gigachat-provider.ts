@@ -301,9 +301,9 @@ export class GigaChatModelProvider implements ModelProvider {
     const firstChoice = Array.isArray(payload.choices) ? payload.choices[0] : undefined;
     const message = firstChoice && typeof firstChoice === "object" ? firstChoice.message : undefined;
     const content = message && typeof message === "object" ? message.content : undefined;
-    const usage = payload.usage && typeof payload.usage === "object" ? payload.usage : undefined;
-    const inputTokens = usage?.prompt_tokens;
-    const outputTokens = usage?.completion_tokens;
+    const providerUsage = payload.usage && typeof payload.usage === "object" ? payload.usage : undefined;
+    const inputTokens = providerUsage?.prompt_tokens;
+    const outputTokens = providerUsage?.completion_tokens;
     if (typeof content !== "string" || !content.trim()) throw new ModelProviderError({ stage: "completion", safeCode: "empty_output", httpStatus: response.status });
     if (!Number.isSafeInteger(inputTokens) || !Number.isSafeInteger(outputTokens) ||
         (inputTokens as number) < 0 || (outputTokens as number) < 0) {
