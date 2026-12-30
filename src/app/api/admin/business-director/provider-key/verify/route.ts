@@ -115,40 +115,28 @@ export async function POST(request: NextRequest) {
     });
 
     diagnosticStage = "mark_connected";
-    // Mark connected only after OAuth and the read-only model catalog request both succeed.
-    await credentialMembership.assertActiveMembership(context);
-    const connection = await credentialPool.connect();
-    let transactionOpen = false;
-    let discard = false;
-    try {
-      await connection.query("BEGIN");
-      transactionOpen = true;
-      await connection.query("SELECT set_config('app.tenant_id', $1, true)", [context.tenantId]);
-      await credentialMembership.assertActiveMembershipInTransaction(context, connection);
-      const updated = await connection.query(
-        `UPDATE ai_business_director.integration_instances
-         SET status = 'connected', connected_at = COALESCE(connected_at, now()), last_verified_at = now()
-         WHERE id = $1::uuid AND tenant_id = $2::uuid AND provider = $3 AND display_name = $4`,
-        [integration.id, context.tenantId, integration.provider, integration.displayName],
-      );
-      if (updated.rowCount !== 1) throw new Error("DISCOVERY_INTEGRATION_UPDATE_FAILED");
-      await connection.query(
-        `INSERT INTO ai_business_director.audit_events
-          (id, tenant_id, actor_type, actor_id, event_type, entity_type, entity_id, safe_summary, correlation_id, occurred_at)
-         VALUES ($1, $2::uuid, 'owner', $3, 'integration.provider_verified', 'integration', $4, $5, $6, now())`,
-        [randomUUID(), context.tenantId, context.actor.id ?? null, integration.id,
-          `${integration.displayName} authentication and model catalog check succeeded; no model generation was performed.`, correlationId],
-      );
-      await connection.query("COMMIT");
-      transactionOpen = false;
-    } catch (error) {
-      if (transactionOpen) {
-        try { await connection.query("ROLLBACK"); } catch { discard = true; }
-      }
-      throw error;
-    } finally {
-      connection.release(discard);
-    }
+    // Use the credential-writer unit of work so tenant context, RLS, actor
+    // context, transaction lifecycle, and audit permissions match the proven
+    // integration verification path. Do not bypass it with a raw pool client.
+    await new PostgresCredentialWriterUnitOfWork(credentialPool, credentialMembership).run(
+      context,
+      async (_store, connection) => {
+        const updated = await connection.query(
+          `UPDATE ai_business_director.integration_instances
+           SET status = 'connected', connected_at = COALESCE(connected_at, now()), last_verified_at = now()
+           WHERE id = $1::uuid AND tenant_id = $2::uuid AND provider = $3 AND display_name = $4`,
+          [integration.id, context.tenantId, integration.provider, integration.displayName],
+        );
+        if (updated.rowCount !== 1) throw new Error("DISCOVERY_INTEGRATION_UPDATE_FAILED");
+        await connection.query(
+          `INSERT INTO ai_business_director.audit_events
+            (id, tenant_id, actor_type, actor_id, event_type, entity_type, entity_id, safe_summary, correlation_id, occurred_at)
+           VALUES ($1, $2::uuid, 'owner', $3, 'integration.provider_verified', 'integration', $4, $5, $6, now())`,
+          [randomUUID(), context.tenantId, context.actor.id ?? null, integration.id,
+            `${integration.displayName} authentication and model catalog check succeeded; no model generation was performed.`, correlationId],
+        );
+      },
+    );
 
     return NextResponse.json({
       status: "connected",
