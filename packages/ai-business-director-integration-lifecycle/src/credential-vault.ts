@@ -49,13 +49,13 @@ export interface CredentialEnvelopeStore {
     tenantId: TenantId;
     integrationId: IntegrationId;
     provider: string;
-    purpose: "oauth_tokens" | "pkce_verifier" | "provider_api_key";
+    purpose: "oauth_tokens" | "oauth_client_credentials" | "pkce_verifier" | "provider_api_key";
   }): Promise<EncryptedCredentialEnvelope | null>;
   delete(input: {
     tenantId: TenantId;
     integrationId: IntegrationId;
     provider: string;
-    purpose: "oauth_tokens" | "pkce_verifier" | "provider_api_key";
+    purpose: "oauth_tokens" | "oauth_client_credentials" | "pkce_verifier" | "provider_api_key";
   }): Promise<void>;
 }
 
