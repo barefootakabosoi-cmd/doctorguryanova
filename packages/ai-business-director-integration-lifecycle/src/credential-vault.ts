@@ -106,8 +106,8 @@ export class AesGcmCredentialVault {
     envelope: EncryptedCredentialEnvelope,
   ): Promise<string> {
     assertIdentity(input);
-    if (envelope.version !== 1 || envelope.algorithm !== "A256GCM" || envelope.aadVersion !== 1 ||
-        envelope.keyId !== this.configuration.keyId) throw new Error("Unsupported credential envelope or key version.");
+    assertCredentialEnvelope(envelope);
+    if (envelope.keyId !== this.configuration.keyId) throw new Error("Unsupported credential envelope or key version.");
     try {
       const plaintext = await crypto.subtle.decrypt(
         { name: "AES-GCM", iv: toArrayBuffer(base64ToBytes(envelope.iv)), additionalData: toArrayBuffer(aad(input)), tagLength: 128 },
