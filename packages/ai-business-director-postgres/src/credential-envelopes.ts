@@ -38,44 +38,11 @@ export class PostgresCredentialEnvelopeStore implements CredentialEnvelopeStore 
         (input.purpose === "pkce_verifier" && !input.expiresAt)) {
       throw new Error("Invalid tenant-scoped credential envelope identity.");
     }
-    // Serialize through the single application contract, then ask PostgreSQL
-    // to evaluate the exact CHECK predicates against the exact JSONB payload.
-    // This turns a generic SQLSTATE 23514 into field-level, value-free diagnostics.
+    // The shared application contract is the single structural validator.
+    // PostgreSQL's CHECK constraint remains the authoritative persistence guard.
+    // Do not duplicate envelope validation in driver-specific SQL preflight: the
+    // same JSON value is already validated by serializeCredentialEnvelope.
     const serializedEnvelope = serializeCredentialEnvelope(input.envelope);
-    const databaseCheck = await this.connection.query<{
-      object_ok: number | string | boolean; required_fields_ok: number | string | boolean; version_ok: number | string | boolean;
-      algorithm_ok: number | string | boolean; aad_version_ok: number | string | boolean; iv_length_ok: number | string | boolean;
-      ciphertext_length_ok: number | string | boolean; key_id_length_ok: number | string | boolean;
-    }>(
-      `SELECT
-         CASE WHEN jsonb_typeof($1::jsonb) = 'object' THEN 1 ELSE 0 END AS object_ok,
-         CASE WHEN ($1::jsonb ?& ARRAY['version','algorithm','aadVersion','keyId','iv','ciphertext']) THEN 1 ELSE 0 END AS required_fields_ok,
-         CASE WHEN ($1::jsonb->>'version') = '1' THEN 1 ELSE 0 END AS version_ok,
-         CASE WHEN ($1::jsonb->>'algorithm') = 'A256GCM' THEN 1 ELSE 0 END AS algorithm_ok,
-         CASE WHEN ($1::jsonb->>'aadVersion') = '1' THEN 1 ELSE 0 END AS aad_version_ok,
-         CASE WHEN length($1::jsonb->>'iv') BETWEEN 16 AND 32 THEN 1 ELSE 0 END AS iv_length_ok,
-         CASE WHEN length($1::jsonb->>'ciphertext') BETWEEN 24 AND 90000 THEN 1 ELSE 0 END AS ciphertext_length_ok,
-         CASE WHEN length($1::jsonb->>'keyId') BETWEEN 1 AND 64 THEN 1 ELSE 0 END AS key_id_length_ok`,
-      [serializedEnvelope],
-    );
-    const checks = databaseCheck.rows[0];
-    const isPassed = (value: unknown): boolean => value === 1 || value === "1" || value === true || value === "t" || value === "true";
-    const failedFields = checks ? ([
-      ["object", checks.object_ok],
-      ["required_fields", checks.required_fields_ok],
-      ["version", checks.version_ok],
-      ["algorithm", checks.algorithm_ok],
-      ["aadVersion", checks.aad_version_ok],
-      ["iv_length", checks.iv_length_ok],
-      ["ciphertext_length", checks.ciphertext_length_ok],
-      ["keyId_length", checks.key_id_length_ok],
-    ] as const).filter(([, valid]) => !isPassed(valid)).map(([field]) => field) : ["database_preflight"];
-    if (failedFields.length) {
-      const error = new Error("CREDENTIAL_ENVELOPE_VALIDATION_FAILED") as Error & { envelopeValidationFailures: string[] };
-      error.name = "CredentialEnvelopeValidationError";
-      error.envelopeValidationFailures = [...failedFields];
-      throw error;
-    }
     await this.connection.query(
       `INSERT INTO ai_business_director.integration_credential_envelopes
         (tenant_id,integration_id,provider,purpose,envelope,expires_at,updated_at)
