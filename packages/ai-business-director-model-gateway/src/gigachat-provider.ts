@@ -314,7 +314,19 @@ export class GigaChatModelProvider implements ModelProvider {
       throw new ModelProviderError({ stage: "completion", safeCode: "invalid_usage", httpStatus: response.status });
     }
     this.config.onStage?.("provider_completion_model_json_parse");
-    const value = parseGigaChatJsonOutput(content);
+    // Owner chat is conversational: preserve valid plain prose if the model
+    // ignores the JSON-only instruction. Discovery tasks remain strict JSON.
+    const value = request.task === "business_director_conversation"
+      ? (() => {
+          try { return parseGigaChatJsonOutput(content); }
+          catch (error) {
+            if (error instanceof ModelProviderError && error.details.safeCode === "invalid_json_output") {
+              return { reply: content.trim() };
+            }
+            throw error;
+          }
+        })()
+      : parseGigaChatJsonOutput(content);
     this.config.onStage?.("provider_completion_cost_estimate");
     const costMinor = this.config.estimateCostMinor({
       model: request.model, inputTokens: inputTokens as number, outputTokens: outputTokens as number,

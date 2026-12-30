@@ -227,6 +227,7 @@ describe("getConversionsData — UTM attribution", () => {
   });
 
   afterEach(async () => {
+    vi.useRealTimers();
     delete process.env.KV_REST_API_URL;
     delete process.env.KV_REST_API_TOKEN;
     delete process.env.YANDEX_METRIKA_TOKEN;
@@ -683,8 +684,10 @@ describe("getConversionsData — UTM attribution", () => {
   // --- Moscow timezone boundary tests ---
 
   it("boundary: createdAt at Moscow midnight start date is included", async () => {
-    // Fix a reference date so period boundaries are deterministic
-    // We'll use a createdAt that is exactly 2026-12-01T00:00:00+03:00
+    // Freeze the clock so 2026-12-01 is inside the 30-day Moscow period.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-13T12:00:00+03:00"));
+    // Use a createdAt that is exactly 2026-12-01T00:00:00+03:00
     const moscowMidnightStart = new Date("2026-12-01T00:00:00+03:00").toISOString();
     const bookingKeys = ["booking:details:b1"];
     const bookingValues = [
@@ -705,20 +708,16 @@ describe("getConversionsData — UTM attribution", () => {
     });
 
     const { getConversionsData } = await import("../src/lib/marketing/conversions");
-    // Force a known period by manipulating getPeriodInfo
-    // We need to test with a real period — since today is 2026-12-13,
-    // a 30d period would be 2026-11-14 to 2026-12-13.
-    // Our record is 2026-12-01 MSK which is within that range.
     const result = await getConversionsData("30d");
-
-    // If today is 2026-12-13, then 30d period is 2026-11-14 to 2026-12-13.
-    // 2026-12-01 MSK is within that range.
     const yandexRow = result.attribution.rows.find((r) => r.source === "yandex");
     expect(yandexRow).toBeDefined();
     expect(yandexRow!.bookings).toBe(1);
   });
 
   it("boundary: createdAt just before Moscow midnight start date is excluded", async () => {
+    // Freeze the clock to keep the period start at 2026-11-14 in Moscow.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-13T12:00:00+03:00"));
     // 2026-11-13T23:59:59.999+03:00 = 2026-11-13T20:59:59.999Z
     // This is 1ms before the period start (if start is 2026-11-14)
     const justBefore = new Date("2026-11-13T23:59:59.999+03:00").toISOString();
@@ -743,8 +742,6 @@ describe("getConversionsData — UTM attribution", () => {
     const { getConversionsData } = await import("../src/lib/marketing/conversions");
     const result = await getConversionsData("30d");
 
-    // If today is 2026-12-13, 30d period starts 2026-11-14 MSK.
-    // 2026-11-13T23:59:59.999+03:00 is before the start.
     const yandexRow = result.attribution.rows.find((r) => r.source === "yandex");
     expect(yandexRow).toBeUndefined();
   });
