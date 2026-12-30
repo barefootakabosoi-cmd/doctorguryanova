@@ -211,23 +211,16 @@ export async function POST(request: NextRequest) {
         provider,
         callback: async credentials => (await verifyGoogle(credentials)).detail,
       });
-    } else if (provider === "gigachat") {
-      // GigaChat is stored as OAuth client credentials, not as a provider API-key envelope.
-      // Convert the pair to Sber's Authorization Key (Base64(Client ID:Client Secret))
-      // only in memory, then pass it to the existing provider adapter.
-      detail = await vault.withOAuthClientCredentials({
+    } else {
+      // GigaChat's existing provider-key flow stores Sber's Authorization Key
+      // as a provider_api_key envelope. Read it with the matching purpose/AAD.
+      // The GigaChat adapter performs OAuth and the read-only model catalog check.
+      detail = await vault.withApiKey({
         tenantId: context.tenantId,
         integrationId: integration.id,
         provider,
-        callback: async credentials => {
-          const bytes = new TextEncoder().encode(`${credentials.clientId}:${credentials.clientSecret}`);
-          let binary = "";
-          for (const byte of bytes) binary += String.fromCharCode(byte);
-          const authorizationKey = btoa(binary);
-          return (await verifyProvider(provider as Provider, authorizationKey)).detail;
-        },
+        callback: async token => (await verifyProvider(provider as Provider, token)).detail,
       });
-    } else {
       detail = await vault.withApiKey({
         tenantId: context.tenantId,
         integrationId: integration.id,
