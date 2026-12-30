@@ -44,6 +44,7 @@ export async function POST(request: NextRequest) {
     const runtimePool = getBusinessDirectorRuntimePool();
     const runtimeMembership = new PostgresTenantMembershipAuthorizer(runtimePool, owner.subject);
     const context = await runtimeMembership.resolveContext(correlationId);
+    stage = "integration_registration";
     const writerPool = getBusinessDirectorCredentialWriterPool();
     const writerMembership = new PostgresTenantMembershipAuthorizer(writerPool, owner.subject);
     const unitOfWork = new PostgresCredentialWriterUnitOfWork(writerPool, writerMembership);
@@ -78,16 +79,18 @@ export async function POST(request: NextRequest) {
       if (selectedIntegration.status === "connected") { alreadyConnected = true; return; }
       await connection.query(
         `UPDATE ai_business_director.integration_instances
-         SET status='disconnected',connected_at=NULL,last_verified_at=NULL,capabilities=$1::jsonb
-         WHERE id=$2::uuid AND tenant_id=$3::uuid`,
-        [JSON.stringify(capabilities), selectedIntegration.id, context.tenantId],
+         SET status='disconnected',connected_at=NULL,last_verified_at=NULL
+         WHERE id=$1::uuid AND tenant_id=$2::uuid`,
+        [selectedIntegration.id, context.tenantId],
       );
+      stage = "credential_envelope_store";
       await new AesGcmCredentialVault(store, { keyId, keyBase64 }).storeApiKey({
         tenantId: context.tenantId,
         integrationId: selectedIntegration.id as import("../../../../../../../packages/ai-business-director-core/src/contracts").IntegrationId,
         provider: "yandex-metrika",
         apiKey,
       });
+      stage = "audit_write";
       await connection.query(
         `INSERT INTO ai_business_director.audit_events
           (id,tenant_id,actor_type,actor_id,event_type,entity_type,entity_id,safe_summary,correlation_id,occurred_at)
@@ -100,6 +103,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ status: "stored", provider: "yandex-metrika", connection: "verification_required" }, { headers: noStore });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
+    const rawSqlState = error && typeof error === "object" && "code" in error ? String((error as { code?: unknown }).code ?? "") : "";
+    const sqlState = /^[0-9A-Z]{5}$/.test(rawSqlState) ? rawSqlState : undefined;
     const status = message === "BUSINESS_DIRECTOR_ACTIVE_OWNER_MEMBERSHIP_REQUIRED" ? 403
       : message === "BUSINESS_DIRECTOR_TENANT_SELECTION_REQUIRED" ? 409 : 503;
     const code = message === "BUSINESS_DIRECTOR_ACTIVE_OWNER_MEMBERSHIP_REQUIRED" ? "OWNER_MEMBERSHIP_REQUIRED"
@@ -107,8 +112,9 @@ export async function POST(request: NextRequest) {
         : message === "credential_vault_tenant_authorization_failed" ? "CREDENTIAL_WRITER_AUTHORIZATION_FAILED"
           : "VERCEL_METRIKA_IMPORT_FAILED";
     console.error("[business-director] Vercel Metrika credential import failed", {
-      code, errorName: error instanceof Error ? error.name.slice(0, 80) : "NonErrorThrown", correlationId,
+      code, stage, ...(sqlState ? { sqlState } : {}),
+      errorName: error instanceof Error ? error.name.slice(0, 80) : "NonErrorThrown", correlationId,
     });
-    return NextResponse.json({ error: code }, { status, headers: noStore });
+    return NextResponse.json({ error: code, stage }, { status, headers: noStore });
   }
 }
