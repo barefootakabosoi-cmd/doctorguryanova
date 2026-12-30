@@ -1,7 +1,7 @@
 import type { IntegrationId, TenantId } from "../../ai-business-director-core/src/contracts";
-import type {
-  CredentialEnvelopeStore, EncryptedCredentialEnvelope,
-} from "../../ai-business-director-integration-lifecycle/src/credential-vault";
+import type { CredentialEnvelopeStore } from "../../ai-business-director-integration-lifecycle/src/credential-vault";
+import { serializeCredentialEnvelope } from "../../ai-business-director-integration-lifecycle/src/credential-envelope-contract";
+import type { EncryptedCredentialEnvelope } from "../../ai-business-director-integration-lifecycle/src/credential-envelope-contract";
 import type { SqlConnection } from "./sql";
 
 type Row = Record<string, unknown>;
@@ -43,25 +43,37 @@ export class PostgresCredentialEnvelopeStore implements CredentialEnvelopeStore 
         (input.purpose === "pkce_verifier" && !input.expiresAt)) {
       throw new Error("Invalid tenant-scoped credential envelope identity.");
     }
-    const serializedEnvelope = JSON.stringify(input.envelope);
-    // Validate the envelope shape locally before attempting persistence. The
-    // database CHECK constraint remains the authoritative final guard. Avoid
-    // a duplicate SQL preflight: driver-specific row metadata must not decide
-    // whether an otherwise valid encrypted envelope can be stored.
-    const parsedEnvelope: unknown = JSON.parse(serializedEnvelope);
-    const isObject = parsedEnvelope !== null && typeof parsedEnvelope === "object" && !Array.isArray(parsedEnvelope);
-    const envelope = isObject ? parsedEnvelope as Record<string, unknown> : {};
-    const failedFields = ([
-      ["object", isObject],
-      ["required_fields", ["version", "algorithm", "aadVersion", "keyId", "iv", "ciphertext"]
-        .every(field => Object.prototype.hasOwnProperty.call(envelope, field))],
-      ["version", envelope.version === 1],
-      ["algorithm", envelope.algorithm === "A256GCM"],
-      ["aadVersion", envelope.aadVersion === 1],
-      ["iv_length", typeof envelope.iv === "string" && envelope.iv.length >= 16 && envelope.iv.length <= 32],
-      ["ciphertext_length", typeof envelope.ciphertext === "string" && envelope.ciphertext.length >= 24 && envelope.ciphertext.length <= 90000],
-      ["keyId_length", typeof envelope.keyId === "string" && envelope.keyId.length >= 1 && envelope.keyId.length <= 64],
-    ] as const).filter(([, valid]) => !valid).map(([field]) => field);
+    // Serialize through the single application contract, then ask PostgreSQL
+    // to evaluate the exact CHECK predicates against the exact JSONB payload.
+    // This turns a generic SQLSTATE 23514 into field-level, value-free diagnostics.
+    const serializedEnvelope = serializeCredentialEnvelope(input.envelope);
+    const databaseCheck = await this.connection.query<{
+      object_ok: boolean; required_fields_ok: boolean; version_ok: boolean;
+      algorithm_ok: boolean; aad_version_ok: boolean; iv_length_ok: boolean;
+      ciphertext_length_ok: boolean; key_id_length_ok: boolean;
+    }>(
+      `SELECT
+         jsonb_typeof($1::jsonb) = 'object' AS object_ok,
+         ($1::jsonb ?& ARRAY['version','algorithm','aadVersion','keyId','iv','ciphertext']) AS required_fields_ok,
+         ($1::jsonb->>'version') = '1' AS version_ok,
+         ($1::jsonb->>'algorithm') = 'A256GCM' AS algorithm_ok,
+         ($1::jsonb->>'aadVersion') = '1' AS aad_version_ok,
+         length($1::jsonb->>'iv') BETWEEN 16 AND 32 AS iv_length_ok,
+         length($1::jsonb->>'ciphertext') BETWEEN 24 AND 90000 AS ciphertext_length_ok,
+         length($1::jsonb->>'keyId') BETWEEN 1 AND 64 AS key_id_length_ok`,
+      [serializedEnvelope],
+    );
+    const checks = databaseCheck.rows[0];
+    const failedFields = checks ? ([
+      ["object", checks.object_ok],
+      ["required_fields", checks.required_fields_ok],
+      ["version", checks.version_ok],
+      ["algorithm", checks.algorithm_ok],
+      ["aadVersion", checks.aad_version_ok],
+      ["iv_length", checks.iv_length_ok],
+      ["ciphertext_length", checks.ciphertext_length_ok],
+      ["keyId_length", checks.key_id_length_ok],
+    ] as const).filter(([, valid]) => valid !== true).map(([field]) => field) : ["database_preflight"];
     if (failedFields.length) {
       const error = new Error("CREDENTIAL_ENVELOPE_VALIDATION_FAILED") as Error & { envelopeValidationFailures: string[] };
       error.name = "CredentialEnvelopeValidationError";
