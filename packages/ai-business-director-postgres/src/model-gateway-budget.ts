@@ -35,6 +35,9 @@ export class PostgresModelGatewayBudget implements ModelBudget {
       policyId: string;
       capability: string;
       currency: string;
+      monthlyLimitMinor?: number;
+      dailyLimitMinor?: number;
+      timezone?: string;
     },
   ) {
     if (context.actor.type !== "owner" ||
@@ -42,7 +45,9 @@ export class PostgresModelGatewayBudget implements ModelBudget {
         !configuration.integrationId ||
         !configuration.budgetId ||
         !configuration.policyId ||
-        !configuration.capability) {
+        !configuration.capability ||
+        (configuration.monthlyLimitMinor !== undefined && (!Number.isSafeInteger(configuration.monthlyLimitMinor) || configuration.monthlyLimitMinor <= 0)) ||
+        (configuration.dailyLimitMinor !== undefined && (!Number.isSafeInteger(configuration.dailyLimitMinor) || configuration.dailyLimitMinor <= 0))) {
       throw new Error("invalid_model_gateway_budget_configuration");
     }
   }
@@ -78,6 +83,34 @@ export class PostgresModelGatewayBudget implements ModelBudget {
       // "never" is the owner's explicit standing approval for model calls
       // inside this integration's hard per-action and cumulative budget caps.
       if (!policy) return false;
+
+      // Serialize requests sharing this provider budget and enforce both
+      // monthly and rolling-24-hour caps before calling the provider.
+      if (this.configuration.monthlyLimitMinor !== undefined && this.configuration.dailyLimitMinor !== undefined) {
+        const timezone = this.configuration.timezone || "UTC";
+        await connection.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+          this.context.tenantId + ":model-budget:" + this.configuration.budgetId,
+        ]);
+        await connection.query("SELECT id FROM budgets WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
+          [tenantId, this.configuration.budgetId]);
+        const settled = await connection.query<{monthly_minor:string|number;daily_minor:string|number}>(
+          "SELECT COALESCE(SUM(amount_minor) FILTER (WHERE entry_type='settle' AND created_at >= (date_trunc('month', now() AT TIME ZONE $3) AT TIME ZONE $3)),0) AS monthly_minor, " +
+          "COALESCE(SUM(amount_minor) FILTER (WHERE entry_type='settle' AND created_at >= now()-interval '24 hours'),0) AS daily_minor " +
+          "FROM budget_ledger WHERE tenant_id=$1 AND budget_id=$2",
+          [tenantId, this.configuration.budgetId, timezone],
+        );
+        const reserved = await connection.query<{monthly_minor:string|number;daily_minor:string|number}>(
+          "SELECT COALESCE(SUM(amount_minor) FILTER (WHERE created_at >= (date_trunc('month', now() AT TIME ZONE $3) AT TIME ZONE $3)),0) AS monthly_minor, " +
+          "COALESCE(SUM(amount_minor) FILTER (WHERE created_at >= now()-interval '24 hours'),0) AS daily_minor " +
+          "FROM budget_reservations WHERE tenant_id=$1 AND budget_id=$2 AND status='reserved'",
+          [tenantId, this.configuration.budgetId, timezone],
+        );
+        const monthlyCommitted = Number(settled.rows[0]?.monthly_minor ?? 0) + Number(reserved.rows[0]?.monthly_minor ?? 0);
+        const dailyCommitted = Number(settled.rows[0]?.daily_minor ?? 0) + Number(reserved.rows[0]?.daily_minor ?? 0);
+        if (!Number.isSafeInteger(monthlyCommitted) || !Number.isSafeInteger(dailyCommitted) ||
+            monthlyCommitted + amountMinor > this.configuration.monthlyLimitMinor ||
+            dailyCommitted + amountMinor > this.configuration.dailyLimitMinor) return false;
+      }
 
       const fingerprint = createHash("sha256").update(JSON.stringify({
         tenantId, integrationId: this.configuration.integrationId,
