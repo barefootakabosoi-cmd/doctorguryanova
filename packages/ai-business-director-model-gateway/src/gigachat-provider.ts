@@ -233,7 +233,6 @@ export class GigaChatModelProvider implements ModelProvider {
         model: request.model,
         temperature: 0,
         max_tokens: request.maxOutputTokens,
-        response_format: { type: "json_object" },
         messages: [
           { role: "system", content: request.trustedInstructions },
           { role: "user", content: JSON.stringify({
