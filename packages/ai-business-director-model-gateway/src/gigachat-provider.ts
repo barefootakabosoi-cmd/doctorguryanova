@@ -72,7 +72,7 @@ async function parseVerificationJson<T>(response: Response, stage: "oauth" | "mo
   try {
     return await response.json() as T;
   } catch {
-    throw new Error(stage === "oauth" ? "gigachat_oauth_invalid_response" : "gigachat_models_invalid_response");
+    throw new ModelProviderError({ stage, safeCode: "invalid_json_response" });
   }
 }
 
@@ -151,7 +151,7 @@ export class GigaChatModelProvider implements ModelProvider {
       // Normalize padding/encoding while preserving the decoded credential pair.
       return btoa(decodedText);
     } catch {
-      throw new Error("gigachat_credentials_invalid");
+      throw new ModelProviderError({ stage: "oauth", safeCode: "credentials_invalid" });
     }
   }
 
@@ -177,7 +177,7 @@ export class GigaChatModelProvider implements ModelProvider {
       const payload = await parseVerificationJson<TokenResponse>(response, "oauth");
       if (typeof payload.access_token !== "string" || !payload.access_token ||
           (payload.expires_at !== undefined && (!Number.isSafeInteger(payload.expires_at) || (payload.expires_at as number) <= this.now()))) {
-        throw new Error("gigachat_oauth_invalid_response");
+        throw new ModelProviderError({ stage: "oauth", safeCode: "invalid_token_response" });
       }
       this.accessToken = payload.access_token;
       this.tokenExpiresAt = typeof payload.expires_at === "number"
@@ -215,7 +215,7 @@ export class GigaChatModelProvider implements ModelProvider {
   }
 
   async generate<T>(request: ModelRequest, signal: AbortSignal): Promise<ModelResponse<T>> {
-    if (!this.models.includes(request.model)) throw new Error("model_not_supported");
+    if (!this.models.includes(request.model)) throw new ModelProviderError({ stage: "completion", safeCode: "model_not_supported" });
     const token = await this.getAccessToken(signal);
     const url = new URL("chat/completions", this.endpoint.toString().replace(/\/$/, "") + "/");
     let response: Response;
@@ -260,17 +260,17 @@ export class GigaChatModelProvider implements ModelProvider {
     const content = payload.choices?.[0]?.message?.content;
     const inputTokens = payload.usage?.prompt_tokens;
     const outputTokens = payload.usage?.completion_tokens;
-    if (typeof content !== "string" || !content.trim()) throw new Error("gigachat_empty_output");
+    if (typeof content !== "string" || !content.trim()) throw new ModelProviderError({ stage: "completion", safeCode: "empty_output", httpStatus: response.status });
     if (!Number.isSafeInteger(inputTokens) || !Number.isSafeInteger(outputTokens) ||
         (inputTokens as number) < 0 || (outputTokens as number) < 0) {
-      throw new Error("gigachat_invalid_usage");
+      throw new ModelProviderError({ stage: "completion", safeCode: "invalid_usage", httpStatus: response.status });
     }
     let value: unknown;
-    try { value = JSON.parse(content); } catch { throw new Error("gigachat_invalid_json"); }
+    try { value = JSON.parse(content); } catch { throw new ModelProviderError({ stage: "completion", safeCode: "invalid_json_output", httpStatus: response.status }); }
     const costMinor = this.config.estimateCostMinor({
       model: request.model, inputTokens: inputTokens as number, outputTokens: outputTokens as number,
     });
-    if (!Number.isSafeInteger(costMinor) || costMinor < 0) throw new Error("gigachat_invalid_cost");
+    if (!Number.isSafeInteger(costMinor) || costMinor < 0) throw new ModelProviderError({ stage: "completion", safeCode: "invalid_cost_estimate" });
     const usage: ModelUsage = {
       inputTokens: inputTokens as number,
       outputTokens: outputTokens as number,
