@@ -6,7 +6,8 @@ interface MetrikaConfig {
   counterId: string;
 }
 
-function getConfig(): MetrikaConfig | null {
+function getConfig(override?: MetrikaConfig | null): MetrikaConfig | null {
+  if (override !== undefined) return override;
   const token = process.env.YANDEX_METRIKA_TOKEN;
   const counterId = process.env.YANDEX_METRIKA_COUNTER_ID;
   if (!token || !counterId) return null;
@@ -26,8 +27,9 @@ async function fetchMetrika<T>(
   path: string,
   params: Record<string, string>,
   signal?: AbortSignal,
+  configOverride?: MetrikaConfig | null,
 ): Promise<{ data: T | null; error?: string }> {
-  const cfg = getConfig();
+  const cfg = getConfig(configOverride);
   if (!cfg) return { data: null, error: "not-configured" };
 
   const url = new URL(`https://api-metrika.yandex.net/${path}`);
