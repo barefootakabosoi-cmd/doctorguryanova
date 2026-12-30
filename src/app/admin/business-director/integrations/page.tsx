@@ -133,6 +133,11 @@ function CredentialCard({ provider }: { provider: typeof providers[number] }) {
         body: JSON.stringify({}),
       });
       const data = await response.json() as { status?: string; error?: string };
+      if (response.ok && data.status === "already_connected") {
+        setVerified(true);
+        setMessage("Метрика уже подключена в защищённом хранилище этого бизнеса. Существующий токен не перезаписывали.");
+        return;
+      }
       if (!response.ok || data.status !== "stored") {
         const messages: Record<string, string> = {
           VERCEL_METRIKA_TOKEN_MISSING: "В Production Vercel не найден YANDEX_METRIKA_TOKEN.",
