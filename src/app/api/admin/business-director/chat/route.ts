@@ -149,6 +149,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "REQUEST_ORIGIN_REJECTED" }, { status: 403, headers: { "Cache-Control": "no-store" } });
   }
 
+  let stage = "request_parse";
   try {
     const body = await request.json() as { messages?: unknown };
     if (!Array.isArray(body.messages) || body.messages.length < 1 || body.messages.length > 20) {
@@ -183,12 +184,16 @@ export async function POST(request: NextRequest) {
     }
 
     const correlationId = request.headers.get("x-correlation-id")?.slice(0, 120) || randomUUID();
+    stage = "owner_context";
     const runtimePool = getBusinessDirectorRuntimePool();
     const membership = new PostgresTenantMembershipAuthorizer(runtimePool, owner.subject);
     const context = await membership.resolveContext(correlationId);
+    stage = "membership_check";
     const readUow = new PostgresTenantUnitOfWork(runtimePool, membership, createPostgresTenantRepositoryFactory());
+    stage = "profile_read";
     const profileRecord = await readUow.run(context, repositories => repositories.profiles.get(context));
     if (!profileRecord || profileRecord.tenantId !== context.tenantId) throw new Error("business_profile_not_found");
+    stage = "business_profile_validation";
     let businessContext: ReturnType<typeof businessProfileToDiscoveryContext>;
     let profileIncomplete = false;
     try {
@@ -213,8 +218,10 @@ export async function POST(request: NextRequest) {
       };
     }
 
+    stage = "model_settings_read";
     const modelSettings = await loadModelSettings(runtimePool, membership, context);
     const providerId = modelSettings.provider;
+    stage = "integration_policy_lookup";
     const configured = await readUow.run(context, async repositories => {
       const integrations = await repositories.integrations.list(context);
       const matching = integrations.filter(item =>
@@ -243,6 +250,7 @@ export async function POST(request: NextRequest) {
       };
     });
 
+    stage = "credential_vault_setup";
     const credentialPool = getBusinessDirectorCredentialWriterPool();
     const credentialMembership = new PostgresTenantMembershipAuthorizer(credentialPool, owner.subject);
     const credentialUow = new PostgresCredentialWriterUnitOfWork(credentialPool, credentialMembership);
@@ -302,11 +310,13 @@ export async function POST(request: NextRequest) {
       currentRequest: conversation[conversation.length - 1].content,
     });
 
+    stage = "credential_vault_read";
     const result = await vault.withApiKey({
       tenantId: context.tenantId,
       integrationId: configured.integrationId,
       provider: providerId,
       callback: async (apiKey) => {
+        stage = "provider_request";
         const estimateCostMinor = ({ inputTokens, outputTokens }: { model: string; inputTokens: number; outputTokens: number }) =>
           Math.ceil((inputTokens * inputRate + outputTokens * outputRate) / 1000);
         const provider = providerId === "gigachat"
@@ -323,6 +333,7 @@ export async function POST(request: NextRequest) {
           maxInputChars, maxOutputTokens,
           ...(maximumCostMinor !== undefined ? { maximumCostMinor } : {}),
         });
+        stage = "model_generation";
         const generated = await gateway.generate<Reply>({
           tenantId: context.tenantId,
           task: "business_director_conversation",
@@ -339,7 +350,18 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ reply: result.reply }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
+    const diagnosticId = randomUUID();
     const result = failure(error);
-    return NextResponse.json({ error: result.code }, { status: result.status, headers: { "Cache-Control": "no-store" } });
+    console.error(JSON.stringify({
+      event: "business_director_chat_failed",
+      diagnosticId,
+      stage,
+      code: result.code,
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    }));
+    return NextResponse.json({ error: result.code, diagnosticId }, {
+      status: result.status,
+      headers: { "Cache-Control": "no-store" },
+    });
   }
 }
