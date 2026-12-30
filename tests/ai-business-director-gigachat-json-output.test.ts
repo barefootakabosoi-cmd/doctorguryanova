@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ModelProviderError, parseGigaChatJsonOutput } from "../packages/ai-business-director-model-gateway/src/gigachat-provider";
+import { ModelProviderError } from "../packages/ai-business-director-model-gateway/src/gateway";
+import { parseGigaChatJsonOutput } from "../packages/ai-business-director-model-gateway/src/gigachat-provider";
 
 describe("parseGigaChatJsonOutput", () => {
   it("parses a plain JSON object", () => {
