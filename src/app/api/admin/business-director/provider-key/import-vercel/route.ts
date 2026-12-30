@@ -71,6 +71,7 @@ export async function POST(request: NextRequest) {
     const writerMembership = new PostgresTenantMembershipAuthorizer(writerPool, owner.subject);
     const unitOfWork = new PostgresCredentialWriterUnitOfWork(writerPool, writerMembership);
 
+    let alreadyConnected = false;
     await unitOfWork.run(context, async (store, connection) => {
       const provider = "gigachat";
       const displayName = "GigaChat";
@@ -91,8 +92,8 @@ export async function POST(request: NextRequest) {
         [randomUUID(), context.tenantId, provider, displayName, JSON.stringify(initialCapabilities)],
       );
 
-      const selected = await connection.query<{ id: string; capabilities: unknown }>(
-        `SELECT id, capabilities FROM ai_business_director.integration_instances
+      const selected = await connection.query<{ id: string; capabilities: unknown; status: string }>(
+        `SELECT id, capabilities, status FROM ai_business_director.integration_instances
          WHERE tenant_id = $1::uuid AND provider = $2 AND display_name = $3 LIMIT 1`,
         [context.tenantId, provider, displayName],
       );
@@ -131,6 +132,7 @@ export async function POST(request: NextRequest) {
       );
     });
 
+    if (alreadyConnected) return NextResponse.json({ status: "already_connected", provider: "gigachat", providerName: "GigaChat" }, { headers: noStore });
     return NextResponse.json({
       status: "stored",
       provider: "gigachat",
