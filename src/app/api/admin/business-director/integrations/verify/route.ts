@@ -46,7 +46,11 @@ async function yandexJson<T>(url: string, token: string): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-async function verifyProvider(provider: Provider, token: string): Promise<{ safeCode?: string; detail: string }> {
+async function verifyProvider(
+  provider: Provider,
+  token: string,
+  onGigaChatStage?: (stage: "provider_oauth" | "provider_models") => void,
+): Promise<{ safeCode?: string; detail: string }> {
   if (provider === "gigachat") {
     const scope: "GIGACHAT_API_PERS" | "GIGACHAT_API_B2B" | "GIGACHAT_API_CORP" =
       process.env.GIGACHAT_SCOPE === "GIGACHAT_API_B2B" || process.env.GIGACHAT_SCOPE === "GIGACHAT_API_CORP"
@@ -55,7 +59,7 @@ async function verifyProvider(provider: Provider, token: string): Promise<{ safe
       id: "gigachat", endpoint: "https://api.giga.chat", allowedHosts: ["api.giga.chat"],
       clientCredentials: token, scope, models: ["connection-check"], currency: "RUB", estimateCostMinor: () => 0,
     });
-    const catalog = await adapter.verifyConnection(AbortSignal.timeout(15_000));
+    const catalog = await adapter.verifyConnection(AbortSignal.timeout(15_000), onGigaChatStage);
     return { detail: `GigaChat OAuth и каталог моделей доступны; найдено моделей: ${catalog.modelIds.length}. Генерация не запускалась.` };
   }
   if (provider === "proxyapi") {
@@ -219,7 +223,11 @@ export async function POST(request: NextRequest) {
         tenantId: context.tenantId,
         integrationId: integration.id,
         provider,
-        callback: async token => (await verifyProvider(provider as Provider, token)).detail,
+        callback: async token => (await verifyProvider(
+          provider as Provider,
+          token,
+          nextStage => { stage = nextStage; },
+        )).detail,
       }, nextStage => { stage = nextStage; });
     }
 
@@ -279,6 +287,7 @@ export async function POST(request: NextRequest) {
                 : databaseCode === "08000" || databaseCode === "08003" || databaseCode === "08006" ? "credential_database_connection_failed"
                   : message === "BUSINESS_DIRECTOR_ACTIVE_OWNER_MEMBERSHIP_REQUIRED" ? "owner_membership_rejected"
                     : message === "BUSINESS_DIRECTOR_TENANT_SELECTION_REQUIRED" ? "tenant_selection_required"
+                      : /^gigachat_(?:oauth|models)_[a-z0-9_]{1,48}$/.test(message) ? message
                       : stage === "provider_api_check" && typeof (error as { code?: unknown })?.code === "string" &&
                         /^[A-Z0-9_]{3,64}$/.test((error as { code: string }).code)
                         ? (error as { code: string }).code : "unclassified";
