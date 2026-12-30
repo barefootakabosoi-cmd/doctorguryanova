@@ -22,8 +22,26 @@ export interface ModelGatewayConfig {
   /** Optional owner-configured financial ceiling. Undefined means no monetary cap or reservation. */
   maximumCostMinor?: number;
 }
+export type ModelProviderFailureStage = "oauth" | "completion";
+export interface ModelProviderFailureDetails {
+  stage: ModelProviderFailureStage;
+  safeCode: string;
+  httpStatus?: number;
+}
+
+/** Safe, structured provider failure. Never stores response bodies, credentials, or prompts. */
+export class ModelProviderError extends Error {
+  constructor(readonly details: ModelProviderFailureDetails) {
+    super("model_provider_request_failed");
+    this.name = "ModelProviderError";
+  }
+}
+
 export class ModelGatewayError extends Error {
-  constructor(readonly code: "model_not_allowed" | "input_too_large" | "budget_denied" | "timeout" | "provider_failed" | "invalid_output" | "invalid_usage" | "settlement_pending") {
+  constructor(
+    readonly code: "model_not_allowed" | "input_too_large" | "budget_denied" | "timeout" | "provider_failed" | "invalid_output" | "invalid_usage" | "settlement_pending",
+    readonly providerFailure?: ModelProviderFailureDetails,
+  ) {
     super(code); this.name = "ModelGatewayError";
   }
 }
@@ -71,6 +89,7 @@ export class ModelGateway {
     } catch (error) {
       // Provider outcome may be ambiguous: keep any reservation for reconciliation.
       if (error instanceof ModelGatewayError && error.code === "timeout") throw error;
+      if (error instanceof ModelProviderError) throw new ModelGatewayError("provider_failed", error.details);
       throw new ModelGatewayError("provider_failed");
     } finally {
       if (timeout) clearTimeout(timeout);
