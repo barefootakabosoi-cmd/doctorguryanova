@@ -26,8 +26,6 @@ function parseSettings(value: unknown): Settings {
   if ((v.provider !== "gigachat" && v.provider !== "proxyapi") ||
       typeof v.model !== "string" || !/^[a-zA-Z0-9._:-]{1,200}$/.test(v.model) ||
       !["GIGACHAT_API_PERS","GIGACHAT_API_B2B","GIGACHAT_API_CORP"].includes(String(v.scope))) return defaults;
-  // Preserve bounded technical context settings from older profiles, but never
-  // require token prices or financial caps to select and save a model.
   const maxInputChars = Number.isSafeInteger(v.maxInputChars) && Number(v.maxInputChars) > 0 && Number(v.maxInputChars) <= DEFAULT_MAX_INPUT_CHARS
     ? Number(v.maxInputChars) : DEFAULT_MAX_INPUT_CHARS;
   const maxOutputTokens = Number.isSafeInteger(v.maxOutputTokens) && Number(v.maxOutputTokens) > 0 && Number(v.maxOutputTokens) <= 4000
@@ -41,6 +39,13 @@ async function ownerContext(request: NextRequest) {
   const membership = new PostgresTenantMembershipAuthorizer(pool, owner.subject);
   const context = await membership.resolveContext(request.headers.get("x-correlation-id")?.slice(0,120) || randomUUID());
   return { pool, membership, context };
+}
+function safeErrorFields(error: unknown) {
+  const value = error && typeof error === "object" ? error as Record<string, unknown> : {};
+  const code = typeof value.code === "string" && /^[A-Z0-9_]{1,32}$/.test(value.code) ? value.code : undefined;
+  const constraint = typeof value.constraint === "string" && /^[a-zA-Z0-9_.-]{1,100}$/.test(value.constraint) ? value.constraint : undefined;
+  const table = typeof value.table === "string" && /^[a-zA-Z0-9_.-]{1,100}$/.test(value.table) ? value.table : undefined;
+  return { errorName: error instanceof Error ? error.name : "UnknownError", ...(code ? { databaseCode: code } : {}), ...(constraint ? { constraint } : {}), ...(table ? { table } : {}) };
 }
 export async function GET(request: NextRequest) {
   try {
@@ -70,31 +75,42 @@ export async function GET(request: NextRequest) {
 export async function PUT(request: NextRequest) {
   if (!getBusinessDirectorOwnerIdentity(request)) return NextResponse.json({error:"UNAUTHORIZED"},{status:401,headers:noStore});
   if (request.headers.get("origin") !== request.nextUrl.origin) return NextResponse.json({error:"REQUEST_ORIGIN_REJECTED"},{status:403,headers:noStore});
+  const diagnosticId = randomUUID();
+  let stage = "request_parse";
   try {
     const body = await request.json() as Record<string,unknown>;
     const settings = parseSettings(body.settings);
     if (!settings.model || !Number.isSafeInteger(body.expectedVersion) || Number(body.expectedVersion) < 1) {
       return NextResponse.json({error:"INVALID_MODEL_SETTINGS"},{status:422,headers:noStore});
     }
+    stage = "owner_context";
     const { pool, membership, context } = await ownerContext(request);
     if (context.actor.type !== "owner") return NextResponse.json({error:"OWNER_REQUIRED"},{status:403,headers:noStore});
+    stage = "database_connect";
     const connection = await pool.connect();
     try {
+      stage = "transaction_begin";
       await connection.query("BEGIN");
+      stage = "tenant_context";
       await connection.query("SELECT set_config('app.tenant_id',$1,true)", [context.tenantId]);
+      stage = "membership_check";
       await membership.assertActiveMembershipInTransaction(context, connection);
+      stage = "profile_lock";
       const current = await connection.query<{profile:unknown;version:number}>(
         "SELECT profile,version FROM ai_business_director.business_profiles WHERE tenant_id=$1::uuid FOR UPDATE",[context.tenantId]);
       const row=current.rows[0];
       if(!row) throw new Error("BUSINESS_PROFILE_NOT_FOUND");
       if(Number(row.version)!==Number(body.expectedVersion)) throw new Error("VERSION_CONFLICT");
+      stage = "profile_update";
       const profile=typeof row.profile==="string"?JSON.parse(row.profile):row.profile;
       const next={...(profile&&typeof profile==="object"?profile as Record<string,unknown>:{}),aiModelSettings:settings};
       const updated=await connection.query("UPDATE ai_business_director.business_profiles SET profile=$2::jsonb,version=version+1,updated_at=now() WHERE tenant_id=$1::uuid AND version=$3",[context.tenantId,JSON.stringify(next),Number(body.expectedVersion)]);
       if(updated.rowCount!==1) throw new Error("VERSION_CONFLICT");
+      stage = "audit_insert";
       await connection.query(
         "INSERT INTO ai_business_director.audit_events (tenant_id,actor_type,actor_id,event_type,entity_type,entity_id,safe_summary,correlation_id,occurred_at) VALUES ($1,'owner',$2,'ai_model_settings.updated','business_profile',$1,$3,$4,now())",
         [context.tenantId,context.actor.id??null,`Owner selected ${settings.provider} model ${settings.model}; no financial caps are configured.`,context.correlationId]);
+      stage = "transaction_commit";
       await connection.query("COMMIT");
       return NextResponse.json({settings,version:Number(body.expectedVersion)+1,saved:true},{headers:noStore});
     } catch(error) { try{await connection.query("ROLLBACK");}catch{} throw error; }
@@ -102,6 +118,13 @@ export async function PUT(request: NextRequest) {
   } catch(error) {
     const code=error instanceof Error?error.message:"";
     const status=code==="BUSINESS_DIRECTOR_ACTIVE_OWNER_MEMBERSHIP_REQUIRED"?403:code==="BUSINESS_DIRECTOR_TENANT_SELECTION_REQUIRED"||code==="VERSION_CONFLICT"?409:code==="BUSINESS_PROFILE_NOT_FOUND"?404:code==="INVALID_MODEL_SETTINGS"?422:503;
-    return NextResponse.json({error:code==="VERSION_CONFLICT"?code:code==="BUSINESS_PROFILE_NOT_FOUND"?code:"MODEL_SETTINGS_SAVE_FAILED"},{status,headers:noStore});
+    const knownCode = ["VERSION_CONFLICT","BUSINESS_PROFILE_NOT_FOUND","BUSINESS_DIRECTOR_ACTIVE_OWNER_MEMBERSHIP_REQUIRED","BUSINESS_DIRECTOR_TENANT_SELECTION_REQUIRED","INVALID_MODEL_SETTINGS","UNAUTHORIZED","OWNER_REQUIRED"].includes(code) ? code : "MODEL_SETTINGS_SAVE_FAILED";
+    console.error("[business-director] model settings save failed", {
+      diagnosticId, stage, code: knownCode, ...safeErrorFields(error),
+    });
+    return NextResponse.json({
+      error: code==="VERSION_CONFLICT"?code:code==="BUSINESS_PROFILE_NOT_FOUND"?code:"MODEL_SETTINGS_SAVE_FAILED",
+      diagnosticId,
+    },{status,headers:noStore});
   }
 }
