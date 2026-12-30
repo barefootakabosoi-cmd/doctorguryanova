@@ -399,6 +399,38 @@ function DiscoveryPanel() {
     }
   }
 
+  async function importVercelKey() {
+    setSavingKey(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const response = await fetch("/api/admin/business-director/provider-key/import-vercel", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const data = await readJsonResponse<{ status?: string; error?: string; providerName?: string }>(response);
+      if (!response.ok || data.status !== "stored") {
+        const messages: Record<string, string> = {
+          VERCEL_GIGACHAT_CREDENTIALS_MISSING: "В Production Vercel не найдены GIGACHAT_CLIENT_ID и GIGACHAT_CLIENT_SECRET.",
+          VERCEL_GIGACHAT_CREDENTIALS_INVALID: "Формат существующих GigaChat-данных в Vercel не распознан.",
+          CREDENTIAL_VAULT_NOT_CONFIGURED: "Не настроено серверное хранилище секретов.",
+          CREDENTIAL_ENCRYPTION_KEY_INVALID: "Ключ шифрования Production имеет неверный формат.",
+          OWNER_MEMBERSHIP_REQUIRED: "Не подтверждены права владельца.",
+          TENANT_SELECTION_REQUIRED: "Сначала выберите бизнес-профиль.",
+        };
+        throw new Error(messages[data.error ?? ""] ?? "Не удалось импортировать ключ из Vercel: " + (data.error ?? "UNKNOWN"));
+      }
+      setMessage("Существующие GigaChat-данные из Vercel зашифрованы и сохранены в хранилище этого бизнеса. Сейчас проверим API.");
+      await verifyConnection();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Импорт ключа из Vercel не выполнен.");
+    } finally {
+      setSavingKey(false);
+    }
+  }
+
   async function verifyConnection() {
     setVerifying(true);
     setError(null);
@@ -499,10 +531,15 @@ function DiscoveryPanel() {
             className="w-full rounded-xl border border-sage bg-porcelain px-3 py-2.5 text-sm text-ink"
           />
           <span className="mt-1 block text-xs text-ink/45">Для GigaChat — полный Authorization Key из Sber Studio; для ProxyAPI — API-ключ из кабинета ProxyAPI. Ключ будет зашифрован на сервере и привязан к текущему бизнесу.</span>
+          <span className="mt-2 block text-xs text-ink/45">Если GigaChat уже настроен в Production Vercel, можно перенести существующие Client ID и Client Secret автоматически — значения не показываются и не отправляются в браузер.</span>
         </label>
         <button type="button" onClick={() => void saveKey()} disabled={savingKey || apiKey.trim().length < 8}
           className="self-end rounded-full border border-pine px-5 py-2.5 text-sm text-pine transition hover:bg-sage disabled:opacity-50">
           {savingKey ? "Сохраняем…" : "Сохранить ключ"}
+        </button>
+        <button type="button" onClick={() => void importVercelKey()} disabled={savingKey || verifying}
+          className="self-end rounded-full border border-spruce px-5 py-2.5 text-sm text-spruce transition hover:bg-sage disabled:opacity-50">
+          {savingKey ? "Импортируем…" : "Импортировать из Vercel"}
         </button>
       </div>
       <div className="flex flex-wrap items-center gap-3">
