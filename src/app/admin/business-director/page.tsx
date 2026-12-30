@@ -495,9 +495,9 @@ function DiscoveryPanel() {
       const data = await readJsonResponse<{ status?: string; report?: DiscoveryReport; message?: string; error?: string }>(response);
       if (!response.ok) {
         const messages: Record<string, string> = {
-          DISCOVERY_NOT_CONFIGURED: "Discovery ещё не настроен: проверьте отдельные DB-роли, ключ шифрования, провайдера и лимиты.",
+          DISCOVERY_NOT_CONFIGURED: "Discovery ещё не настроен: проверьте профиль бизнеса, подключение AI-провайдера и хранилище секретов.",
           DISCOVERY_DEPENDENCY_NOT_CONFIGURED: "Не настроено одно из обязательных подключений Discovery.",
-          DISCOVERY_BUDGET_NOT_APPROVED: "Нет действующего лимита и постоянного разрешения владельца на вызов модели.",
+          DISCOVERY_BUDGET_NOT_APPROVED: "Запрос остановлен финансовой политикой. Если лимит не включали, это ошибка конфигурации.",
           BUSINESS_PROFILE_NOT_FOUND: "Сначала необходимо создать Business Profile.",
         };
         throw new Error(messages[data.error ?? ""] ?? "Запуск Discovery не выполнен. Подробности секретов не раскрываются.");
@@ -560,8 +560,8 @@ function DiscoveryPanel() {
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-sage pt-4">
         <p className="max-w-2xl text-xs leading-5 text-ink/50">
-          Вызов модели допускается только при наличии собранных наблюдений, настроенного tenant-бюджета и заранее утверждённой владельцем политики с жёстким лимитом.
-          Иначе анализ остановится без расходов.
+          Используется выбранная и уже подключённая модель из настроек AI. Денежный лимит необязателен и применяется только если владелец сам его включил.
+          Discovery читает публичные страницы сайта и готовит рекомендации; рекламные кампании и сайт не изменяет.
         </p>
         <button type="button" onClick={() => void runDiscovery()} disabled={running}
           className="rounded-full bg-pine px-5 py-2.5 text-sm text-white transition hover:bg-spruce disabled:opacity-50">
