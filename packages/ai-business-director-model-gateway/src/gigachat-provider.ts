@@ -13,6 +13,7 @@ export interface GigaChatProviderConfig {
   estimateCostMinor(input: { model: string; inputTokens: number; outputTokens: number }): number;
   fetchImpl?: typeof fetch;
   now?: () => number;
+  onStage?: (stage: "provider_oauth_request" | "provider_oauth_response" | "provider_completion_request" | "provider_completion_response" | "provider_completion_parse") => void;
 }
 
 type TokenResponse = { access_token?: unknown; expires_at?: unknown };
@@ -161,6 +162,7 @@ export class GigaChatModelProvider implements ModelProvider {
     this.tokenPromise = (async () => {
       const authUrl = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth";
       const basic = this.getAuthorizationKey();
+      this.config.onStage?.("provider_oauth_request");
       const response = await fetchForVerification(this.fetchImpl, authUrl, {
         method: "POST",
         redirect: "error",
@@ -173,6 +175,7 @@ export class GigaChatModelProvider implements ModelProvider {
         },
         body: new URLSearchParams({ scope: this.config.scope }).toString(),
       }, "oauth");
+      this.config.onStage?.("provider_oauth_response");
       if (!response.ok) throw await providerHttpFailure(response, "oauth");
       const payload = await parseVerificationJson<TokenResponse>(response, "oauth");
       if (typeof payload.access_token !== "string" || !payload.access_token ||
@@ -219,6 +222,7 @@ export class GigaChatModelProvider implements ModelProvider {
     const token = await this.getAccessToken(signal);
     const url = new URL("chat/completions", this.endpoint.toString().replace(/\/$/, "") + "/");
     let response: Response;
+    this.config.onStage?.("provider_completion_request");
     try {
       response = await this.fetchImpl(url, {
       method: "POST",
@@ -244,6 +248,7 @@ export class GigaChatModelProvider implements ModelProvider {
         ],
       }),
       });
+      this.config.onStage?.("provider_completion_response");
     } catch (error) {
       if (error instanceof ModelProviderError) throw error;
       const name = error instanceof Error ? error.name : "";
@@ -253,6 +258,7 @@ export class GigaChatModelProvider implements ModelProvider {
       });
     }
     if (!response.ok) throw await providerHttpFailure(response, "completion");
+    this.config.onStage?.("provider_completion_parse");
     let payload: ChatResponse;
     try { payload = await response.json() as ChatResponse; }
     catch { throw new ModelProviderError({ stage: "completion", safeCode: "invalid_json_response", httpStatus: response.status }); }
