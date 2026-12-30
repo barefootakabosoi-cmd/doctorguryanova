@@ -3,6 +3,7 @@ import type { TenantContext } from "../packages/ai-business-director-core/src/po
 import type { IntegrationId, TenantId } from "../packages/ai-business-director-core/src/contracts";
 import { PostgresTenantCredentialVault } from "../packages/ai-business-director-postgres/src/tenant-credential-vault";
 import { PostgresCredentialWriterUnitOfWork } from "../packages/ai-business-director-postgres/src/credential-writer-unit-of-work";
+import { validateCredentialEnvelope } from "../packages/ai-business-director-integration-lifecycle/src/credential-envelope-contract";
 import type { SqlConnection, SqlPool, TenantMembershipAuthorizer, SqlQueryResult } from "../packages/ai-business-director-postgres/src/sql";
 
 type EnvelopeRow = { tenant_id: string; integration_id: string; provider: string; purpose: string; envelope: unknown; expires_at: unknown };
@@ -25,6 +26,21 @@ class VaultTestConnection implements SqlConnection {
       return { rows: [{ set_config: this.tenantId } as Row], rowCount: 1 };
     }
     if (!this.transactionOpen || !this.tenantId) throw new Error("tenant_transaction_required");
+    if (normalized.startsWith("SELECT") && normalized.includes("jsonb_typeof($1::jsonb)")) {
+      const envelope = JSON.parse(String(values[0])) as Record<string, unknown>;
+      const has = (name: string) => Object.prototype.hasOwnProperty.call(envelope, name);
+      const rows = [{
+        object_ok: !!envelope && typeof envelope === "object" && !Array.isArray(envelope),
+        required_fields_ok: ["version", "algorithm", "aadVersion", "keyId", "iv", "ciphertext"].every(has),
+        version_ok: String(envelope.version) === "1",
+        algorithm_ok: envelope.algorithm === "A256GCM",
+        aad_version_ok: String(envelope.aadVersion) === "1",
+        iv_length_ok: typeof envelope.iv === "string" && envelope.iv.length >= 16 && envelope.iv.length <= 32,
+        ciphertext_length_ok: typeof envelope.ciphertext === "string" && envelope.ciphertext.length >= 24 && envelope.ciphertext.length <= 90000,
+        key_id_length_ok: typeof envelope.keyId === "string" && envelope.keyId.length >= 1 && envelope.keyId.length <= 64,
+      } as Row];
+      return { rows: rows as Row[], rowCount: 1 };
+    }
     if (normalized.startsWith("INSERT INTO ai_business_director.integration_credential_envelopes")) {
       const [tenantId, integrationId, provider, purpose, rawEnvelope, expiresAt] = values as unknown as string[];
       if (tenantId !== this.tenantId) throw new Error("row_level_security_violation");
@@ -74,6 +90,18 @@ const context: TenantContext = { tenantId, actor: { type: "owner", id: "owner-1"
 const keyBase64 = btoa(String.fromCharCode(...new Uint8Array(32).fill(11)));
 
 describe("Postgres tenant credential vault boundary", () => {
+  it("enforces the canonical AES-256-GCM envelope contract, including the 96-bit IV", () => {
+    const valid = {
+      version: 1, algorithm: "A256GCM", aadVersion: 1,
+      keyId: "test-kek-v1", iv: "AAAAAAAAAAAAAAAA",
+      ciphertext: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    };
+    expect(validateCredentialEnvelope(valid)).toEqual([]);
+    expect(validateCredentialEnvelope({ ...valid, iv: "AAAAAAAAAAAA" })).toContain("iv_length");
+    expect(validateCredentialEnvelope({ ...valid, ciphertext: "not-base64!" })).toContain("ciphertext_base64");
+    expect(validateCredentialEnvelope({ ...valid, keyId: "" })).toContain("keyId_format");
+  });
+
   it("encrypts, reads only inside callback, and revokes an API key in tenant-scoped transactions", async () => {
     const pool = new VaultTestPool();
     const membership = new VaultTestMembership();
