@@ -41,11 +41,11 @@ describe("PostgresCredentialEnvelopeStore validation", () => {
     await new PostgresCredentialEnvelopeStore(connection).put(input);
     expect(query).toHaveBeenCalledTimes(2);
     expect(String(query.mock.calls[0]?.[0])).toContain("jsonb_typeof($5::jsonb)");
-    expect(query.mock.calls[0]?.[1]?.[4]).toBe(JSON.stringify(input.envelope));
+    expect(query.mock.calls[0]?.[1]?.[4]).toEqual(input.envelope);
     expect(String(query.mock.calls[1]?.[0])).toContain(
       "INSERT INTO ai_business_director.integration_credential_envelopes",
     );
-    expect(query.mock.calls[1]?.[1]?.[4]).toBe(JSON.stringify(input.envelope));
+    expect(query.mock.calls[1]?.[1]?.[4]).toEqual(input.envelope);
   });
 
   it("rejects invalid fields locally and does not issue an INSERT", async () => {
