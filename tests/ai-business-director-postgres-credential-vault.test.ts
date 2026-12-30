@@ -42,10 +42,11 @@ class VaultTestConnection implements SqlConnection {
       return { rows: rows as Row[], rowCount: 1 };
     }
     if (normalized.startsWith("INSERT INTO ai_business_director.integration_credential_envelopes")) {
-      const [tenantId, integrationId, provider, purpose, rawEnvelope, expiresAt] = values as unknown as string[];
+      const [tenantId, integrationId, provider, purpose, rawEnvelope, expiresAt] = values as unknown as [string, string, string, string, unknown, string | null];
       if (tenantId !== this.tenantId) throw new Error("row_level_security_violation");
       const key = [tenantId, integrationId, provider, purpose].join("|");
-      this.rows.set(key, { tenant_id: tenantId, integration_id: integrationId, provider, purpose, envelope: JSON.parse(rawEnvelope), expires_at: expiresAt ?? null });
+      const envelope = typeof rawEnvelope === "string" ? JSON.parse(rawEnvelope) : rawEnvelope;
+      this.rows.set(key, { tenant_id: tenantId, integration_id: integrationId, provider, purpose, envelope, expires_at: expiresAt ?? null });
       return { rows: [], rowCount: 1 };
     }
     if (normalized.startsWith("SELECT envelope FROM ai_business_director.integration_credential_envelopes")) {
