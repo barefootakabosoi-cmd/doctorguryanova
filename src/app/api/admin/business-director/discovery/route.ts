@@ -4,7 +4,7 @@ import { PostgresTenantMembershipAuthorizer, PostgresTenantUnitOfWork, createPos
 import { runBusinessProfileDiscovery, loadValidatedBusinessProfile, businessProfileToDiscoveryContext, VaultBackedBusinessInsightSynthesizer } from "../../../../../../packages/ai-business-director-discovery/src/vault-backed-synthesizer";
 import { PublicWebsiteDiscoverySource } from "../../../../../../packages/ai-business-director-discovery/src/public-website-source";
 import type { BusinessDiscoverySource } from "../../../../../../packages/ai-business-director-discovery/src/discovery-engine";
-import type { ModelBudget } from "../../../../../../packages/ai-business-director-model-gateway/src/gateway";
+import { ModelGatewayError, type ModelBudget } from "../../../../../../packages/ai-business-director-model-gateway/src/gateway";
 import { getBusinessDirectorOwnerIdentity } from "@/lib/business-director/owner-identity";
 import { getBusinessDirectorRuntimePool, getBusinessDirectorCredentialWriterPool } from "@/lib/business-director/database";
 
@@ -166,9 +166,18 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     const failure = safeFailure(error);
+    const modelFailure = error instanceof ModelGatewayError ? error : null;
     console.error("[business-director] discovery run failed", {
       code: failure.code, stage,
       errorName: error instanceof Error ? error.name.slice(0, 80) : "NonErrorThrown",
+      ...(modelFailure ? {
+        modelGatewayCode: modelFailure.code,
+        ...(modelFailure.providerFailure ? {
+          providerStage: modelFailure.providerFailure.stage,
+          providerSafeCode: modelFailure.providerFailure.safeCode,
+          ...(modelFailure.providerFailure.httpStatus ? { providerHttpStatus: modelFailure.providerFailure.httpStatus } : {}),
+        } : {}),
+      } : {}),
       correlationId,
     });
     return NextResponse.json({ error: failure.code, stage }, {
