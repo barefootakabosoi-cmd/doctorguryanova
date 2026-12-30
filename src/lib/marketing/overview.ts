@@ -14,11 +14,16 @@ export async function getOverviewData(period: MarketingPeriod, credentialAccess?
   const cacheKey = `overview:data:${credentialAccess?.tenantId ?? "unscoped"}:${period}`;
   return memo(cacheKey, OVERVIEW_CACHE_TTL, async () => {
     const pi = getPeriodInfo(period);
+    const tenantScope = credentialAccess?.tenantId ?? "unscoped";
     const sources: SourceState[] = [];
 
     const [metricsResult, goals, seoData, geoData] = await Promise.all([
-      getMetrics(period),
-      getGoalConversions(period),
+      credentialAccess
+        ? credentialAccess.withYandexMetrika(config => getMetrics(period, undefined, config, tenantScope)).then(result => result ?? getMetrics(period, undefined, null, tenantScope))
+        : getMetrics(period, undefined, null, tenantScope),
+      credentialAccess
+        ? credentialAccess.withYandexMetrika(config => getGoalConversions(period, undefined, config, tenantScope)).then(result => result ?? getGoalConversions(period, undefined, null, tenantScope))
+        : getGoalConversions(period, undefined, null, tenantScope),
       getSeoData(period, undefined, credentialAccess).catch(() => null),
       readGeoData().catch(() => null),
     ]);
