@@ -52,7 +52,11 @@ export async function POST(request: NextRequest) {
 
     const allowedWebsiteHosts = required("AI_BD_DISCOVERY_WEBSITE_HOSTS").split(",").map(host => host.trim().toLowerCase()).filter(Boolean);
     const websiteSource = new PublicWebsiteDiscoverySource({ allowedHosts: allowedWebsiteHosts });
-    const collected = await websiteSource.collect({ tenantId: context.tenantId, generatedAt: context.now, context: discoveryContext });
+    const websiteUrls = discoveryContext.publicWebsiteUrls.length > 0
+      ? discoveryContext.publicWebsiteUrls
+      : allowedWebsiteHosts.map(host => `https://${host}/`);
+    const sourceContext = { ...discoveryContext, publicWebsiteUrls: websiteUrls };
+    const collected = await websiteSource.collect({ tenantId: context.tenantId, generatedAt: context.now, context: sourceContext });
     if (collected.length === 0) {
       return NextResponse.json({
         status: "no_evidence",
