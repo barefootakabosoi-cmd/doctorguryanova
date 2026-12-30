@@ -99,8 +99,6 @@ export async function POST(request: NextRequest) {
       );
       const integration = selected.rows[0];
       if (!integration?.id) throw new Error("INTEGRATION_REGISTRATION_FAILED");
-      if (integration.status === "connected") { alreadyConnected = true; return; }
-
       let capabilities: unknown = integration.capabilities;
       if (typeof capabilities === "string") capabilities = JSON.parse(capabilities) as unknown;
       const existing = Array.isArray(capabilities) ? capabilities : [];
@@ -109,6 +107,20 @@ export async function POST(request: NextRequest) {
           (item as Record<string, unknown>).key === "model.generate")),
         ...initialCapabilities,
       ];
+
+      if (integration.status === "connected") {
+        // Preserve a working credential, repairing only the missing capability if necessary.
+        if (!existing.some(item => item && typeof item === "object" &&
+          (item as Record<string, unknown>).key === "model.generate")) {
+          await connection.query(
+            `UPDATE ai_business_director.integration_instances
+             SET capabilities=$1::jsonb WHERE id=$2::uuid AND tenant_id=$3::uuid`,
+            [JSON.stringify(merged), integration.id, context.tenantId],
+          );
+        }
+        alreadyConnected = true;
+        return;
+      }
 
       await connection.query(
         `UPDATE ai_business_director.integration_instances
