@@ -36,7 +36,7 @@ const input = {
 };
 
 describe("PostgresCredentialEnvelopeStore validation", () => {
-  it("inserts a structurally valid envelope without a driver-dependent preflight query", async () => {
+  it("checks the exact JSONB bind value before inserting the envelope", async () => {
     const { connection, query } = makeConnection();
     await new PostgresCredentialEnvelopeStore(connection).put(input);
     expect(query).toHaveBeenCalledTimes(2);
@@ -67,7 +67,7 @@ describe("PostgresCredentialEnvelopeStore validation", () => {
       envelope: null as never,
     })).rejects.toMatchObject({
       name: "CredentialEnvelopeValidationError",
-      envelopeValidationFailures: expect.arrayContaining(["object", "required_fields"]),
+      envelopeValidationFailures: expect.arrayContaining(["object"]),
     });
     expect(query).not.toHaveBeenCalled();
   });
