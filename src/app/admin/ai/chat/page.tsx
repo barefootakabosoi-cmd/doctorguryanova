@@ -199,6 +199,9 @@ export default function AIChatPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
+          <a href="/admin/business-director/integrations" className="border border-pine/20 px-4 py-2 text-sm text-ink/75 transition-colors hover:border-pine hover:text-pine">
+            Подключения API
+          </a>
           <a href="/admin/ai/tasks" className="border border-pine/20 px-4 py-2 text-sm text-ink/75 transition-colors hover:border-pine hover:text-pine">
             Задачи и согласования
           </a>

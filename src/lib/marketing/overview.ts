@@ -19,11 +19,11 @@ export async function getOverviewData(period: MarketingPeriod, credentialAccess?
 
     const [metricsResult, goals, seoData, geoData] = await Promise.all([
       credentialAccess
-        ? credentialAccess.withYandexMetrika(config => getMetrics(period, undefined, config, tenantScope)).then(result => result ?? getMetrics(period, undefined, null, tenantScope))
-        : getMetrics(period, undefined, null, tenantScope),
+        ? credentialAccess.withYandexMetrika(config => getMetrics(period, undefined, config, tenantScope)).then(result => result ?? getMetrics(period, undefined, undefined, tenantScope))
+        : getMetrics(period, undefined, undefined, tenantScope),
       credentialAccess
-        ? credentialAccess.withYandexMetrika(config => getGoalConversions(period, undefined, config, tenantScope)).then(result => result ?? getGoalConversions(period, undefined, null, tenantScope))
-        : getGoalConversions(period, undefined, null, tenantScope),
+        ? credentialAccess.withYandexMetrika(config => getGoalConversions(period, undefined, config, tenantScope)).then(result => result ?? getGoalConversions(period, undefined, undefined, tenantScope))
+        : getGoalConversions(period, undefined, undefined, tenantScope),
       getSeoData(period, undefined, credentialAccess).catch(() => null),
       readGeoData().catch(() => null),
     ]);
