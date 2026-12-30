@@ -41,18 +41,26 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "REQUEST_ORIGIN_REJECTED" }, { status: 403, headers: { "Cache-Control": "no-store" } });
   }
 
+  const correlationId = request.headers.get("x-correlation-id")?.slice(0, 120) || randomUUID();
+  let stage = "owner_context";
   try {
-    const correlationId = request.headers.get("x-correlation-id")?.slice(0, 120) || randomUUID();
     const runtimePool = getBusinessDirectorRuntimePool();
     const membership = new PostgresTenantMembershipAuthorizer(runtimePool, owner.subject);
     const context = await membership.resolveContext(correlationId);
     const readUow = new PostgresTenantUnitOfWork(runtimePool, membership, createPostgresTenantRepositoryFactory());
+    stage = "business_profile_read";
     const profile = await loadValidatedBusinessProfile(context, readUow);
     const discoveryContext = businessProfileToDiscoveryContext(profile);
 
     const allowedWebsiteHosts = required("AI_BD_DISCOVERY_WEBSITE_HOSTS").split(",").map(host => host.trim().toLowerCase()).filter(Boolean);
     const websiteSource = new PublicWebsiteDiscoverySource({ allowedHosts: allowedWebsiteHosts });
-    const collected = await websiteSource.collect({ tenantId: context.tenantId, generatedAt: context.now, context: discoveryContext });
+    const configuredWebsiteUrls = discoveryContext.publicWebsiteUrls ?? [];
+    const websiteUrls = configuredWebsiteUrls.length > 0
+      ? configuredWebsiteUrls
+      : allowedWebsiteHosts.map(host => `https://${host}/`);
+    const sourceContext = { ...discoveryContext, publicWebsiteUrls: websiteUrls };
+    stage = "public_website_collection";
+    const collected = await websiteSource.collect({ tenantId: context.tenantId, generatedAt: context.now, context: sourceContext });
     if (collected.length === 0) {
       return NextResponse.json({
         status: "no_evidence",
@@ -66,6 +74,7 @@ export async function POST(request: NextRequest) {
       async collect() { return collected; },
     };
 
+    stage = "credential_vault_setup";
     const credentialPool = getBusinessDirectorCredentialWriterPool();
     const credentialMembership = new PostgresTenantMembershipAuthorizer(credentialPool, owner.subject);
     const credentialUow = new PostgresCredentialWriterUnitOfWork(credentialPool, credentialMembership);
@@ -132,6 +141,7 @@ export async function POST(request: NextRequest) {
       vault,
     });
 
+    stage = "model_generation";
     const report = await runBusinessProfileDiscovery({
       profile,
       sources: [cachedSource],
@@ -156,7 +166,12 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     const failure = safeFailure(error);
-    return NextResponse.json({ error: failure.code }, {
+    console.error("[business-director] discovery run failed", {
+      code: failure.code, stage,
+      errorName: error instanceof Error ? error.name.slice(0, 80) : "NonErrorThrown",
+      correlationId,
+    });
+    return NextResponse.json({ error: failure.code, stage }, {
       status: failure.status,
       headers: { "Cache-Control": "no-store" },
     });

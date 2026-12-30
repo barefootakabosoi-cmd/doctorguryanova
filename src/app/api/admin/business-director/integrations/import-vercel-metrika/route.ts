@@ -40,10 +40,13 @@ export async function POST(request: NextRequest) {
   }
 
   const correlationId = request.headers.get("x-correlation-id")?.slice(0, 120) || randomUUID();
+  let stage = "runtime_context";
   try {
+    stage = "runtime_context";
     const runtimePool = getBusinessDirectorRuntimePool();
     const runtimeMembership = new PostgresTenantMembershipAuthorizer(runtimePool, owner.subject);
     const context = await runtimeMembership.resolveContext(correlationId);
+    stage = "credential_writer_transaction";
     const writerPool = getBusinessDirectorCredentialWriterPool();
     const writerMembership = new PostgresTenantMembershipAuthorizer(writerPool, owner.subject);
     const unitOfWork = new PostgresCredentialWriterUnitOfWork(writerPool, writerMembership);
@@ -52,6 +55,7 @@ export async function POST(request: NextRequest) {
 
     let alreadyConnected = false;
     await unitOfWork.run(context, async (store, connection) => {
+      stage = "integration_registration";
       const integrationId = randomUUID();
       const capabilities = entry.capabilities.map(capability => ({
         key: capability.key,
@@ -82,12 +86,14 @@ export async function POST(request: NextRequest) {
          WHERE id=$2::uuid AND tenant_id=$3::uuid`,
         [JSON.stringify(capabilities), selectedIntegration.id, context.tenantId],
       );
+      stage = "credential_encrypt";
       await new AesGcmCredentialVault(store, { keyId, keyBase64 }).storeApiKey({
         tenantId: context.tenantId,
         integrationId: selectedIntegration.id as import("../../../../../../../packages/ai-business-director-core/src/contracts").IntegrationId,
         provider: "yandex-metrika",
         apiKey,
-      });
+      }, nextStage => { stage = nextStage; });
+      stage = "audit_write";
       await connection.query(
         `INSERT INTO ai_business_director.audit_events
           (id,tenant_id,actor_type,actor_id,event_type,entity_type,entity_id,safe_summary,correlation_id,occurred_at)
@@ -107,8 +113,8 @@ export async function POST(request: NextRequest) {
         : message === "credential_vault_tenant_authorization_failed" ? "CREDENTIAL_WRITER_AUTHORIZATION_FAILED"
           : "VERCEL_METRIKA_IMPORT_FAILED";
     console.error("[business-director] Vercel Metrika credential import failed", {
-      code, errorName: error instanceof Error ? error.name.slice(0, 80) : "NonErrorThrown", correlationId,
+      code, stage, errorName: error instanceof Error ? error.name.slice(0, 80) : "NonErrorThrown", correlationId,
     });
-    return NextResponse.json({ error: code }, { status, headers: noStore });
+    return NextResponse.json({ error: code, stage }, { status, headers: noStore });
   }
 }
