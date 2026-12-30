@@ -905,15 +905,29 @@ export default function BusinessDirectorPage() {
           <p className="mt-1 text-sm text-ink/60">Статус показывается только после реальной проверки API или подтверждения подключения в Neon.</p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {sources.map(source => (
-            <article key={source.name} className="rounded-xl border border-sage bg-white p-4">
-              <div className="flex items-start justify-between gap-3">
-                <h3 className="text-sm font-medium text-pine">{source.name}</h3>
-                <span className="shrink-0 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] text-amber-800">Не подтверждено</span>
-              </div>
-              <p className="mt-2 text-xs leading-5 text-ink/55">{source.detail}</p>
-            </article>
-          ))}
+          {sources.map(source => {
+            const provider = source.name === "Яндекс Метрика" ? "yandex-metrika"
+              : source.name === "Яндекс Вебмастер" ? "yandex-webmaster"
+                : source.name === "Google Search Console" ? "google-search-console"
+                  : source.name === "Яндекс Директ" ? "yandex-direct" : null;
+            const apiCheck = source.name === "Яндекс Метрика"
+              ? integrationChecks.find(item => item.provider === "yandex_metrika") : undefined;
+            const saved = provider ? overview?.integrations.find(item => item.provider === provider) : undefined;
+            const healthy = apiCheck?.state === "healthy" || saved?.status === "connected";
+            const failed = apiCheck?.state === "failed" || saved?.status === "degraded";
+            const stateLabel = healthy ? "Подключено" : failed ? "Ошибка проверки" : "Не проверено";
+            return (
+              <article key={source.name} className="rounded-xl border border-sage bg-white p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <h3 className="text-sm font-medium text-pine">{source.name}</h3>
+                  <span className={healthy ? "shrink-0 rounded-full bg-sage px-2.5 py-1 text-[11px] text-pine"
+                    : failed ? "shrink-0 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] text-amber-800"
+                      : "shrink-0 rounded-full bg-porcelain px-2.5 py-1 text-[11px] text-ink/55"}>{stateLabel}</span>
+                </div>
+                <p className="mt-2 text-xs leading-5 text-ink/55">{source.detail}</p>
+              </article>
+            );
+          })}
         </div>
       </section>
 
