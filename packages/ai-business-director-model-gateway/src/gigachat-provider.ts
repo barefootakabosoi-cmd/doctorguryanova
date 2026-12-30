@@ -13,7 +13,7 @@ export interface GigaChatProviderConfig {
   estimateCostMinor(input: { model: string; inputTokens: number; outputTokens: number }): number;
   fetchImpl?: typeof fetch;
   now?: () => number;
-  onStage?: (stage: "provider_oauth_request" | "provider_oauth_response" | "provider_completion_request" | "provider_completion_response" | "provider_completion_parse") => void;
+  onStage?: (stage: "provider_oauth_request" | "provider_oauth_response" | "provider_completion_request" | "provider_completion_response" | "provider_completion_parse" | "provider_completion_json_decode" | "provider_completion_shape_validate" | "provider_completion_content_extract" | "provider_completion_usage_validate" | "provider_completion_model_json_parse" | "provider_completion_cost_estimate" | "provider_completion_response_build") => void;
 }
 
 type TokenResponse = { access_token?: unknown; expires_at?: unknown };
@@ -291,13 +291,16 @@ export class GigaChatModelProvider implements ModelProvider {
     }
     if (!response.ok) throw await providerHttpFailure(response, "completion");
     this.config.onStage?.("provider_completion_parse");
+    this.config.onStage?.("provider_completion_json_decode");
     let rawPayload: unknown;
     try { rawPayload = await response.json() as unknown; }
     catch { throw new ModelProviderError({ stage: "completion", safeCode: "invalid_json_response", httpStatus: response.status }); }
+    this.config.onStage?.("provider_completion_shape_validate");
     if (!rawPayload || typeof rawPayload !== "object" || Array.isArray(rawPayload)) {
       throw new ModelProviderError({ stage: "completion", safeCode: "invalid_response_shape", httpStatus: response.status });
     }
     const payload = rawPayload as ChatResponse;
+    this.config.onStage?.("provider_completion_content_extract");
     const firstChoice = Array.isArray(payload.choices) ? payload.choices[0] : undefined;
     const message = firstChoice && typeof firstChoice === "object" ? firstChoice.message : undefined;
     const content = message && typeof message === "object" ? message.content : undefined;
@@ -305,15 +308,19 @@ export class GigaChatModelProvider implements ModelProvider {
     const inputTokens = providerUsage?.prompt_tokens;
     const outputTokens = providerUsage?.completion_tokens;
     if (typeof content !== "string" || !content.trim()) throw new ModelProviderError({ stage: "completion", safeCode: "empty_output", httpStatus: response.status });
+    this.config.onStage?.("provider_completion_usage_validate");
     if (!Number.isSafeInteger(inputTokens) || !Number.isSafeInteger(outputTokens) ||
         (inputTokens as number) < 0 || (outputTokens as number) < 0) {
       throw new ModelProviderError({ stage: "completion", safeCode: "invalid_usage", httpStatus: response.status });
     }
+    this.config.onStage?.("provider_completion_model_json_parse");
     const value = parseGigaChatJsonOutput(content);
+    this.config.onStage?.("provider_completion_cost_estimate");
     const costMinor = this.config.estimateCostMinor({
       model: request.model, inputTokens: inputTokens as number, outputTokens: outputTokens as number,
     });
     if (!Number.isSafeInteger(costMinor) || costMinor < 0) throw new ModelProviderError({ stage: "completion", safeCode: "invalid_cost_estimate" });
+    this.config.onStage?.("provider_completion_response_build");
     const usage: ModelUsage = {
       inputTokens: inputTokens as number,
       outputTokens: outputTokens as number,
