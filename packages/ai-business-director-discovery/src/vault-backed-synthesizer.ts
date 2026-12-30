@@ -25,7 +25,7 @@ export interface BusinessProfileDiscoveryOptions {
   authScope?: "GIGACHAT_API_PERS" | "GIGACHAT_API_B2B" | "GIGACHAT_API_CORP";
   promptVersion: string;
   currency: string;
-  maximumCostMinor: number;
+  maximumCostMinor?: number;
   maxInputChars: number;
   maxOutputTokens: number;
   estimateCostMinor(input: { model: string; inputTokens: number; outputTokens: number }): number;
@@ -94,7 +94,7 @@ export function businessProfileToDiscoveryContext(profile: BusinessProfile): Bus
 export class VaultBackedBusinessInsightSynthesizer implements BusinessInsightSynthesizer {
   constructor(private readonly options: BusinessProfileDiscoveryOptions) {
     if (!options.provider.trim() || !options.model.trim() || !/^[A-Z]{3}$/.test(options.currency) ||
-        !Number.isSafeInteger(options.maximumCostMinor) || options.maximumCostMinor < 1) {
+        (options.maximumCostMinor !== undefined && (!Number.isSafeInteger(options.maximumCostMinor) || options.maximumCostMinor < 1))) {
       throw new Error("invalid_discovery_provider_configuration");
     }
   }
@@ -164,7 +164,7 @@ export class VaultBackedBusinessInsightSynthesizer implements BusinessInsightSyn
           currency: this.options.currency,
           maxInputChars: this.options.maxInputChars,
           maxOutputTokens: this.options.maxOutputTokens,
-          maximumCostMinor: this.options.maximumCostMinor,
+          ...(this.options.maximumCostMinor !== undefined ? { maximumCostMinor: this.options.maximumCostMinor } : {}),
         });
         const result = await gateway.generate(
           {

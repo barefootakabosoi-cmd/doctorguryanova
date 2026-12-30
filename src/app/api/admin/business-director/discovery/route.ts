@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { PostgresTenantMembershipAuthorizer, PostgresTenantUnitOfWork, createPostgresTenantRepositoryFactory, PostgresCredentialWriterUnitOfWork, PostgresTenantCredentialVault, PostgresModelGatewayBudget } from "../../../../../../packages/ai-business-director-postgres/src";
+import { PostgresTenantMembershipAuthorizer, PostgresTenantUnitOfWork, createPostgresTenantRepositoryFactory, PostgresCredentialWriterUnitOfWork, PostgresTenantCredentialVault } from "../../../../../../packages/ai-business-director-postgres/src";
 import { runBusinessProfileDiscovery, loadValidatedBusinessProfile, businessProfileToDiscoveryContext, VaultBackedBusinessInsightSynthesizer } from "../../../../../../packages/ai-business-director-discovery/src/vault-backed-synthesizer";
 import { PublicWebsiteDiscoverySource } from "../../../../../../packages/ai-business-director-discovery/src/public-website-source";
 import type { BusinessDiscoverySource } from "../../../../../../packages/ai-business-director-discovery/src/discovery-engine";
+import type { ModelBudget } from "../../../../../../packages/ai-business-director-model-gateway/src/gateway";
 import { getBusinessDirectorOwnerIdentity } from "@/lib/business-director/owner-identity";
 import { getBusinessDirectorRuntimePool, getBusinessDirectorCredentialWriterPool } from "@/lib/business-director/database";
 
@@ -15,18 +16,13 @@ function required(name: string): string {
   if (!value) throw new Error("DISCOVERY_CONFIGURATION_MISSING");
   return value;
 }
-function positiveInteger(name: string, maximum: number): number {
-  const value = Number(required(name));
-  if (!Number.isSafeInteger(value) || value <= 0 || value > maximum) throw new Error("DISCOVERY_CONFIGURATION_INVALID");
-  return value;
-}
 function safeFailure(error: unknown): { code: string; status: number } {
   const message = error instanceof Error ? error.message : "";
   if (message === "BUSINESS_DIRECTOR_ACTIVE_OWNER_MEMBERSHIP_REQUIRED") return { code: "OWNER_MEMBERSHIP_REQUIRED", status: 403 };
   if (message === "BUSINESS_DIRECTOR_TENANT_SELECTION_REQUIRED") return { code: "TENANT_SELECTION_REQUIRED", status: 409 };
   if (message === "business_profile_not_found") return { code: "BUSINESS_PROFILE_NOT_FOUND", status: 404 };
   if (message === "credential_vault_tenant_authorization_failed") return { code: "CREDENTIAL_ACCESS_DENIED", status: 403 };
-  if (message === "DISCOVERY_CONFIGURATION_MISSING" || message === "DISCOVERY_INTEGRATION_NOT_CONFIGURED" || message === "DISCOVERY_BUDGET_POLICY_NOT_CONFIGURED") return { code: "DISCOVERY_NOT_CONFIGURED", status: 503 };
+  if (message === "DISCOVERY_CONFIGURATION_MISSING" || message === "DISCOVERY_INTEGRATION_NOT_CONFIGURED" || message === "DISCOVERY_MODEL_SETTINGS_NOT_CONFIGURED") return { code: "DISCOVERY_NOT_CONFIGURED", status: 503 };
   if (message === "DISCOVERY_CONFIGURATION_INVALID" || message === "invalid_discovery_provider_configuration" ||
       message === "invalid_model_provider_configuration" || message === "invalid_model_provider_endpoint") {
     return { code: "DISCOVERY_CONFIGURATION_INVALID", status: 503 };
@@ -79,55 +75,60 @@ export async function POST(request: NextRequest) {
     });
 
     const currency = profile.commercial.currency;
-    const providerId = required("AI_BD_DISCOVERY_PROVIDER");
     const configured = await readUow.run(context, async repositories => {
+      const storedProfile = await repositories.profiles.get(context);
+      const rawProfile = storedProfile?.profile && typeof storedProfile.profile === "object"
+        ? storedProfile.profile as Record<string, unknown> : {};
+      const rawSettings = rawProfile.aiModelSettings && typeof rawProfile.aiModelSettings === "object"
+        ? rawProfile.aiModelSettings as Record<string, unknown> : {};
+      const providerId = rawSettings.provider;
+      const model = typeof rawSettings.model === "string" ? rawSettings.model.trim() : "";
+      if ((providerId !== "gigachat" && providerId !== "proxyapi") ||
+          !/^[a-zA-Z0-9][-a-zA-Z0-9._:/@+]{0,199}$/.test(model)) {
+        throw new Error("DISCOVERY_MODEL_SETTINGS_NOT_CONFIGURED");
+      }
       const integrations = await repositories.integrations.list(context);
       const matching = integrations.filter(item =>
-        item.provider === providerId &&
-        item.status === "connected" &&
+        item.provider === providerId && item.status === "connected" &&
         item.capabilities.some(capability => capability.key === "model.generate")
       );
       if (matching.length !== 1) throw new Error("DISCOVERY_INTEGRATION_NOT_CONFIGURED");
-      const integration = matching[0];
-      const policies = await repositories.policies.listActive(context, integration.id, "model.generate");
-      const approved = policies.filter(policy =>
-        policy.tenantId === context.tenantId &&
-        policy.integrationId === integration.id &&
-        policy.capability === "model.generate" &&
-        policy.approvalMode === "never" &&
-        (policy.resourcePattern === "model-gateway" || policy.resourcePattern === "*"
-          || (policy.resourcePattern.endsWith("*") && "model-gateway".startsWith(policy.resourcePattern.slice(0, -1)))) &&
-        Boolean(policy.budgetId) &&
-        policy.maxAmount?.currency === currency &&
-        policy.budgetLimit?.currency === currency
-      );
-      if (approved.length !== 1) throw new Error("DISCOVERY_BUDGET_POLICY_NOT_CONFIGURED");
-      return { integrationId: integration.id as import("../../../../../../packages/ai-business-director-core/src/contracts").IntegrationId,
-        budgetId: approved[0].budgetId!, policyId: approved[0].id };
+      return {
+        integrationId: matching[0].id as import("../../../../../../packages/ai-business-director-core/src/contracts").IntegrationId,
+        providerId, model,
+        scope: (rawSettings.scope === "GIGACHAT_API_B2B" || rawSettings.scope === "GIGACHAT_API_CORP"
+          ? rawSettings.scope : "GIGACHAT_API_PERS") as "GIGACHAT_API_PERS" | "GIGACHAT_API_B2B" | "GIGACHAT_API_CORP",
+        maxInputChars: Number.isSafeInteger(rawSettings.maxInputChars) && Number(rawSettings.maxInputChars) > 0
+          ? Math.min(Number(rawSettings.maxInputChars), 50_000) : 50_000,
+        maxOutputTokens: Number.isSafeInteger(rawSettings.maxOutputTokens) && Number(rawSettings.maxOutputTokens) > 0
+          ? Math.min(Number(rawSettings.maxOutputTokens), 4_000) : 1_800,
+      };
     });
-    const inputRate = positiveInteger("AI_BD_DISCOVERY_INPUT_COST_PER_1K_MINOR", 1_000_000);
-    const outputRate = positiveInteger("AI_BD_DISCOVERY_OUTPUT_COST_PER_1K_MINOR", 1_000_000);
-    const budget = new PostgresModelGatewayBudget(context, readUow, {
-      integrationId: configured.integrationId,
-      budgetId: configured.budgetId,
-      policyId: configured.policyId,
-      capability: "model.generate",
-      currency,
-    });
+    // Monetary caps are deliberately optional. The gateway skips reservations
+    // unless the owner explicitly configures one; provider usage remains reported.
+    const noFinancialBudget: ModelBudget = {
+      async reserve() { return false; },
+      async settle() {},
+      async release() {},
+    };
+    const providerEndpoint = configured.providerId === "gigachat"
+      ? "https://api.giga.chat"
+      : "https://api.proxyapi.ru/openai/v1";
+    const providerHosts = configured.providerId === "gigachat"
+      ? ["api.giga.chat"] : ["api.proxyapi.ru"];
     const synthesizer = new VaultBackedBusinessInsightSynthesizer({
       integrationId: configured.integrationId,
-      provider: providerId,
-      endpoint: required("AI_BD_DISCOVERY_ENDPOINT"),
-      allowedHosts: required("AI_BD_DISCOVERY_PROVIDER_HOSTS").split(",").map(host => host.trim().toLowerCase()).filter(Boolean),
-      model: required("AI_BD_DISCOVERY_MODEL"),
-      authScope: process.env.GIGACHAT_SCOPE === "GIGACHAT_API_B2B" || process.env.GIGACHAT_SCOPE === "GIGACHAT_API_CORP" ? process.env.GIGACHAT_SCOPE : "GIGACHAT_API_PERS",
+      provider: configured.providerId,
+      endpoint: providerEndpoint,
+      allowedHosts: providerHosts,
+      model: configured.model,
+      authScope: configured.scope,
       promptVersion: "business-discovery-v1",
       currency,
-      maximumCostMinor: positiveInteger("AI_BD_DISCOVERY_MAX_COST_MINOR", 100_000),
-      maxInputChars: positiveInteger("AI_BD_DISCOVERY_MAX_INPUT_CHARS", 50_000),
-      maxOutputTokens: positiveInteger("AI_BD_DISCOVERY_MAX_OUTPUT_TOKENS", 4_000),
-      estimateCostMinor: ({ inputTokens, outputTokens }) => Math.ceil((inputTokens * inputRate + outputTokens * outputRate) / 1000),
-      budget,
+      maxInputChars: configured.maxInputChars,
+      maxOutputTokens: configured.maxOutputTokens,
+      estimateCostMinor: () => 0,
+      budget: noFinancialBudget,
       vault,
     });
 
