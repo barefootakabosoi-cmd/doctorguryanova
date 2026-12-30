@@ -24,7 +24,7 @@ function parseSettings(value: unknown): Settings {
   if (!value || typeof value !== "object" || Array.isArray(value)) return defaults;
   const v = value as Record<string, unknown>;
   if ((v.provider !== "gigachat" && v.provider !== "proxyapi") ||
-      typeof v.model !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._:/@+\\-]{0,199}$/.test(v.model.trim()) ||
+      typeof v.model !== "string" || !/^[a-zA-Z0-9][-a-zA-Z0-9._:/@+]{0,199}$/.test(v.model.trim()) ||
       !["GIGACHAT_API_PERS","GIGACHAT_API_B2B","GIGACHAT_API_CORP"].includes(String(v.scope))) return defaults;
   const maxInputChars = Number.isSafeInteger(v.maxInputChars) && Number(v.maxInputChars) > 0 && Number(v.maxInputChars) <= DEFAULT_MAX_INPUT_CHARS
     ? Number(v.maxInputChars) : DEFAULT_MAX_INPUT_CHARS;
