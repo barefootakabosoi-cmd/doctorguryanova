@@ -43,8 +43,11 @@ export default function ModelSettingsPanel(){
     setSaving(true);setError(null);setMessage(null);
     try{
       const response=await fetch("/api/admin/business-director/model-settings",{method:"PUT",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({settings,expectedVersion:version})});
-      const data=await response.json() as {version?:number;error?:string};
-      if(!response.ok||typeof data.version!=="number")throw new Error(data.error==="VERSION_CONFLICT"?"Профиль изменился в другой вкладке. Обновите настройки.":"Не удалось сохранить настройки модели.");
+      const data=await response.json() as {version?:number;error?:string;diagnosticId?:string};
+      if(!response.ok||typeof data.version!=="number"){
+        const detail=data.diagnosticId?` Код диагностики: ${data.diagnosticId}.`:data.error?` Код: ${data.error}.`:"";
+        throw new Error((data.error==="VERSION_CONFLICT"?"Профиль изменился в другой вкладке. Обновите настройки.":"Не удалось сохранить настройки модели.")+detail);
+      }
       setVersion(data.version);setConfigured(true);setMessage("Модель сохранена. Обязательных дневных, месячных и разовых денежных лимитов нет.");
     }catch(e){setError(e instanceof Error?e.message:"Сохранение не выполнено.");}
     finally{setSaving(false);}
