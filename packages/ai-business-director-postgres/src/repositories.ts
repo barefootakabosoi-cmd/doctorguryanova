@@ -18,7 +18,6 @@ import type {
   TenantRepositories,
 } from "../../ai-business-director-core/src/ports";
 import { PostgresBudgetReservationRepository } from "./budget-reservations";
-import { PostgresIntegrationLifecycleStore } from "./integration-lifecycle";
 import { PostgresOpportunityRepository } from "./opportunities";
 import { PostgresForecastRepository } from "./forecasts";
 import { PostgresForecastLearningService } from "./forecast-learning";
@@ -146,7 +145,6 @@ function mapProposal(row: Row): BusinessProposal {
  */
 export class PostgresTenantRepositories implements TenantRepositories {
   readonly budgets: PostgresBudgetReservationRepository;
-  readonly integrationLifecycle: PostgresIntegrationLifecycleStore;
   readonly opportunities: PostgresOpportunityRepository;
   readonly forecasts: PostgresForecastRepository;
   readonly forecastLearning: PostgresForecastLearningService;
@@ -154,7 +152,6 @@ export class PostgresTenantRepositories implements TenantRepositories {
 
   constructor(private readonly connection: SqlConnection) {
     this.budgets = new PostgresBudgetReservationRepository(connection);
-    this.integrationLifecycle = new PostgresIntegrationLifecycleStore(connection);
     this.opportunities = new PostgresOpportunityRepository(connection);
     this.forecasts = new PostgresForecastRepository(connection);
     this.forecastLearning = new PostgresForecastLearningService(this.forecasts);

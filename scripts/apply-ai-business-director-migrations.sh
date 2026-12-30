@@ -38,6 +38,7 @@ migrations=(
   016_gigachat_integration_registration.sql
   017_owner_membership_lock.sql
   018_oauth_client_credentials_purpose.sql
+  019_remove_unused_integration_lifecycle_table.sql
 )
 
 sql_file="$(mktemp)"

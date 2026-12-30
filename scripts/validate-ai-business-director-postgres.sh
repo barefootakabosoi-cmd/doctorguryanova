@@ -188,20 +188,15 @@ BEGIN
 END $profile_writer$;
 ROLLBACK;
 
-INSERT INTO integration_connection_lifecycle
-  (tenant_id, integration_id, provider, state, requested_capabilities, requested_scopes,
-   granted_scopes, version, updated_at)
-VALUES
-  (:'tenant_a'::uuid, gen_random_uuid(), 'ci-provider', 'catalog_only',
-   '["ci.read"]'::jsonb, '["ci:read"]'::jsonb, '[]'::jsonb, 1, now()),
-  (:'tenant_b'::uuid, gen_random_uuid(), 'ci-provider', 'catalog_only',
-   '["ci.read"]'::jsonb, '["ci:read"]'::jsonb, '[]'::jsonb, 1, now());
-
 INSERT INTO integration_instances
   (tenant_id, provider, display_name, status, capabilities, connected_at)
 VALUES
   (:'tenant_a'::uuid, 'demo-ads', 'CI Demo Ads', 'connected', '[]'::jsonb, now())
 RETURNING id AS integration_a \gset
+INSERT INTO integration_instances
+  (tenant_id, provider, display_name, status, capabilities, connected_at)
+VALUES
+  (:'tenant_b'::uuid, 'demo-ads', 'CI Demo Ads B', 'connected', '[]'::jsonb, now());
 
 INSERT INTO budgets
   (tenant_id, name, scope, limit_minor, currency, period_start, period_end)
@@ -414,7 +409,7 @@ GRANT SELECT, INSERT, UPDATE ON business_profiles, integration_instances,
   permission_policies, budgets, proposals, approvals, business_actions,
   action_executions, forecasts, actual_results, memory_records,
   budget_reservations, tenant_execution_controls,
-  integration_connection_lifecycle, business_opportunities,
+  business_opportunities,
   business_cycle_runs, ai_business_director_jobs TO ai_bd_runtime;
 GRANT SELECT, INSERT ON budget_ledger, audit_events, business_cycle_run_events TO ai_bd_runtime;
 GRANT DELETE ON memory_records TO ai_bd_runtime;
@@ -507,9 +502,9 @@ BEGIN
     RAISE EXCEPTION 'business profile RLS leak: expected 1 row, saw %', visible_profiles;
   END IF;
 
-  SELECT count(*) INTO visible_profiles FROM integration_connection_lifecycle;
+  SELECT count(*) INTO visible_profiles FROM integration_instances;
   IF visible_profiles <> 1 THEN
-    RAISE EXCEPTION 'integration lifecycle RLS leak: expected 1 row, saw %', visible_profiles;
+    RAISE EXCEPTION 'integration instance RLS leak: expected 1 row, saw %', visible_profiles;
   END IF;
 
   SELECT count(*) INTO visible_profiles FROM business_opportunities;
@@ -542,10 +537,10 @@ BEGIN
   END IF;
 
   SELECT count(*) INTO visible_profiles
-  FROM integration_connection_lifecycle
+  FROM integration_instances
   WHERE tenant_id = current_setting('ci.tenant_b')::uuid;
   IF visible_profiles <> 0 THEN
-    RAISE EXCEPTION 'cross-tenant integration lifecycle became visible';
+    RAISE EXCEPTION 'cross-tenant integration instance became visible';
   END IF;
 
   SELECT count(*) INTO visible_profiles
