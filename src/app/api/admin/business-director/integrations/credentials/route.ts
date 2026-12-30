@@ -21,6 +21,7 @@ const safeProviderIds = new Set([
   "yandex-webmaster",
   "yandex-metrika",
   "yandex-direct",
+  "proxyapi",
 ]);
 
 function encryptionConfiguration() {
@@ -38,12 +39,13 @@ function encryptionConfiguration() {
 }
 
 function capabilityPayload(provider: string) {
+  if (provider === "proxyapi") return [{ key: "model.generate", mode: "read", description: "Generate structured business analysis using the owner-approved model budget.", requiresApproval: true, supportsIdempotency: false, supportsVerification: true }];
   const entry = findConnectorCatalogEntry(provider, connectorCatalog);
   if (!entry) throw new Error("UNSUPPORTED_INTEGRATION_PROVIDER");
   return entry.capabilities.map(capability => ({
     key: capability.key,
     mode: capability.mode,
-    description: `Read-only capability for ${entry.displayName}.`,
+    description: `Read-only capability for ${displayName}.`,
     requiresApproval: capability.mode !== "read",
     supportsIdempotency: false,
     supportsVerification: true,
@@ -70,8 +72,9 @@ export async function POST(request: NextRequest) {
     if (!safeProviderIds.has(provider)) {
       return NextResponse.json({ error: "UNSUPPORTED_INTEGRATION_PROVIDER" }, { status: 422, headers: noStore });
     }
-    const entry = findConnectorCatalogEntry(provider, connectorCatalog);
-    if (!entry) return NextResponse.json({ error: "UNSUPPORTED_INTEGRATION_PROVIDER" }, { status: 422, headers: noStore });
+    const entry = provider === "proxyapi" ? null : findConnectorCatalogEntry(provider, connectorCatalog);
+    if (!entry && provider !== "proxyapi") return NextResponse.json({ error: "UNSUPPORTED_INTEGRATION_PROVIDER" }, { status: 422, headers: noStore });
+    const displayName = provider === "proxyapi" ? "ProxyAPI" : entry!.displayName;
 
     const keyConfiguration = encryptionConfiguration();
     const credentials = body.credentials && typeof body.credentials === "object" && !Array.isArray(body.credentials)
