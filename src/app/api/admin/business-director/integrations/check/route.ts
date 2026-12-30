@@ -85,6 +85,82 @@ async function checkMetrika(): Promise<CheckResult> {
   }
 }
 
+async function checkYandexWebmaster(): Promise<CheckResult> {
+  const started = Date.now();
+  const token = process.env.YANDEX_WEBMASTER_TOKEN?.trim();
+  if (!token) return result("yandex_webmaster", "missing_configuration", started, "oauth_token_missing");
+  try {
+    const userResponse = await fetch("https://api.webmaster.yandex.net/v4/user", {
+      headers: { Authorization: `OAuth ${token}`, Accept: "application/json" },
+      signal: timeout(),
+      cache: "no-store",
+    });
+    if (!userResponse.ok) return result("yandex_webmaster", "failed", started, `user_api_http_${userResponse.status}`);
+    const user = await userResponse.json() as { user_id?: number };
+    if (!user.user_id || !Number.isFinite(user.user_id)) return result("yandex_webmaster", "failed", started, "user_id_missing");
+    const hostsResponse = await fetch(`https://api.webmaster.yandex.net/v4/user/${user.user_id}/hosts`, {
+      headers: { Authorization: `OAuth ${token}`, Accept: "application/json" },
+      signal: timeout(),
+      cache: "no-store",
+    });
+    if (!hostsResponse.ok) return result("yandex_webmaster", "failed", started, `hosts_api_http_${hostsResponse.status}`);
+    const payload = await hostsResponse.json() as { hosts?: Array<{ ascii_host_url?: string; unicode_host_url?: string }> };
+    const hasSite = (payload.hosts || []).some(host => {
+      const candidate = host.ascii_host_url || host.unicode_host_url || "";
+      try {
+        const hostname = new URL(candidate).hostname.replace(/^www\\./i, "");
+        return hostname === "doctorguryanova.ru";
+      } catch { return candidate.toLowerCase().includes("doctorguryanova.ru"); }
+    });
+    return hasSite
+      ? result("yandex_webmaster", "healthy", started)
+      : result("yandex_webmaster", "failed", started, "site_not_found_or_not_verified");
+  } catch (error) {
+    return result("yandex_webmaster", "failed", started, error instanceof Error && error.name === "TimeoutError" ? "timeout" : "network_error");
+  }
+}
+
+async function checkGoogleSearchConsole(): Promise<CheckResult> {
+  const started = Date.now();
+  const clientId = process.env.GOOGLE_SEARCH_CONSOLE_CLIENT_ID;
+  const clientSecret = process.env.GOOGLE_SEARCH_CONSOLE_CLIENT_SECRET;
+  const refreshToken = process.env.GOOGLE_SEARCH_CONSOLE_REFRESH_TOKEN;
+  if (!clientId || !clientSecret || !refreshToken) {
+    return result("google_search_console", "missing_configuration", started, "oauth_credentials_missing");
+  }
+  try {
+    const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        refresh_token: refreshToken,
+        grant_type: "refresh_token",
+      }),
+      signal: timeout(10_000),
+      cache: "no-store",
+    });
+    if (!tokenResponse.ok) return result("google_search_console", "failed", started, `oauth_http_${tokenResponse.status}`);
+    const tokenPayload = await tokenResponse.json() as { access_token?: string };
+    if (!tokenPayload.access_token) return result("google_search_console", "failed", started, "oauth_access_token_missing");
+    const sitesResponse = await fetch("https://www.googleapis.com/webmasters/v3/sites", {
+      headers: { Authorization: `Bearer ${tokenPayload.access_token}`, Accept: "application/json" },
+      signal: timeout(),
+      cache: "no-store",
+    });
+    if (!sitesResponse.ok) return result("google_search_console", "failed", started, `sites_api_http_${sitesResponse.status}`);
+    const sites = await sitesResponse.json() as { siteEntry?: Array<{ siteUrl?: string }> };
+    const available = new Set((sites.siteEntry || []).map(item => (item.siteUrl || "").replace(/\\/$/, "").toLowerCase()));
+    const hasSite = available.has("https://doctorguryanova.ru") || available.has("sc-domain:doctorguryanova.ru");
+    return hasSite
+      ? result("google_search_console", "healthy", started)
+      : result("google_search_console", "failed", started, "site_property_not_accessible");
+  } catch (error) {
+    return result("google_search_console", "failed", started, error instanceof Error && error.name === "TimeoutError" ? "timeout" : "network_error");
+  }
+}
+
 async function checkRedis(): Promise<CheckResult> {
   const started = Date.now();
   const clean = (value: string | undefined) => (value ?? "").trim().replace(/^["']|["']$/g, "");
@@ -167,6 +243,8 @@ export async function GET(request: NextRequest) {
   const checks = await Promise.all([
     checkGigaChat(),
     checkMetrika(),
+    checkYandexWebmaster(),
+    checkGoogleSearchConsole(),
     checkRedis(),
     checkTelegram(),
     checkGitHub(),
