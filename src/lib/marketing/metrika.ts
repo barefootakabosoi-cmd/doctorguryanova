@@ -5,6 +5,7 @@ import { memo, invalidateCache } from "./cache";
 import { getPeriodInfo } from "./period";
 import { fetchSearchQueries } from "@/lib/metrika";
 import { fetchMetrika, getConfig } from "@/lib/metrika-client";
+import type { MetrikaConfig } from "@/lib/metrika-client";
 import type { MarketingPeriod } from "./types";
 
 const METRIKA_CACHE_TTL = 120_000; // 2 min
@@ -28,10 +29,10 @@ export function normaliseSource(name: string): { id: string; label: string } {
   return { id: n.replace(/[^a-z0-9]/g, "_"), label: name };
 }
 
-function sourceStateFromResult(error?: string): SourceState {
-  const cfg = getConfig();
+function sourceStateFromResult(error?: string, configOverride?: MetrikaConfig | null): SourceState {
+  const cfg = getConfig(configOverride);
   if (!cfg) {
-    return { id: "metrika", label: "Яндекс.Метрика", status: "not-configured", message: "YANDEX_METRIKA_TOKEN или YANDEX_METRIKA_COUNTER_ID не заданы" };
+    return { id: "metrika", label: "Яндекс.Метрика", status: "not-configured", message: "Подключите Яндекс Метрику в центре интеграций AI Business Director." };
   }
   if (error) {
     return { id: "metrika", label: "Яндекс.Метрика", status: "error", message: error };
@@ -44,7 +45,9 @@ interface MetrikaDataResponse { data: Array<{ dimensions: Array<{ id?: string; n
 
 export async function getMetrics(
   period: MarketingPeriod,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  configOverride?: MetrikaConfig | null,
+  scopeKey = "legacy",
 ): Promise<{
   visits: MetricValue;
   users: MetricValue;
@@ -57,10 +60,10 @@ export async function getMetrics(
   sourceState: SourceState;
 }> {
   const pi = getPeriodInfo(period);
-  const cfg = getConfig();
-  if (!cfg) return { ...emptyMetrics(), sourceState: sourceStateFromResult() };
+  const cfg = getConfig(configOverride);
+  if (!cfg) return { ...emptyMetrics(configOverride), sourceState: sourceStateFromResult(undefined, configOverride) };
 
-  const cacheKey = `metrika:metrics:${period}`;
+  const cacheKey = `metrika:metrics:${scopeKey}:${cfg.counterId}:${period}`;
   return memo(cacheKey, METRIKA_CACHE_TTL, async () => {
     const metrics = "ym:s:visits,ym:s:users,ym:s:pageviews";
     const dimensions = "ym:s:trafficSource";
@@ -68,21 +71,21 @@ export async function getMetrics(
     const allResults = await Promise.all([
       fetchMetrika<MetrikaTotalsResponse>("stat/v1/data", {
         date1: pi.currentStart, date2: pi.currentEnd, metrics,
-      }, signal),
+      }, signal, cfg),
       fetchMetrika<MetrikaTotalsResponse>("stat/v1/data", {
         date1: pi.previousStart, date2: pi.previousEnd, metrics,
-      }, signal),
+      }, signal, cfg),
       fetchMetrika<MetrikaDataResponse>("stat/v1/data", {
         date1: pi.currentStart, date2: pi.currentEnd, metrics, dimensions,
-      }, signal),
+      }, signal, cfg),
       fetchMetrika<MetrikaDataResponse>("stat/v1/data", {
         date1: pi.previousStart, date2: pi.previousEnd, metrics, dimensions,
-      }, signal),
+      }, signal, cfg),
     ]);
 
     const firstError = allResults.find(r => r.error || !r.data);
     if (firstError) {
-      return { ...emptyMetrics(), sourceState: sourceStateFromResult(firstError.error || "Metrika API returned empty response") };
+      return { ...emptyMetrics(), sourceState: sourceStateFromResult(firstError.error || "Metrika API returned empty response", cfg) };
     }
 
     const [curRes, prevRes, curSourcesRes, prevSourcesRes] = allResults;
@@ -115,16 +118,18 @@ export async function getMetrics(
       visits, users, pageviews,
       searchVisits, directVisits, socialVisits, adVisits,
       trafficSources: sources,
-      sourceState: sourceStateFromResult(),
+      sourceState: sourceStateFromResult(undefined, cfg),
     };
   });
 }
 
 export async function getTrafficSources(
   period: MarketingPeriod,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  configOverride?: MetrikaConfig | null,
+  scopeKey = "legacy",
 ): Promise<TrafficSourceRow[]> {
-  const m = await getMetrics(period, signal);
+  const m = await getMetrics(period, signal, configOverride, scopeKey);
   return m.trafficSources;
 }
 
@@ -136,10 +141,14 @@ export interface TopPagesData {
 export async function getTopPagesWithSourceState(
   period: MarketingPeriod,
   limit = 20,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  configOverride?: MetrikaConfig | null,
+  scopeKey = "legacy",
 ): Promise<TopPagesData> {
   const pi = getPeriodInfo(period);
-  const cacheKey = `metrika:topPages:${period}:${limit}:quality`;
+  const cfg = getConfig(configOverride);
+  if (!cfg) return { pages: [], sourceState: sourceStateFromResult(undefined, configOverride) };
+  const cacheKey = `metrika:topPages:${scopeKey}:${cfg.counterId}:${period}:${limit}:quality`;
   return memo(cacheKey, METRIKA_CACHE_TTL, async () => {
     const [curRes, prevRes] = await Promise.all([
       fetchMetrika<MetrikaDataResponse>("stat/v1/data", {
@@ -148,14 +157,14 @@ export async function getTopPagesWithSourceState(
         dimensions: "ym:s:startURL",
         limit: String(limit),
         sort: "-ym:s:visits",
-      }, signal),
+      }, signal, cfg),
       fetchMetrika<MetrikaDataResponse>("stat/v1/data", {
         date1: pi.previousStart, date2: pi.previousEnd,
         metrics: "ym:s:visits",
         dimensions: "ym:s:startURL",
         limit: String(limit),
         sort: "-ym:s:visits",
-      }, signal),
+      }, signal, cfg),
     ]);
 
     const firstError = [curRes, prevRes].find(result => result.error || !result.data);
@@ -163,7 +172,7 @@ export async function getTopPagesWithSourceState(
       return {
         pages: [],
         sourceState: {
-          ...sourceStateFromResult(firstError.error || "Metrika top-pages response was empty"),
+          ...sourceStateFromResult(firstError.error || "Metrika top-pages response was empty", cfg),
           id: "metrika-top-pages",
           label: "Яндекс.Метрика — статистика страниц",
         },
@@ -183,7 +192,7 @@ export async function getTopPagesWithSourceState(
     return {
       pages,
       sourceState: {
-        ...sourceStateFromResult(),
+        ...sourceStateFromResult(undefined, cfg),
         id: "metrika-top-pages",
         label: "Яндекс.Метрика — статистика страниц",
         ...(pages.length === 0
@@ -197,17 +206,21 @@ export async function getTopPagesWithSourceState(
 export async function getTopPages(
   period: MarketingPeriod,
   limit = 20,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  configOverride?: MetrikaConfig | null,
+  scopeKey = "legacy",
 ): Promise<Array<{ url: string; visits: number; previousVisits: number | null; searchVisits: null }>> {
-  return (await getTopPagesWithSourceState(period, limit, signal)).pages;
+  return (await getTopPagesWithSourceState(period, limit, signal, configOverride, scopeKey)).pages;
 }
 
 export async function getPageStats(
   period: MarketingPeriod,
   limit = 20,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  configOverride?: MetrikaConfig | null,
+  scopeKey = "legacy",
 ): Promise<Array<{ url: string; visits: number; previousVisits: number | null; searchVisits: null }>> {
-  return getTopPages(period, limit, signal);
+  return getTopPages(period, limit, signal, configOverride, scopeKey);
 }
 
 // ---- Goals ----
@@ -226,7 +239,7 @@ export function matchGoalName(rawName: string): "phone_click" | "booking_submit"
   return null;
 }
 
-async function getGoalIds(signal?: AbortSignal): Promise<{
+async function getGoalIds(signal?: AbortSignal, configOverride?: MetrikaConfig | null, scopeKey = "legacy"): Promise<{
   phoneClickId: number | null;
   bookingSubmitId: number | null;
   bookingAttemptId: number | null;
@@ -234,12 +247,12 @@ async function getGoalIds(signal?: AbortSignal): Promise<{
   paymentSucceededId: number | null;
   error?: string;
 }> {
-  const cfg = getConfig();
+  const cfg = getConfig(configOverride);
   if (!cfg) return { phoneClickId: null, bookingSubmitId: null, bookingAttemptId: null, bookingCreatedId: null, paymentSucceededId: null };
 
-  const cacheKey = "metrika:goalIds";
+  const cacheKey = `metrika:goalIds:${scopeKey}:${cfg.counterId}`;
   return memo(cacheKey, 300_000, async () => {
-    const res = await fetchMetrika<MetrikaGoalsResponse>("management/v1/counter/" + cfg.counterId + "/goals", {}, signal);
+    const res = await fetchMetrika<MetrikaGoalsResponse>("management/v1/counter/" + cfg.counterId + "/goals", {}, signal, cfg);
     if (res.error || !res.data?.goals) {
       return { phoneClickId: null, bookingSubmitId: null, bookingAttemptId: null, bookingCreatedId: null, paymentSucceededId: null, error: res.error || "Metrika API returned empty goals response" };
     }
@@ -265,7 +278,9 @@ async function getGoalIds(signal?: AbortSignal): Promise<{
 
 export async function getGoalConversions(
   period: MarketingPeriod,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  configOverride?: MetrikaConfig | null,
+  scopeKey = "legacy",
 ): Promise<{
   phoneClicks: MetricValue;
   formSubmits: MetricValue;
@@ -274,12 +289,12 @@ export async function getGoalConversions(
   sourceState?: SourceState;
 }> {
   const pi = getPeriodInfo(period);
-  const cfg = getConfig();
-  if (!cfg) return { phoneClicks: emptyMetric(), formSubmits: emptyMetric(), bookingsCreated: emptyMetric(), paymentsSucceeded: emptyMetric() };
+  const cfg = getConfig(configOverride);
+  if (!cfg) return { phoneClicks: emptyMetric(), formSubmits: emptyMetric(), bookingsCreated: emptyMetric(), paymentsSucceeded: emptyMetric(), sourceState: sourceStateFromResult(undefined, configOverride) };
 
-  const goals = await getGoalIds(signal);
+  const goals = await getGoalIds(signal, cfg, scopeKey);
   if (goals.error) {
-    return { phoneClicks: emptyMetric(), formSubmits: emptyMetric(), bookingsCreated: emptyMetric(), paymentsSucceeded: emptyMetric(), sourceState: sourceStateFromResult(goals.error) };
+    return { phoneClicks: emptyMetric(), formSubmits: emptyMetric(), bookingsCreated: emptyMetric(), paymentsSucceeded: emptyMetric(), sourceState: sourceStateFromResult(goals.error, cfg) };
   }
 
   // Build ordered list of (goalId, key) for the API call
@@ -299,15 +314,15 @@ export async function getGoalConversions(
   const [curRes, prevRes] = await Promise.all([
     fetchMetrika<MetrikaTotalsResponse>("stat/v1/data", {
       date1: pi.currentStart, date2: pi.currentEnd, metrics,
-    }, signal),
+    }, signal, cfg),
     fetchMetrika<MetrikaTotalsResponse>("stat/v1/data", {
       date1: pi.previousStart, date2: pi.previousEnd, metrics,
-    }, signal),
+    }, signal, cfg),
   ]);
 
   const firstError = [curRes, prevRes].find(r => r.error || !r.data);
   if (firstError) {
-    return { phoneClicks: emptyMetric(), formSubmits: emptyMetric(), bookingsCreated: emptyMetric(), paymentsSucceeded: emptyMetric(), sourceState: sourceStateFromResult(firstError.error || "Metrika API returned empty response") };
+    return { phoneClicks: emptyMetric(), formSubmits: emptyMetric(), bookingsCreated: emptyMetric(), paymentsSucceeded: emptyMetric(), sourceState: sourceStateFromResult(firstError.error || "Metrika API returned empty response", cfg) };
   }
 
   const curTotals = curRes.data?.totals ?? [];
@@ -341,14 +356,16 @@ export async function getGoalConversions(
 export async function getSearchQueries(
   period: MarketingPeriod,
   limit = 30,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  configOverride?: MetrikaConfig | null,
+  scopeKey = "legacy",
 ): Promise<SearchQueryRow[]> {
   const days = period === "7d" ? 7 : period === "30d" ? 30 : 90;
   // Reuse existing fetchSearchQueries from src/lib/metrika.ts (safe — same preset, same API)
   // previousVisits = null because fetchSearchQueries doesn't support exact date ranges
-  const cacheKey = `metrika:searchQueries:${period}`;
+  const cacheKey = `metrika:searchQueries:${scopeKey}:${configOverride?.counterId ?? "none"}:${period}`;
   return memo(cacheKey, METRIKA_CACHE_TTL, async () => {
-    const result = await fetchSearchQueries(days, limit);
+    const result = await fetchSearchQueries(days, limit, configOverride);
     return result.queries
       .map((q) => ({
         phrase: q.phrase,
@@ -383,13 +400,13 @@ function emptyMetric(): MetricValue {
   return { current: null, previous: null, changePct: null };
 }
 
-function emptyMetrics() {
+function emptyMetrics(configOverride?: MetrikaConfig | null) {
   const e = emptyMetric();
   return {
     visits: e, users: e, pageviews: e,
     searchVisits: e, directVisits: e, socialVisits: e, adVisits: e,
     trafficSources: [],
-    sourceState: sourceStateFromResult(),
+    sourceState: sourceStateFromResult(undefined, configOverride),
   };
 }
 

@@ -6,14 +6,15 @@ import type { CampaignRow, SourceState } from "./marketing/types";
 
 export interface DirectConfig { token: string; login?: string }
 
-export function getDirectConfig(): DirectConfig | null {
+export function getDirectConfig(tokenOverride?: string | null): DirectConfig | null {
+  if (tokenOverride !== undefined) return tokenOverride ? { token: tokenOverride } : null;
   const token = process.env.YANDEX_DIRECT_TOKEN;
   if (!token) return null;
   return { token, login: process.env.YANDEX_DIRECT_LOGIN };
 }
 
-export function directSourceState(): SourceState {
-  const cfg = getDirectConfig();
+export function directSourceState(configOverride?: DirectConfig | null): SourceState {
+  const cfg = configOverride === undefined ? getDirectConfig() : configOverride;
   if (!cfg) {
     return {
       id: "yandex-direct",
@@ -70,9 +71,10 @@ const POLL_TIMEOUT_MS = 30_000;
 async function directReportRequest(
   dateFrom: string,
   dateTo: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  configOverride?: DirectConfig | null,
 ): Promise<{ tsv: string; error?: string }> {
-  const cfg = getDirectConfig();
+  const cfg = configOverride === undefined ? getDirectConfig() : configOverride;
   if (!cfg) return { tsv: "", error: "not-configured" };
 
   const body = buildRequestBody(dateFrom, dateTo);
@@ -175,9 +177,10 @@ function combineSignals(...signals: AbortSignal[]): AbortSignal {
 export async function getCampaignsReport(
   dateFrom: string,
   dateTo: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  configOverride?: DirectConfig | null,
 ): Promise<{ campaigns: CampaignRow[]; totals: Omit<CampaignRow, "id" | "name"> | null; error?: string }> {
-  const { tsv, error } = await directReportRequest(dateFrom, dateTo, signal);
+  const { tsv, error } = await directReportRequest(dateFrom, dateTo, signal, configOverride);
   if (error) return { campaigns: [], totals: null, error };
   if (!tsv.trim()) return { campaigns: [], totals: null, error: "empty response" };
   return parseCampaignTSV(tsv);

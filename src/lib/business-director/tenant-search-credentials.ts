@@ -13,8 +13,9 @@ import {
   getBusinessDirectorRuntimePool,
 } from "./database";
 import type { SearchProviderCredentialAccess } from "../marketing/search-provider-access";
+import { resolveYandexMetrikaConfig } from "../marketing/metrika-config";
 
-const supportedProviders = new Set(["google-search-console", "yandex-webmaster"]);
+const supportedProviders = new Set(["google-search-console", "yandex-webmaster", "yandex-metrika", "yandex-direct"]);
 
 function encryptionConfiguration() {
   const keyId = process.env.AI_BD_CREDENTIAL_ENCRYPTION_KEY_ID?.trim();
@@ -66,6 +67,22 @@ export async function getSearchProviderCredentialAccess(
     return integration?.status === "connected" ? integration : null;
   }
 
+  async function withProviderApiKey<T>(provider: string, callback: (token: string) => Promise<T>): Promise<T | null> {
+    const integration = integrationFor(provider);
+    if (!integration) return null;
+    try {
+      return await vault.withApiKey({
+        tenantId: context.tenantId,
+        integrationId: integration.id,
+        provider,
+        callback,
+      });
+    } catch (error) {
+      if (error instanceof Error && error.message === "Provider credentials are not connected.") return null;
+      throw error;
+    }
+  }
+
   return {
     tenantId: context.tenantId,
     withGoogleSearchConsole: async <T,>(callback: (credentials: import("../../../packages/ai-business-director-integration-lifecycle/src/credential-vault").OAuthClientCredentials) => Promise<T>) => {
@@ -83,20 +100,14 @@ export async function getSearchProviderCredentialAccess(
         throw error;
       }
     },
-    withYandexWebmaster: async <T,>(callback: (token: string) => Promise<T>) => {
-      const integration = integrationFor("yandex-webmaster");
-      if (!integration) return null;
-      try {
-        return await vault.withApiKey({
-          tenantId: context.tenantId,
-          integrationId: integration.id,
-          provider: "yandex-webmaster",
-          callback,
-        });
-      } catch (error) {
-        if (error instanceof Error && error.message === "Provider credentials are not connected.") return null;
-        throw error;
-      }
-    },
+    withYandexWebmaster: <T,>(callback: (token: string) => Promise<T>) =>
+      withProviderApiKey("yandex-webmaster", callback),
+    withYandexMetrika: <T,>(callback: (config: import("../metrika-client").MetrikaConfig) => Promise<T>) =>
+      withProviderApiKey("yandex-metrika", async token => {
+        const config = await resolveYandexMetrikaConfig(token);
+        return config ? callback(config) : null;
+      }),
+    withYandexDirect: <T,>(callback: (token: string) => Promise<T>) =>
+      withProviderApiKey("yandex-direct", callback),
   };
 }

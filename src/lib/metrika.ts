@@ -3,6 +3,7 @@
 // Использует общий клиент из metrika-client.ts
 
 import { fetchMetrika, getConfig } from "./metrika-client";
+import type { MetrikaConfig } from "./metrika-client";
 
 export interface SearchQuery {
   phrase: string;
@@ -24,10 +25,10 @@ export interface MetrikaResult {
  * Детальная версия: различает «не настроено», «API ответил ошибкой» и «данных нет».
  * Нужна, чтобы на проде сразу видеть точную причину пустого дайджеста.
  */
-export async function fetchSearchQueries(days = 14, limit = 50): Promise<MetrikaResult> {
-  const cfg = getConfig();
+export async function fetchSearchQueries(days = 14, limit = 50, configOverride?: MetrikaConfig | null): Promise<MetrikaResult> {
+  const cfg = getConfig(configOverride);
   if (!cfg) {
-    return { queries: [], problem: "not-configured: задай YANDEX_METRIKA_TOKEN и YANDEX_METRIKA_COUNTER_ID в Vercel" };
+    return { queries: [], problem: "not-configured: подключите Яндекс Метрику в центре интеграций" };
   }
 
   const endDate = new Date().toISOString().split("T")[0];
@@ -46,11 +47,13 @@ export async function fetchSearchQueries(days = 14, limit = 50): Promise<Metrika
       limit: String(limit),
       sort: "-ym:s:visits",
     },
+    undefined,
+    cfg,
   );
 
   if (res.error) {
     if (res.error === "not-configured") {
-      return { queries: [], problem: "not-configured: задай YANDEX_METRIKA_TOKEN и YANDEX_METRIKA_COUNTER_ID в Vercel" };
+      return { queries: [], problem: "not-configured: подключите Яндекс Метрику в центре интеграций" };
     }
     console.error("[metrika] Ошибка API:", res.error);
     return { queries: [], problem: res.error };
@@ -72,7 +75,7 @@ export async function fetchSearchQueries(days = 14, limit = 50): Promise<Metrika
 }
 
 /** Обратная совместимость: только список фраз, без диагностики. */
-export async function getTopSearchQueries(days = 14, limit = 50): Promise<SearchQuery[]> {
-  const r = await fetchSearchQueries(days, limit);
+export async function getTopSearchQueries(days = 14, limit = 50, configOverride?: MetrikaConfig | null): Promise<SearchQuery[]> {
+  const r = await fetchSearchQueries(days, limit, configOverride);
   return r.queries;
 }

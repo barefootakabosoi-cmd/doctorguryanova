@@ -7,12 +7,12 @@ import { memo, invalidateCache } from "./cache";
 
 const ADS_CACHE_TTL = 120_000;
 
-export async function getAdsData(period: MarketingPeriod): Promise<AdsData> {
-  const cacheKey = `ads:data:${period}`;
+export async function getAdsData(period: MarketingPeriod, tokenOverride?: string | null, scopeKey = "legacy"): Promise<AdsData> {
+  const cacheKey = `ads:data:${scopeKey}:${period}`;
   return memo(cacheKey, ADS_CACHE_TTL, async () => {
     const pi = getPeriodInfo(period);
-    let sources: SourceState[] = [directSourceState()];
-    const cfg = getDirectConfig();
+    const cfg = getDirectConfig(tokenOverride);
+    let sources: SourceState[] = [directSourceState(tokenOverride === undefined ? undefined : cfg)];
 
     if (!cfg) {
       return {
@@ -20,11 +20,11 @@ export async function getAdsData(period: MarketingPeriod): Promise<AdsData> {
         sources,
         campaigns: [],
         totals: null,
-        message: "Яндекс.Директ не подключён — YANDEX_DIRECT_TOKEN не задан",
+        message: "Подключите Яндекс Директ в центре интеграций AI Business Director.",
       };
     }
 
-    const report = await getCampaignsReport(pi.currentStart, pi.currentEnd);
+    const report = await getCampaignsReport(pi.currentStart, pi.currentEnd, undefined, cfg);
 
     if (report.error) {
       sources = [{ id: "yandex-direct", label: "Яндекс.Директ", status: "error", message: report.error }];
