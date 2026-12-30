@@ -72,7 +72,7 @@ async function parseVerificationJson<T>(response: Response, stage: "oauth" | "mo
   try {
     return await response.json() as T;
   } catch {
-    throw new ModelProviderError({ stage, safeCode: "invalid_json_response" });
+    throw new ModelProviderError({ stage: stage === "oauth" ? "oauth" : "completion", safeCode: stage === "oauth" ? "invalid_oauth_json_response" : "invalid_models_json_response" });
   }
 }
 
