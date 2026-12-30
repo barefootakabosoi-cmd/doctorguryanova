@@ -80,7 +80,7 @@ async function parseVerificationJson<T>(response: Response, stage: "oauth" | "mo
 /** Parse a JSON response from GigaChat, tolerating common Markdown fences or short prose wrappers. */
 export function parseGigaChatJsonOutput(content: string): unknown {
   const trimmed = content.trim();
-  const unfenced = trimmed.replace(/^\u0060\u0060\u0060(?:json)?\\s*/i, "").replace(/\\s*\u0060\u0060\u0060$/, "").trim();
+  const unfenced = trimmed.replace(/^\u0060\u0060\u0060(?:json)?\s*/i, "").replace(/\s*\u0060\u0060\u0060$/, "").trim();
   try { return JSON.parse(unfenced) as unknown; } catch { /* Try to isolate a JSON object below. */ }
 
   const start = unfenced.indexOf("{");
@@ -92,7 +92,7 @@ export function parseGigaChatJsonOutput(content: string): unknown {
     const char = unfenced[index];
     if (inString) {
       if (escaped) escaped = false;
-      else if (char === "\\\\") escaped = true;
+      else if (char === "\\") escaped = true;
       else if (char === '\"') inString = false;
       continue;
     }
