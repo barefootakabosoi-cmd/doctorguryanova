@@ -36,7 +36,7 @@ GRANT SELECT ON ai_business_director.tenants,
                 ai_business_director.tenant_memberships
 TO ai_bd_profile_writer;
 
-GRANT SELECT (tenant_id, currency, profile, version)
+GRANT SELECT (tenant_id, currency, profile, version, timezone)
   ON ai_business_director.business_profiles TO ai_bd_profile_writer;
 GRANT UPDATE (profile, version, updated_at)
   ON ai_business_director.business_profiles TO ai_bd_profile_writer;
