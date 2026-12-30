@@ -40,10 +40,41 @@ function required(name: string): string {
   return value;
 }
 
-function positiveInteger(name: string, maximum: number): number {
-  const value = Number(required(name));
-  if (!Number.isSafeInteger(value) || value <= 0 || value > maximum) throw new Error("CHAT_CONFIGURATION_INVALID");
-  return value;
+type ModelSettings = {
+  provider: "gigachat" | "proxyapi"; model: string; inputCostPer1kMinor: number;
+  outputCostPer1kMinor: number; maximumCostMinor: number; maxInputChars: number;
+  maxOutputTokens: number; scope: "GIGACHAT_API_PERS" | "GIGACHAT_API_B2B" | "GIGACHAT_API_CORP";
+};
+async function loadModelSettings(
+  pool: ReturnType<typeof getBusinessDirectorRuntimePool>,
+  membership: PostgresTenantMembershipAuthorizer,
+  context: Awaited<ReturnType<PostgresTenantMembershipAuthorizer["resolveContext"]>>,
+): Promise<ModelSettings> {
+  const connection = await pool.connect();
+  try {
+    await connection.query("BEGIN");
+    await connection.query("SELECT set_config('app.tenant_id',$1,true)", [context.tenantId]);
+    await membership.assertActiveMembershipInTransaction(context, connection);
+    const result = await connection.query<{ profile: unknown }>(
+      "SELECT profile FROM ai_business_director.business_profiles WHERE tenant_id=$1::uuid LIMIT 1", [context.tenantId]);
+    const raw = result.rows[0]?.profile;
+    const profile = typeof raw === "string" ? JSON.parse(raw) : raw;
+    const value = profile && typeof profile === "object" ? (profile as Record<string, unknown>).aiModelSettings : null;
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("CHAT_CONFIGURATION_MISSING");
+    const v = value as Record<string, unknown>;
+    if ((v.provider !== "gigachat" && v.provider !== "proxyapi") ||
+        typeof v.model !== "string" || !/^[a-zA-Z0-9._:-]{1,200}$/.test(v.model) ||
+        !["inputCostPer1kMinor","outputCostPer1kMinor","maximumCostMinor","maxInputChars","maxOutputTokens"].every(k => typeof v[k] === "number" && Number.isSafeInteger(v[k]) && Number(v[k]) > 0) ||
+        Number(v.maximumCostMinor) > 100000 || Number(v.maxInputChars) > 50000 || Number(v.maxOutputTokens) > 4000 ||
+        !["GIGACHAT_API_PERS","GIGACHAT_API_B2B","GIGACHAT_API_CORP"].includes(String(v.scope))) {
+      throw new Error("CHAT_CONFIGURATION_INVALID");
+    }
+    await connection.query("COMMIT");
+    return v as unknown as ModelSettings;
+  } catch (error) {
+    try { await connection.query("ROLLBACK"); } catch {}
+    throw error;
+  } finally { connection.release(); }
 }
 
 function failure(error: unknown): { code: string; status: number } {
@@ -117,7 +148,8 @@ export async function POST(request: NextRequest) {
     const profile = await loadValidatedBusinessProfile(context, readUow);
     const businessContext = businessProfileToDiscoveryContext(profile);
 
-    const providerId = required("AI_BD_DISCOVERY_PROVIDER");
+    const modelSettings = await loadModelSettings(runtimePool, membership, context);
+    const providerId = modelSettings.provider;
     const configured = await readUow.run(context, async repositories => {
       const integrations = await repositories.integrations.list(context);
       const matching = integrations.filter(item =>
@@ -152,14 +184,14 @@ export async function POST(request: NextRequest) {
     });
 
     const currency = profile.commercial.currency;
-    const model = required("AI_BD_DISCOVERY_MODEL");
-    const endpoint = required("AI_BD_DISCOVERY_ENDPOINT");
-    const allowedHosts = required("AI_BD_DISCOVERY_PROVIDER_HOSTS").split(",").map(host => host.trim().toLowerCase()).filter(Boolean);
-    const inputRate = positiveInteger("AI_BD_DISCOVERY_INPUT_COST_PER_1K_MINOR", 1_000_000);
-    const outputRate = positiveInteger("AI_BD_DISCOVERY_OUTPUT_COST_PER_1K_MINOR", 1_000_000);
-    const maximumCostMinor = positiveInteger("AI_BD_DISCOVERY_MAX_COST_MINOR", 100_000);
-    const maxInputChars = positiveInteger("AI_BD_DISCOVERY_MAX_INPUT_CHARS", 50_000);
-    const maxOutputTokens = positiveInteger("AI_BD_DISCOVERY_MAX_OUTPUT_TOKENS", 4_000);
+    const model = modelSettings.model;
+    const endpoint = providerId === "gigachat" ? "https://api.giga.chat" : "https://api.proxyapi.ru/openai/v1";
+    const allowedHosts = providerId === "gigachat" ? ["api.giga.chat"] : ["api.proxyapi.ru"];
+    const inputRate = modelSettings.inputCostPer1kMinor;
+    const outputRate = modelSettings.outputCostPer1kMinor;
+    const maximumCostMinor = modelSettings.maximumCostMinor;
+    const maxInputChars = modelSettings.maxInputChars;
+    const maxOutputTokens = modelSettings.maxOutputTokens;
 
     const budget = new PostgresModelGatewayBudget(context, readUow, {
       integrationId: configured.integrationId,
@@ -198,8 +230,7 @@ export async function POST(request: NextRequest) {
         const provider = providerId === "gigachat"
           ? new GigaChatModelProvider({
               id: providerId, endpoint, allowedHosts, clientCredentials: apiKey,
-              scope: process.env.GIGACHAT_SCOPE === "GIGACHAT_API_B2B" || process.env.GIGACHAT_SCOPE === "GIGACHAT_API_CORP"
-                ? process.env.GIGACHAT_SCOPE : "GIGACHAT_API_PERS",
+              scope: modelSettings.scope,
               models: [model], currency, estimateCostMinor,
             })
           : new OpenAICompatibleModelProvider({

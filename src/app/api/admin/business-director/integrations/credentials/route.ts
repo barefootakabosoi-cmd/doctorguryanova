@@ -21,6 +21,7 @@ const safeProviderIds = new Set([
   "yandex-webmaster",
   "yandex-metrika",
   "yandex-direct",
+  "proxyapi",
 ]);
 
 function encryptionConfiguration() {
@@ -38,6 +39,7 @@ function encryptionConfiguration() {
 }
 
 function capabilityPayload(provider: string) {
+  if (provider === "proxyapi") return [{ key: "model.generate", mode: "read", description: "Generate structured business analysis using the owner-approved model budget.", requiresApproval: true, supportsIdempotency: false, supportsVerification: true }];
   const entry = findConnectorCatalogEntry(provider, connectorCatalog);
   if (!entry) throw new Error("UNSUPPORTED_INTEGRATION_PROVIDER");
   return entry.capabilities.map(capability => ({
@@ -70,8 +72,9 @@ export async function POST(request: NextRequest) {
     if (!safeProviderIds.has(provider)) {
       return NextResponse.json({ error: "UNSUPPORTED_INTEGRATION_PROVIDER" }, { status: 422, headers: noStore });
     }
-    const entry = findConnectorCatalogEntry(provider, connectorCatalog);
-    if (!entry) return NextResponse.json({ error: "UNSUPPORTED_INTEGRATION_PROVIDER" }, { status: 422, headers: noStore });
+    const entry = provider === "proxyapi" ? null : findConnectorCatalogEntry(provider, connectorCatalog);
+    if (!entry && provider !== "proxyapi") return NextResponse.json({ error: "UNSUPPORTED_INTEGRATION_PROVIDER" }, { status: 422, headers: noStore });
+    const displayName = provider === "proxyapi" ? "ProxyAPI" : entry!.displayName;
 
     const keyConfiguration = encryptionConfiguration();
     const credentials = body.credentials && typeof body.credentials === "object" && !Array.isArray(body.credentials)
@@ -110,12 +113,12 @@ export async function POST(request: NextRequest) {
           (id, tenant_id, provider, display_name, status, capabilities, created_at)
          VALUES ($1, $2::uuid, $3, $4, 'disconnected', $5::jsonb, now())
          ON CONFLICT (tenant_id, provider, display_name) DO NOTHING`,
-        [integrationId, context.tenantId, provider, entry.displayName, JSON.stringify(capabilities)],
+        [integrationId, context.tenantId, provider, displayName, JSON.stringify(capabilities)],
       );
       const selected = await connection.query<{ id: string }>(
         `SELECT id FROM ai_business_director.integration_instances
          WHERE tenant_id=$1::uuid AND provider=$2 AND display_name=$3 LIMIT 1`,
-        [context.tenantId, provider, entry.displayName],
+        [context.tenantId, provider, displayName],
       );
       const selectedIntegration = selected.rows[0];
       if (!selectedIntegration?.id) throw new Error("INTEGRATION_REGISTRATION_FAILED");
@@ -158,7 +161,7 @@ export async function POST(request: NextRequest) {
          VALUES ($1,$2::uuid,'owner',$3,'integration.credentials_saved','integration',$4,$5,$6,now())`,
         [
           randomUUID(), context.tenantId, context.actor.id ?? null, selectedIntegration.id,
-          `${entry.displayName} credentials encrypted and saved; verification pending.`, correlationId,
+          `${displayName} credentials encrypted and saved; verification pending.`, correlationId,
         ],
       );
     });
@@ -166,7 +169,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       status: "stored",
       provider,
-      providerName: entry.displayName,
+      providerName: displayName,
       connection: "verification_required",
     }, { headers: noStore });
   } catch (error) {
