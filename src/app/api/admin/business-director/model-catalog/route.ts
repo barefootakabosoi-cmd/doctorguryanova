@@ -37,7 +37,7 @@ export async function GET(request:NextRequest){
     const models=await vault.withApiKey({tenantId:context.tenantId,integrationId:integration.id,provider,callback:async apiKey=>{
       const signal=AbortSignal.timeout(15000);
       if(provider==="gigachat"){
-        const adapter=new GigaChatModelProvider({id:provider,endpoint:"https://api.giga.chat",allowedHosts:["api.giga.chat"],clientCredentials:apiKey,scope,models:["catalog-check"],currency:"RUB",estimateCostMinor:()=>0});
+        const adapter=new GigaChatModelProvider({id:provider,endpoint:"https://api.giga.chat/v1",allowedHosts:["api.giga.chat"],clientCredentials:apiKey,scope,models:["catalog-check"],currency:"RUB",estimateCostMinor:()=>0});
         return (await adapter.verifyConnection(signal)).modelIds;
       }
       const adapter=new OpenAICompatibleModelProvider({id:provider,endpoint:"https://api.proxyapi.ru/openai/v1",allowedHosts:["api.proxyapi.ru"],apiKey,models:["catalog-check"],currency:"RUB",estimateCostMinor:()=>0});
