@@ -196,7 +196,7 @@ export async function POST(request: NextRequest) {
     const safeErrorCode = knownDiscoveryErrors[errorMessage] ??
       (modelFailure ? "MODEL_GATEWAY_FAILURE" : "UNCLASSIFIED_DISCOVERY_ERROR");
     const stackFrames = error instanceof Error && error.stack
-      ? error.stack.split("\\n").slice(1, 6).map((line) => line.trim().slice(0, 240))
+      ? error.stack.split(/\r?\n/).slice(1, 6).map((line) => line.trim().slice(0, 240))
       : [];
     console.error("[business-director] discovery run failed", {
       code: failure.code, stage,
