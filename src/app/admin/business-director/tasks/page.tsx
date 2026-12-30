@@ -402,7 +402,7 @@ export default function AITasksPage() {
                   </div>
                   <p className="mt-2 line-clamp-2 text-sm text-ink/65">{task.description}</p>
                   <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink/45">
-                    <span>{RISK[task.risk]}</span><span>·</span><span>{task.createdBy === "ai" ? "ИИ-маркетолог" : task.createdBy === "system" ? "Автомониторинг" : "Администратор"}</span><span>·</span><span>{date(task.createdAt)}</span>
+                    <span>{RISK[task.risk]}</span><span>·</span><span>{task.createdBy === "ai" ? "AI Business Director" : task.createdBy === "system" ? "Автомониторинг" : "Администратор"}</span><span>·</span><span>{date(task.createdAt)}</span>
                   </div>
                 </button>
               ))}
