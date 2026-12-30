@@ -7,6 +7,7 @@ import { readGeoData } from "@/lib/geo/geo-data";
 import { generateGeoRecommendations } from "@/lib/geo/recommendations";
 import { memo, invalidateCache } from "./cache";
 import { Redis } from "@upstash/redis";
+import type { SearchProviderCredentialAccess } from "./search-provider-access";
 
 const REC_CACHE_TTL = 300_000;
 
@@ -22,12 +23,13 @@ function getRedis(): Redis | null {
 const REC_STATUS_PREFIX = "marketing:rec:status:";
 
 export async function getRecommendations(
-  period: MarketingPeriod
+  period: MarketingPeriod,
+  credentialAccess?: SearchProviderCredentialAccess,
 ): Promise<{ generatedAt: string; items: Recommendation[] }> {
-  const cacheKey = `recommendations:data:${period}`;
+  const cacheKey = `recommendations:data:${credentialAccess?.tenantId ?? "unscoped"}:${period}`;
   return memo(cacheKey, REC_CACHE_TTL, async () => {
     const [seoData, contentData, geoData] = await Promise.all([
-      getSeoData(period),
+      getSeoData(period, undefined, credentialAccess),
       getContentData(period),
       readGeoData().catch(() => null),
     ]);

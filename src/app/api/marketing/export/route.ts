@@ -3,6 +3,7 @@ import { z } from "zod";
 import { previewGuard } from "@/lib/preview-guard";
 import { exportCsv, type ExportSection } from "@/lib/marketing/export";
 import type { MarketingPeriod } from "@/lib/marketing/types";
+import { getSearchProviderCredentialAccess } from "@/lib/business-director/tenant-search-credentials";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +22,8 @@ export async function GET(req: NextRequest) {
     const section = sectionSchema.parse(sectionRaw) as ExportSection;
     const period = periodSchema.parse(req.nextUrl.searchParams.get("period") || "30d") as MarketingPeriod;
 
-    const { csv, filename } = await exportCsv(section, period);
+    const credentialAccess = await getSearchProviderCredentialAccess(req);
+    const { csv, filename } = await exportCsv(section, period, credentialAccess);
 
     return new NextResponse(csv, {
       headers: {
@@ -34,7 +36,13 @@ export async function GET(req: NextRequest) {
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: error.issues[0]?.message || "Invalid params" }, { status: 400 });
     }
-    const message = error instanceof Error ? error.message : "Internal error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    const message = error instanceof Error ? error.message : "";
+    const status = message === "BUSINESS_DIRECTOR_OWNER_IDENTITY_REQUIRED" ? 401
+      : message === "BUSINESS_DIRECTOR_ACTIVE_OWNER_MEMBERSHIP_REQUIRED" ? 403
+        : message === "BUSINESS_DIRECTOR_TENANT_SELECTION_REQUIRED" ? 409 : 503;
+    const code = status === 401 ? "UNAUTHORIZED"
+      : status === 403 ? "OWNER_MEMBERSHIP_REQUIRED"
+        : status === 409 ? "TENANT_SELECTION_REQUIRED" : "EXPORT_UNAVAILABLE";
+    return NextResponse.json({ error: code }, { status, headers: { "Cache-Control": "no-store" } });
   }
 }

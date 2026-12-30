@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getRecommendations, saveRecommendationStatus, clearRecommendationsCache } from "@/lib/marketing/recommendations";
 import { previewGuard } from "@/lib/preview-guard";
 import type { MarketingPeriod, Recommendation } from "@/lib/marketing/types";
+import { getSearchProviderCredentialAccess } from "@/lib/business-director/tenant-search-credentials";
 
 export const dynamic = "force-dynamic";
 
@@ -13,11 +14,18 @@ export async function GET(req: NextRequest) {
   if (guard) return guard;
   try {
     const period = periodSchema.parse(req.nextUrl.searchParams.get("period") || "30d") as MarketingPeriod;
-    const data = await getRecommendations(period);
+    const credentialAccess = await getSearchProviderCredentialAccess(req);
+    const data = await getRecommendations(period, credentialAccess);
     return NextResponse.json(data);
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Internal error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    const message = error instanceof Error ? error.message : "";
+    const status = message === "BUSINESS_DIRECTOR_OWNER_IDENTITY_REQUIRED" ? 401
+      : message === "BUSINESS_DIRECTOR_ACTIVE_OWNER_MEMBERSHIP_REQUIRED" ? 403
+        : message === "BUSINESS_DIRECTOR_TENANT_SELECTION_REQUIRED" ? 409 : 503;
+    const code = status === 401 ? "UNAUTHORIZED"
+      : status === 403 ? "OWNER_MEMBERSHIP_REQUIRED"
+        : status === 409 ? "TENANT_SELECTION_REQUIRED" : "RECOMMENDATIONS_UNAVAILABLE";
+    return NextResponse.json({ error: code }, { status, headers: { "Cache-Control": "no-store" } });
   }
 }
 
