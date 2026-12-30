@@ -108,7 +108,7 @@ async function checkYandexWebmaster(): Promise<CheckResult> {
     const hasSite = (payload.hosts || []).some(host => {
       const candidate = host.ascii_host_url || host.unicode_host_url || "";
       try {
-        const hostname = new URL(candidate).hostname.replace(/^www\\./i, "");
+        const hostname = new URL(candidate).hostname.replace(/^www\./i, "");
         return hostname === "doctorguryanova.ru";
       } catch { return candidate.toLowerCase().includes("doctorguryanova.ru"); }
     });
@@ -151,8 +151,8 @@ async function checkGoogleSearchConsole(): Promise<CheckResult> {
     });
     if (!sitesResponse.ok) return result("google_search_console", "failed", started, `sites_api_http_${sitesResponse.status}`);
     const sites = await sitesResponse.json() as { siteEntry?: Array<{ siteUrl?: string }> };
-    const available = new Set((sites.siteEntry || []).map(item => (item.siteUrl || "").replace(/\\/$/, "").toLowerCase()));
-    const hasSite = available.has("https://doctorguryanova.ru") || available.has("sc-domain:doctorguryanova.ru");
+    const available = new Set((sites.siteEntry || []).map(item => (item.siteUrl || "").replace(/\/$/, "").toLowerCase()));
+    const hasSite = available.has("https://doctorguryanova.ru") || available.has("https://www.doctorguryanova.ru") || available.has("sc-domain:doctorguryanova.ru");
     return hasSite
       ? result("google_search_console", "healthy", started)
       : result("google_search_console", "failed", started, "site_property_not_accessible");
