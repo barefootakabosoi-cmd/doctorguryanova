@@ -33,7 +33,7 @@ export interface BusinessProfileDiscoveryOptions {
   vault: DiscoveryApiKeyVault;
   onVaultStage?: (stage: "credential_envelope_read" | "credential_decrypt" | "provider_api_check") => void;
   fetchImpl?: typeof fetch;
-  onPipelineStage?: (stage: "provider_adapter_init" | "model_gateway_init" | "model_gateway_generate") => void;
+  onPipelineStage?: (stage: "provider_adapter_init" | "model_gateway_init" | "model_gateway_generate" | "provider_oauth_request" | "provider_oauth_response" | "provider_completion_request" | "provider_completion_response" | "provider_completion_parse") => void;
 }
 
 const synthesisValidator: ModelOutputValidator<BusinessDiscoverySynthesis> = {
