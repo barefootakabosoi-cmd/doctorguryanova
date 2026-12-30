@@ -1,4 +1,4 @@
-import type { ModelProvider, ModelRequest, ModelResponse, ModelUsage } from "./gateway";
+import { ModelProviderError, type ModelProvider, type ModelRequest, type ModelResponse, type ModelUsage } from "./gateway";
 import { gigachatFetch } from "./gigachat-https";
 
 export interface GigaChatProviderConfig {
@@ -17,6 +17,37 @@ export interface GigaChatProviderConfig {
 
 type TokenResponse = { access_token?: unknown; expires_at?: unknown };
 
+function safeProviderCode(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const normalized = value.trim().slice(0, 64);
+  return /^[A-Za-z0-9_.-]{1,64}$/.test(normalized) ? normalized : undefined;
+}
+
+/** Extract only a machine-readable provider code. Response text/message is never logged or retained. */
+async function providerHttpFailure(
+  response: Response,
+  stage: "oauth" | "completion",
+): Promise<ModelProviderError> {
+  let safeCode: string | undefined;
+  try {
+    const payload = await response.json() as Record<string, unknown>;
+    const error = payload.error;
+    if (typeof error === "string") safeCode = safeProviderCode(error);
+    else if (error && typeof error === "object") {
+      const record = error as Record<string, unknown>;
+      safeCode = safeProviderCode(record.code) ?? safeProviderCode(record.type);
+    }
+    safeCode ??= safeProviderCode(payload.code);
+  } catch {
+    // Ignore provider response bodies that are not JSON.
+  }
+  return new ModelProviderError({
+    stage,
+    safeCode: safeCode ?? "http_error",
+    httpStatus: response.status,
+  });
+}
+
 async function fetchForVerification(
   fetchImpl: typeof fetch,
   input: RequestInfo | URL,
@@ -27,13 +58,13 @@ async function fetchForVerification(
     return await fetchImpl(input, init);
   } catch (error) {
     const name = error instanceof Error ? error.name : "";
-    if (name === "AbortError" || name === "TimeoutError") {
-      throw new Error(stage === "oauth" ? "gigachat_oauth_timeout" : "gigachat_models_timeout");
+    const safeCode = name === "AbortError" || name === "TimeoutError"
+      ? "request_aborted"
+      : error instanceof TypeError ? "network_error" : "transport_error";
+    if (stage === "oauth") {
+      throw new ModelProviderError({ stage: "oauth", safeCode });
     }
-    if (error instanceof TypeError) {
-      throw new Error(stage === "oauth" ? "gigachat_oauth_network_error" : "gigachat_models_network_error");
-    }
-    throw new Error(stage === "oauth" ? "gigachat_oauth_transport_error" : "gigachat_models_transport_error");
+    throw new Error(`gigachat_models_${safeCode}`);
   }
 }
 
@@ -142,7 +173,7 @@ export class GigaChatModelProvider implements ModelProvider {
         },
         body: new URLSearchParams({ scope: this.config.scope }).toString(),
       }, "oauth");
-      if (!response.ok) throw new Error("gigachat_oauth_failed");
+      if (!response.ok) throw await providerHttpFailure(response, "oauth");
       const payload = await parseVerificationJson<TokenResponse>(response, "oauth");
       if (typeof payload.access_token !== "string" || !payload.access_token ||
           (payload.expires_at !== undefined && (!Number.isSafeInteger(payload.expires_at) || (payload.expires_at as number) <= this.now()))) {
@@ -187,7 +218,9 @@ export class GigaChatModelProvider implements ModelProvider {
     if (!this.models.includes(request.model)) throw new Error("model_not_supported");
     const token = await this.getAccessToken(signal);
     const url = new URL("chat/completions", this.endpoint.toString().replace(/\/$/, "") + "/");
-    const response = await this.fetchImpl(url, {
+    let response: Response;
+    try {
+      response = await this.fetchImpl(url, {
       method: "POST",
       redirect: "error",
       signal,
@@ -211,9 +244,19 @@ export class GigaChatModelProvider implements ModelProvider {
           }) },
         ],
       }),
-    });
-    if (!response.ok) throw new Error("gigachat_completion_failed");
-    const payload = await response.json() as ChatResponse;
+      });
+    } catch (error) {
+      if (error instanceof ModelProviderError) throw error;
+      const name = error instanceof Error ? error.name : "";
+      throw new ModelProviderError({
+        stage: "completion",
+        safeCode: name === "AbortError" || name === "TimeoutError" ? "request_aborted" : "network_error",
+      });
+    }
+    if (!response.ok) throw await providerHttpFailure(response, "completion");
+    let payload: ChatResponse;
+    try { payload = await response.json() as ChatResponse; }
+    catch { throw new ModelProviderError({ stage: "completion", safeCode: "invalid_json_response", httpStatus: response.status }); }
     const content = payload.choices?.[0]?.message?.content;
     const inputTokens = payload.usage?.prompt_tokens;
     const outputTokens = payload.usage?.completion_tokens;
