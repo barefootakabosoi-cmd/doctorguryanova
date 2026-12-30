@@ -33,6 +33,14 @@ vi.mock("next/server", () => {
   return { NextResponse: NextResponseMock, NextRequest: NextRequestMock };
 });
 
+vi.mock("../src/lib/business-director/tenant-search-credentials", () => ({
+  getSearchProviderCredentialAccess: vi.fn().mockResolvedValue({
+    tenantId: "test-tenant",
+    withGoogleSearchConsole: vi.fn().mockResolvedValue(null),
+    withYandexWebmaster: vi.fn().mockResolvedValue(null),
+  }),
+}));
+
 vi.mock("../src/lib/preview-guard", () => ({ previewGuard: vi.fn(() => null), isPreviewDeployment: vi.fn(() => false) }));
 
 // Mock all data modules
@@ -82,19 +90,19 @@ describe("Marketing API routes", () => {
       vi.mocked(getOverviewData).mockResolvedValue({ period: { key: "30d" }, metrics: { visits: { current: 100 } } } as any);
       const res: any = await overviewGET(mockReq("/api/marketing/overview"));
       expect(res._status).toBe(200);
-      expect(getOverviewData).toHaveBeenCalledWith("30d");
+      expect(getOverviewData).toHaveBeenCalledWith("30d", expect.objectContaining({ tenantId: "test-tenant" }));
     });
 
     it("accepts period param", async () => {
       vi.mocked(getOverviewData).mockResolvedValue({ period: { key: "7d" } } as any);
       const res: any = await overviewGET(mockReq("/api/marketing/overview?period=7d"));
       expect(res._status).toBe(200);
-      expect(getOverviewData).toHaveBeenCalledWith("7d");
+      expect(getOverviewData).toHaveBeenCalledWith("7d", expect.objectContaining({ tenantId: "test-tenant" }));
     });
 
     it("rejects invalid period with 400", async () => {
       const res: any = await overviewGET(mockReq("/api/marketing/overview?period=invalid"));
-      expect(res._status).toBe(500); // zod parse error caught by catch
+      expect(res._status).toBe(400); // invalid period is rejected before querying tenant integrations
     });
 
     it("handles errors with 500", async () => {
