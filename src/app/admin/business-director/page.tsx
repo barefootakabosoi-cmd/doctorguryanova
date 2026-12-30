@@ -777,9 +777,9 @@ export default function BusinessDirectorPage() {
         </div>
       </header>
 
+      <BusinessDirectorChat />
       <ModelSettingsPanel />
       <BudgetControlsPanel />
-      <BusinessDirectorChat />
 
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <article className="rounded-2xl border border-sage bg-white p-5 shadow-sm lg:col-span-2">
@@ -849,7 +849,7 @@ export default function BusinessDirectorPage() {
       <section className="space-y-4">
         <div>
           <h2 className="font-serif text-2xl text-pine">Источники данных</h2>
-          <p className="mt-1 text-sm text-ink/60">Наличие ключа или настройки ещё не означает успешное подключение к API.</p>
+          <p className="mt-1 text-sm text-ink/60">Статус показывается только после реальной проверки API или подтверждения подключения в Neon.</p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {sources.map(source => (
