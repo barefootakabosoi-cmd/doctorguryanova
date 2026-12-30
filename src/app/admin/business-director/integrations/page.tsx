@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-type Provider = "yandex-webmaster" | "google-search-console" | "yandex-metrika" | "yandex-direct";
+type Provider = "yandex-webmaster" | "google-search-console" | "yandex-metrika" | "yandex-direct" | "proxyapi";
 
 type FormState = {
   accessToken: string;
@@ -44,6 +44,13 @@ const providers: Array<{
     description: "Токен для чтения счётчиков и статистики. Проверка найдёт счётчик, привязанный к doctorguryanova.ru.",
     kind: "token",
     fields: [{ key: "accessToken", label: "OAuth-токен", hint: "Токен с правами чтения Метрики", type: "password" }],
+  },
+  {
+    id: "proxyapi",
+    title: "ProxyAPI — резервный AI-провайдер",
+    description: "OpenAI-compatible API. Ключ хранится только в зашифрованном хранилище бизнеса; проверка получает каталог моделей и не запускает генерацию.",
+    kind: "token",
+    fields: [{ key: "accessToken", label: "API key", hint: "Ключ ProxyAPI", type: "password" }],
   },
   {
     id: "yandex-direct",
