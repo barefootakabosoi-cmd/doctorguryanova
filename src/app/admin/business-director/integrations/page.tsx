@@ -57,6 +57,7 @@ const providers: Array<{
 function CredentialCard({ provider }: { provider: typeof providers[number] }) {
   const [form, setForm] = useState<FormState>(empty);
   const [saving, setSaving] = useState(false);
+  const [importingVercel, setImportingVercel] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [verified, setVerified] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -119,6 +120,38 @@ function CredentialCard({ provider }: { provider: typeof providers[number] }) {
     }
   }
 
+  async function importVercelMetrika() {
+    setImportingVercel(true);
+    setVerified(false);
+    setMessage(null);
+    setError(null);
+    try {
+      const response = await fetch("/api/admin/business-director/integrations/import-vercel-metrika", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const data = await response.json() as { status?: string; error?: string };
+      if (!response.ok || data.status !== "stored") {
+        const messages: Record<string, string> = {
+          VERCEL_METRIKA_TOKEN_MISSING: "В Production Vercel не найден YANDEX_METRIKA_TOKEN.",
+          VERCEL_METRIKA_TOKEN_INVALID: "Формат токена Метрики в Vercel не распознан.",
+          CREDENTIAL_VAULT_NOT_CONFIGURED: "Серверное хранилище секретов не настроено.",
+          OWNER_MEMBERSHIP_REQUIRED: "Для этой учётной записи не подтверждены права владельца.",
+          TENANT_SELECTION_REQUIRED: "Не выбран профиль бизнеса.",
+        };
+        throw new Error(messages[data.error ?? ""] ?? "Не удалось перенести токен Метрики из Vercel.");
+      }
+      setMessage("Токен Метрики перенесён из Vercel в зашифрованное хранилище бизнеса. Проверяем доступ к счётчику…");
+      await verify();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Импорт токена Метрики не выполнен.");
+    } finally {
+      setImportingVercel(false);
+    }
+  }
+
   async function verify() {
     setVerifying(true);
     setMessage(null);
@@ -167,6 +200,13 @@ function CredentialCard({ provider }: { provider: typeof providers[number] }) {
           <p className="text-sm leading-6 text-ink/70">
             Основная Яндекс.Метрика берётся из уже настроенных переменных Vercel. Повторно вводить токен для текущего счётчика не нужно.
           </p>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <button type="button" onClick={() => void importVercelMetrika()} disabled={importingVercel || verifying || saving}
+              className="rounded-full border border-pine px-4 py-2 text-sm text-pine transition hover:bg-sage disabled:opacity-50">
+              {importingVercel ? "Переносим…" : "Перенести токен из Vercel в хранилище"}
+            </button>
+            <span className="text-xs text-ink/50">Значение не показывается и не попадает в браузер.</span>
+          </div>
           <details className="mt-3">
             <summary className="cursor-pointer text-sm font-medium text-spruce">Дополнительное подключение Метрики (необязательно)</summary>
             <div className="mt-3 grid gap-3">{provider.fields.map(field => (
