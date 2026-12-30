@@ -20,7 +20,7 @@ const errors: Record<string, string> = {
   OWNER_MEMBERSHIP_REQUIRED: "Для этого аккаунта не подтверждено членство владельца в Business Director.",
   TENANT_SELECTION_REQUIRED: "Сначала выберите бизнес-профиль.",
   BUSINESS_PROFILE_NOT_FOUND: "Сначала нужно заполнить Business Profile.",
-  CHAT_NOT_CONFIGURED: "Подключение GigaChat есть, но настройки модели и разрешённый бюджет ещё не созданы. Проверьте модель и тарифы в панели выше; платная генерация останется выключенной до настройки лимита.",
+  CHAT_NOT_CONFIGURED: "Не завершена настройка модели или подключения AI-провайдера. Проверьте выбранную модель и статус интеграции. Денежные лимиты необязательны и включаются только по вашему решению.",
   AI_BUDGET_NOT_APPROVED: "Запрос не отправлен: доступный AI-бюджет или разрешение на генерацию отсутствует. Расход не произведён.",
   AI_BUDGET_SETTLEMENT_PENDING: "Провайдер мог принять запрос, но учёт расхода не завершён. Не отправляйте тот же запрос повторно, пока не проверим журнал бюджета.",
   AI_PROVIDER_TIMEOUT: "Модель не ответила вовремя. Результат и расход требуют проверки перед повтором.",
@@ -53,9 +53,11 @@ export default function BusinessDirectorChat() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ messages: next.filter((item, index) => index > 0 || item.role !== "assistant").slice(-12) }),
       });
-      const data = await response.json() as { reply?: string; error?: string };
+      const data = await response.json() as { reply?: string; error?: string; diagnosticId?: string };
       if (!response.ok || !data.reply) {
-        throw new Error(errors[data.error ?? ""] ?? "Не удалось получить ответ. Проверьте подключение и попробуйте позже.");
+        const known = errors[data.error ?? ""];
+        const diagnostic = data.diagnosticId ? ` Код диагностики: ${data.diagnosticId}` : "";
+        throw new Error(known ? known + diagnostic : "Не удалось получить ответ." + diagnostic + " Проверьте подключение и попробуйте позже.");
       }
       setMessages(current => [...current, { role: "assistant", content: data.reply! }]);
     } catch (reason) {
@@ -83,7 +85,7 @@ export default function BusinessDirectorChat() {
         <div>
           <p className="text-xs font-medium text-spruce">AI Business Director</p>
           <h2 className="mt-1 font-serif text-2xl text-pine">Диалог с директором</h2>
-          <p className="mt-1 text-sm leading-5 text-ink/55">Обсуждайте решения обычным языком. Ответы используют Business Profile и утверждённый AI-бюджет.</p>
+          <p className="mt-1 text-sm leading-5 text-ink/55">Обсуждайте решения обычным языком. Ответы используют Business Profile и выбранную AI-модель. Денежные лимиты включаются владельцем отдельно.</p>
         </div>
         <button type="button" onClick={() => { setMessages([greeting]); setError(null); }}
           disabled={sending} className="w-fit rounded-full border border-pine px-4 py-2 text-xs text-pine transition hover:bg-sage disabled:opacity-50">
@@ -133,7 +135,7 @@ export default function BusinessDirectorChat() {
           </button>
         </div>
         <p className="mt-2 text-[11px] leading-5 text-ink/45">
-          Отправка сообщения запускает платный AI-запрос в пределах разрешённого бюджета. Каждое сообщение отправляется только по вашему действию. История этого диалога пока хранится только в открытой вкладке.
+          Отправка сообщения запускает запрос к выбранному AI-провайдеру; тарификация зависит от условий провайдера. Денежные лимиты не обязательны. Каждое сообщение отправляется только по вашему действию. История этого диалога пока хранится только в открытой вкладке.
         </p>
       </form>
     </section>
