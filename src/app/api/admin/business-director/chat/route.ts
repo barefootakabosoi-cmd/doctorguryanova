@@ -186,10 +186,9 @@ export async function POST(request: NextRequest) {
     const correlationId = request.headers.get("x-correlation-id")?.slice(0, 120) || randomUUID();
     stage = "runtime_database";
     const runtimePool = getBusinessDirectorRuntimePool();
-    stage = "owner_context";
+    stage = "membership_check";
     const membership = new PostgresTenantMembershipAuthorizer(runtimePool, owner.subject);
     const context = await membership.resolveContext(correlationId);
-    stage = "membership_check";
     const readUow = new PostgresTenantUnitOfWork(runtimePool, membership, createPostgresTenantRepositoryFactory());
     stage = "profile_read";
     const profileRecord = await readUow.run(context, repositories => repositories.profiles.get(context));
