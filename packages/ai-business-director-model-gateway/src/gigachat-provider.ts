@@ -77,6 +77,38 @@ async function parseVerificationJson<T>(response: Response, stage: "oauth" | "mo
   }
 }
 
+/** Parse a JSON response from GigaChat, tolerating common Markdown fences or short prose wrappers. */
+export function parseGigaChatJsonOutput(content: string): unknown {
+  const trimmed = content.trim();
+  const unfenced = trimmed.replace(/^\u0060\u0060\u0060(?:json)?\s*/i, "").replace(/\s*\u0060\u0060\u0060$/, "").trim();
+  try { return JSON.parse(unfenced) as unknown; } catch { /* Try to isolate a JSON object below. */ }
+
+  const start = unfenced.indexOf("{");
+  if (start < 0) throw new ModelProviderError({ stage: "completion", safeCode: "invalid_json_output" });
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let index = start; index < unfenced.length; index += 1) {
+    const char = unfenced[index];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === '\"') inString = false;
+      continue;
+    }
+    if (char === '\"') inString = true;
+    else if (char === "{") depth += 1;
+    else if (char === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        try { return JSON.parse(unfenced.slice(start, index + 1)) as unknown; }
+        catch { throw new ModelProviderError({ stage: "completion", safeCode: "invalid_json_output" }); }
+      }
+    }
+  }
+  throw new ModelProviderError({ stage: "completion", safeCode: "invalid_json_output" });
+}
+
 type ChatResponse = {
   id?: unknown;
   choices?: Array<{ message?: { content?: unknown } }>;
@@ -259,19 +291,25 @@ export class GigaChatModelProvider implements ModelProvider {
     }
     if (!response.ok) throw await providerHttpFailure(response, "completion");
     this.config.onStage?.("provider_completion_parse");
-    let payload: ChatResponse;
-    try { payload = await response.json() as ChatResponse; }
+    let rawPayload: unknown;
+    try { rawPayload = await response.json() as unknown; }
     catch { throw new ModelProviderError({ stage: "completion", safeCode: "invalid_json_response", httpStatus: response.status }); }
-    const content = payload.choices?.[0]?.message?.content;
-    const inputTokens = payload.usage?.prompt_tokens;
-    const outputTokens = payload.usage?.completion_tokens;
+    if (!rawPayload || typeof rawPayload !== "object" || Array.isArray(rawPayload)) {
+      throw new ModelProviderError({ stage: "completion", safeCode: "invalid_response_shape", httpStatus: response.status });
+    }
+    const payload = rawPayload as ChatResponse;
+    const firstChoice = Array.isArray(payload.choices) ? payload.choices[0] : undefined;
+    const message = firstChoice && typeof firstChoice === "object" ? firstChoice.message : undefined;
+    const content = message && typeof message === "object" ? message.content : undefined;
+    const providerUsage = payload.usage && typeof payload.usage === "object" ? payload.usage : undefined;
+    const inputTokens = providerUsage?.prompt_tokens;
+    const outputTokens = providerUsage?.completion_tokens;
     if (typeof content !== "string" || !content.trim()) throw new ModelProviderError({ stage: "completion", safeCode: "empty_output", httpStatus: response.status });
     if (!Number.isSafeInteger(inputTokens) || !Number.isSafeInteger(outputTokens) ||
         (inputTokens as number) < 0 || (outputTokens as number) < 0) {
       throw new ModelProviderError({ stage: "completion", safeCode: "invalid_usage", httpStatus: response.status });
     }
-    let value: unknown;
-    try { value = JSON.parse(content); } catch { throw new ModelProviderError({ stage: "completion", safeCode: "invalid_json_output", httpStatus: response.status }); }
+    const value = parseGigaChatJsonOutput(content);
     const costMinor = this.config.estimateCostMinor({
       model: request.model, inputTokens: inputTokens as number, outputTokens: outputTokens as number,
     });
