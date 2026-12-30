@@ -780,6 +780,18 @@ export default function BusinessDirectorPage() {
         </article>
       </section>
 
+      <section className="rounded-2xl border border-sage bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-serif text-xl text-pine">Подключение внешних сервисов</h2>
+            <p className="mt-1 text-sm text-ink/60">Добавьте токены Яндекс и Google в защищённом хранилище текущего бизнеса.</p>
+          </div>
+          <a href="/admin/business-director/integrations" className="rounded-full bg-pine px-5 py-2.5 text-sm text-white transition hover:bg-spruce">
+            Открыть подключение сервисов
+          </a>
+        </div>
+      </section>
+
       <EconomicsPanel />
       <DiscoveryPanel />
 
