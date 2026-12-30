@@ -99,6 +99,7 @@ export async function POST(request: NextRequest) {
       );
       const integration = selected.rows[0];
       if (!integration?.id) throw new Error("INTEGRATION_REGISTRATION_FAILED");
+      if (integration.status === "connected") { alreadyConnected = true; return; }
 
       let capabilities: unknown = integration.capabilities;
       if (typeof capabilities === "string") capabilities = JSON.parse(capabilities) as unknown;
