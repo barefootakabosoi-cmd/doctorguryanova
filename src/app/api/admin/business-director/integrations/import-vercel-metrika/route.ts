@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
     const runtimePool = getBusinessDirectorRuntimePool();
     const runtimeMembership = new PostgresTenantMembershipAuthorizer(runtimePool, owner.subject);
     const context = await runtimeMembership.resolveContext(correlationId);
-    stage = "credential_writer_transaction";
+    stage = "credential_writer_pool_init";
     const writerPool = getBusinessDirectorCredentialWriterPool();
     const writerMembership = new PostgresTenantMembershipAuthorizer(writerPool, owner.subject);
     const unitOfWork = new PostgresCredentialWriterUnitOfWork(writerPool, writerMembership);
@@ -101,7 +101,7 @@ export async function POST(request: NextRequest) {
         [randomUUID(), context.tenantId, context.actor.id ?? null, selectedIntegration.id,
           "Existing Vercel Yandex Metrika OAuth token imported into tenant encrypted vault; verification pending.", correlationId],
       );
-    });
+    }, nextStage => { stage = nextStage; });
     if (alreadyConnected) return NextResponse.json({ status: "already_connected", provider: "yandex-metrika" }, { headers: noStore });
     return NextResponse.json({ status: "stored", provider: "yandex-metrika", connection: "verification_required" }, { headers: noStore });
   } catch (error) {
@@ -116,10 +116,11 @@ export async function POST(request: NextRequest) {
       && typeof (error as { code?: unknown }).code === "string"
       && /^[0-9A-Z]{5}$/.test((error as { code: string }).code)
       ? (error as { code: string }).code : undefined;
+    const internalErrorCode = /^[A-Z][A-Z0-9_]{2,100}$/.test(message) ? message : undefined;
     console.error("[business-director] Vercel Metrika credential import failed", {
       code, stage, errorName: error instanceof Error ? error.name.slice(0, 80) : "NonErrorThrown",
-      databaseErrorCode, correlationId,
+      databaseErrorCode, internalErrorCode, correlationId,
     });
-    return NextResponse.json({ error: code, stage, diagnostic: databaseErrorCode }, { status, headers: noStore });
+    return NextResponse.json({ error: code, stage, diagnostic: databaseErrorCode, internalDiagnostic: internalErrorCode }, { status, headers: noStore });
   }
 }
