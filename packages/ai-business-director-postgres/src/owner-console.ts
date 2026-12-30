@@ -92,6 +92,7 @@ export class PostgresOwnerConsoleReader {
                 ), 0) AS committed_minor
          FROM budgets b
          WHERE b.tenant_id = $1 AND b.status = 'active'
+           AND b.scope NOT LIKE 'model-gateway:%'
          ORDER BY b.created_at DESC`,
         [tenantId],
       ),
