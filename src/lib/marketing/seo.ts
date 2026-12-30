@@ -693,9 +693,13 @@ export async function getSeoData(
             getPageStats(period, 50, signal, config, credentialAccess.tenantId),
           ]);
           return { queries, pages };
-        }).then(result => result ?? {
-          queries: getSearchQueries(period, 30, signal, null, credentialAccess.tenantId),
-          pages: getPageStats(period, 50, signal, null, credentialAccess.tenantId),
+        }).then(async result => {
+          if (result) return result;
+          const [queries, pages] = await Promise.all([
+            getSearchQueries(period, 30, signal, null, credentialAccess.tenantId),
+            getPageStats(period, 50, signal, null, credentialAccess.tenantId),
+          ]);
+          return { queries, pages };
         })
       : Promise.all([
           getSearchQueries(period, 30, signal, null),
