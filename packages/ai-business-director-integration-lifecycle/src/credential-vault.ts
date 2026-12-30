@@ -7,16 +7,9 @@
  * or plaintext credential to browser code or audit logging.
  */
 import type { IntegrationId, TenantId } from "../../ai-business-director-core/src/contracts";
+import { assertCredentialEnvelope } from "./credential-envelope-contract";
+export type { EncryptedCredentialEnvelope } from "./credential-envelope-contract";
 import type { OAuthSecretVault, OAuthTokenSet } from "./oauth";
-
-export interface EncryptedCredentialEnvelope {
-  version: 1;
-  algorithm: "A256GCM";
-  keyId: string;
-  iv: string;
-  ciphertext: string;
-  aadVersion: 1;
-}
 
 export interface CredentialEnvelopeStore {
   put(input: {
@@ -95,7 +88,17 @@ export class AesGcmCredentialVault {
       await this.keyPromise,
       new TextEncoder().encode(plaintext),
     );
-    return { version: 1, algorithm: "A256GCM", keyId: this.configuration.keyId, iv: bytesToBase64(iv), ciphertext: bytesToBase64(new Uint8Array(encrypted)), aadVersion: 1 };
+    const envelope = {
+      version: 1 as const,
+      algorithm: "A256GCM" as const,
+      keyId: this.configuration.keyId,
+      iv: bytesToBase64(iv),
+      ciphertext: bytesToBase64(new Uint8Array(encrypted)),
+      aadVersion: 1 as const,
+    };
+    // Validate the exact persisted representation at the encryption boundary.
+    assertCredentialEnvelope(envelope);
+    return envelope;
   }
 
   private async decrypt(
