@@ -21,10 +21,11 @@ export async function GET(req: NextRequest) {
     const message = error instanceof Error ? error.message : "";
     const status = message === "BUSINESS_DIRECTOR_OWNER_IDENTITY_REQUIRED" ? 401
       : message === "BUSINESS_DIRECTOR_ACTIVE_OWNER_MEMBERSHIP_REQUIRED" ? 403
-        : message === "BUSINESS_DIRECTOR_TENANT_SELECTION_REQUIRED" ? 409 : 503;
+        : message === "BUSINESS_DIRECTOR_TENANT_SELECTION_REQUIRED" ? 409
+          : message.includes("NOT_CONFIGURED") || message.startsWith("CREDENTIAL_") || message.includes("DATABASE") || message.includes("POOL") ? 503 : 500;
     const code = status === 401 ? "UNAUTHORIZED"
       : status === 403 ? "OWNER_MEMBERSHIP_REQUIRED"
-        : status === 409 ? "TENANT_SELECTION_REQUIRED" : "RECOMMENDATIONS_UNAVAILABLE";
+        : status === 409 ? "TENANT_SELECTION_REQUIRED" : status === 503 ? "SERVICE_UNAVAILABLE" : "INTERNAL_SERVER_ERROR";
     return NextResponse.json({ error: code }, { status, headers: { "Cache-Control": "no-store" } });
   }
 }
