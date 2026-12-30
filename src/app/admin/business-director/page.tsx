@@ -837,9 +837,14 @@ export default function BusinessDirectorPage() {
             <h2 className="font-serif text-xl text-pine">Подключение внешних сервисов</h2>
             <p className="mt-1 text-sm text-ink/60">Добавьте токены Яндекс и Google в защищённом хранилище текущего бизнеса.</p>
           </div>
-          <a href="/admin/business-director/integrations" className="rounded-full bg-pine px-5 py-2.5 text-sm text-white transition hover:bg-spruce">
-            Открыть подключение сервисов
-          </a>
+          <div className="flex flex-wrap gap-2">
+            <a href="/admin/business-director/integrations#integration-yandex-webmaster" className="rounded-full border border-pine px-4 py-2 text-sm text-pine transition hover:bg-sage">
+              Ввести токен Вебмастера
+            </a>
+            <a href="/admin/business-director/integrations#integration-yandex-metrika" className="rounded-full bg-pine px-4 py-2 text-sm text-white transition hover:bg-spruce">
+              Подключить Метрику
+            </a>
+          </div>
         </div>
       </section>
 
