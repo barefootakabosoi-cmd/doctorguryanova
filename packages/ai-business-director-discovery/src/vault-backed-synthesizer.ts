@@ -36,6 +36,27 @@ export interface BusinessProfileDiscoveryOptions {
   onPipelineStage?: (stage: "provider_adapter_init" | "model_gateway_init" | "model_gateway_generate" | "provider_oauth_request" | "provider_oauth_response" | "provider_completion_request" | "provider_completion_response" | "provider_completion_parse") => void;
 }
 
+/** Model output is never authoritative for tenant ownership. Bind every synthesized record to the authenticated tenant. */
+export function bindDiscoverySynthesisTenant(
+  synthesis: BusinessDiscoverySynthesis,
+  tenantId: TenantId,
+): BusinessDiscoverySynthesis {
+  const bindRecords = <T extends { tenantId: TenantId }>(records: unknown[]): T[] =>
+    records.map((record) => {
+      if (!record || typeof record !== "object" || Array.isArray(record)) {
+        throw new Error("invalid_discovery_synthesis_item");
+      }
+      return { ...record, tenantId } as T;
+    });
+
+  return {
+    ...synthesis,
+    opportunities: bindRecords(synthesis.opportunities),
+    strategyCandidates: bindRecords(synthesis.strategyCandidates),
+    growthChannels: bindRecords(synthesis.growthChannels),
+  };
+}
+
 const synthesisValidator: ModelOutputValidator<BusinessDiscoverySynthesis> = {
   parse(value: unknown): BusinessDiscoverySynthesis {
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid_discovery_synthesis");
@@ -186,7 +207,7 @@ export class VaultBackedBusinessInsightSynthesizer implements BusinessInsightSyn
           synthesisValidator,
           `discovery:${input.tenantId}:${input.generatedAt}`,
         );
-        return result.value;
+        return bindDiscoverySynthesisTenant(result.value, input.tenantId);
       },
     }, this.options.onVaultStage);
   }
