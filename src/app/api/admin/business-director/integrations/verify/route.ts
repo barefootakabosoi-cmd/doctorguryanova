@@ -212,15 +212,9 @@ export async function POST(request: NextRequest) {
         callback: async credentials => (await verifyGoogle(credentials)).detail,
       });
     } else {
-      // GigaChat's existing provider-key flow stores Sber's Authorization Key
-      // as a provider_api_key envelope. Read it with the matching purpose/AAD.
-      // The GigaChat adapter performs OAuth and the read-only model catalog check.
-      detail = await vault.withApiKey({
-        tenantId: context.tenantId,
-        integrationId: integration.id,
-        provider,
-        callback: async token => (await verifyProvider(provider as Provider, token)).detail,
-      });
+      // GigaChat and ProxyAPI credentials are stored as provider_api_key envelopes.
+      // Read with the matching purpose/AAD; GigaChat's adapter performs OAuth
+      // and the read-only model catalog check using the saved Sber Authorization Key.
       detail = await vault.withApiKey({
         tenantId: context.tenantId,
         integrationId: integration.id,
