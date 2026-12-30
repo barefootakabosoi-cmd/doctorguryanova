@@ -33,6 +33,7 @@ export interface BusinessProfileDiscoveryOptions {
   vault: DiscoveryApiKeyVault;
   onVaultStage?: (stage: "credential_envelope_read" | "credential_decrypt" | "provider_api_check") => void;
   fetchImpl?: typeof fetch;
+  onPipelineStage?: (stage: "provider_adapter_init" | "model_gateway_init" | "model_gateway_generate") => void;
 }
 
 const synthesisValidator: ModelOutputValidator<BusinessDiscoverySynthesis> = {
@@ -136,6 +137,7 @@ export class VaultBackedBusinessInsightSynthesizer implements BusinessInsightSyn
       integrationId: this.options.integrationId,
       provider: this.options.provider,
       callback: async (apiKey) => {
+        this.options.onPipelineStage?.("provider_adapter_init");
         const provider = this.options.provider === "gigachat"
           ? new GigaChatModelProvider({
               id: this.options.provider,
@@ -158,6 +160,7 @@ export class VaultBackedBusinessInsightSynthesizer implements BusinessInsightSyn
               estimateCostMinor: this.options.estimateCostMinor,
               ...(this.options.fetchImpl ? { fetchImpl: this.options.fetchImpl } : {}),
             });
+        this.options.onPipelineStage?.("model_gateway_init");
         const gateway = new ModelGateway({
           provider,
           budget: this.options.budget,
@@ -167,6 +170,7 @@ export class VaultBackedBusinessInsightSynthesizer implements BusinessInsightSyn
           maxOutputTokens: this.options.maxOutputTokens,
           ...(this.options.maximumCostMinor !== undefined ? { maximumCostMinor: this.options.maximumCostMinor } : {}),
         });
+        this.options.onPipelineStage?.("model_gateway_generate");
         const result = await gateway.generate(
           {
             tenantId: input.tenantId,
