@@ -108,4 +108,21 @@ describe("AES-GCM credential vault", () => {
       callback: async () => undefined,
     })).rejects.toThrow("Unsupported credential envelope");
   });
+  it("reports envelope read, decryption, and provider check as separate safe stages", async () => {
+    const store = new MemoryEnvelopeStore();
+    const vault = new AesGcmCredentialVault(store, { keyId: "test-key-v1", keyBase64 });
+    await vault.storeApiKey({ tenantId: tenantA, integrationId: integration, provider: "gigachat", apiKey: "test-api-key" });
+    const stages: string[] = [];
+    await vault.withApiKey({
+      tenantId: tenantA,
+      integrationId: integration,
+      provider: "gigachat",
+      callback: async apiKey => {
+        expect(apiKey).toBe("test-api-key");
+        return "verified";
+      },
+    }, stage => stages.push(stage));
+    expect(stages).toEqual(["credential_envelope_read", "credential_decrypt", "provider_api_check"]);
+  });
+
 });

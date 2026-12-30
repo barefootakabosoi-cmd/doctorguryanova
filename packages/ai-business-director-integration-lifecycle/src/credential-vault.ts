@@ -183,16 +183,22 @@ export class AesGcmCredentialVault {
   }
 
   /** Plaintext exists only for the duration of this server-side callback. */
-  async withApiKey<T>(input: {
-    tenantId: TenantId; integrationId: IntegrationId; provider: string;
-    callback: (apiKey: string) => Promise<T>;
-  }): Promise<T> {
+  async withApiKey<T>(
+    input: {
+      tenantId: TenantId; integrationId: IntegrationId; provider: string;
+      callback: (apiKey: string) => Promise<T>;
+    },
+    onStage?: (stage: "credential_envelope_read" | "credential_decrypt" | "provider_api_check") => void,
+  ): Promise<T> {
     const identity: { tenantId: TenantId; integrationId: IntegrationId; provider: string; purpose: CredentialPurpose } = {
       tenantId: input.tenantId, integrationId: input.integrationId, provider: input.provider, purpose: "provider_api_key",
     };
+    onStage?.("credential_envelope_read");
     const envelope = await this.store.get(identity);
     if (!envelope) throw new Error("Provider credentials are not connected.");
+    onStage?.("credential_decrypt");
     const apiKey = await this.decrypt(identity, envelope);
+    onStage?.("provider_api_check");
     return input.callback(apiKey);
   }
 
