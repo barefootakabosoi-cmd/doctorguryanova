@@ -24,7 +24,7 @@ function parseSettings(value: unknown): Settings {
   if (!value || typeof value !== "object" || Array.isArray(value)) return defaults;
   const v = value as Record<string, unknown>;
   if ((v.provider !== "gigachat" && v.provider !== "proxyapi") ||
-      typeof v.model !== "string" || !/^[a-zA-Z0-9._:-]{1,200}$/.test(v.model) ||
+      typeof v.model !== "string" || !/^[a-zA-Z0-9][-a-zA-Z0-9._:/@+]{0,199}$/.test(v.model.trim()) ||
       !["GIGACHAT_API_PERS","GIGACHAT_API_B2B","GIGACHAT_API_CORP"].includes(String(v.scope))) return defaults;
   const maxInputChars = Number.isSafeInteger(v.maxInputChars) && Number(v.maxInputChars) > 0 && Number(v.maxInputChars) <= DEFAULT_MAX_INPUT_CHARS
     ? Number(v.maxInputChars) : DEFAULT_MAX_INPUT_CHARS;
@@ -79,9 +79,19 @@ export async function PUT(request: NextRequest) {
   let stage = "request_parse";
   try {
     const body = await request.json() as Record<string,unknown>;
-    const settings = parseSettings(body.settings);
-    if (!settings.model || !Number.isSafeInteger(body.expectedVersion) || Number(body.expectedVersion) < 1) {
-      return NextResponse.json({error:"INVALID_MODEL_SETTINGS"},{status:422,headers:noStore});
+    const rawSettings = body.settings && typeof body.settings === "object" && !Array.isArray(body.settings)
+      ? body.settings as Record<string, unknown> : {};
+    const rawModel = typeof rawSettings.model === "string" ? rawSettings.model.trim() : "";
+    const expectedVersionValid = Number.isSafeInteger(body.expectedVersion) && Number(body.expectedVersion) >= 1;
+    const settings = parseSettings({ ...rawSettings, model: rawModel });
+    if (!expectedVersionValid) {
+      return NextResponse.json({error:"INVALID_EXPECTED_VERSION"},{status:422,headers:noStore});
+    }
+    if (!rawModel) {
+      return NextResponse.json({error:"MODEL_REQUIRED"},{status:422,headers:noStore});
+    }
+    if (settings.model !== rawModel) {
+      return NextResponse.json({error:"INVALID_MODEL_ID_FORMAT"},{status:422,headers:noStore});
     }
     stage = "owner_context";
     const { pool, membership, context } = await ownerContext(request);
