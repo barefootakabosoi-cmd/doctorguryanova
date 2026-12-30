@@ -112,9 +112,14 @@ export async function POST(request: NextRequest) {
       : message === "BUSINESS_DIRECTOR_TENANT_SELECTION_REQUIRED" ? "TENANT_SELECTION_REQUIRED"
         : message === "credential_vault_tenant_authorization_failed" ? "CREDENTIAL_WRITER_AUTHORIZATION_FAILED"
           : "VERCEL_METRIKA_IMPORT_FAILED";
+    const databaseErrorCode = error && typeof error === "object" && "code" in error
+      && typeof (error as { code?: unknown }).code === "string"
+      && /^[0-9A-Z]{5}$/.test((error as { code: string }).code)
+      ? (error as { code: string }).code : undefined;
     console.error("[business-director] Vercel Metrika credential import failed", {
-      code, stage, errorName: error instanceof Error ? error.name.slice(0, 80) : "NonErrorThrown", correlationId,
+      code, stage, errorName: error instanceof Error ? error.name.slice(0, 80) : "NonErrorThrown",
+      databaseErrorCode, correlationId,
     });
-    return NextResponse.json({ error: code, stage }, { status, headers: noStore });
+    return NextResponse.json({ error: code, stage, diagnostic: databaseErrorCode }, { status, headers: noStore });
   }
 }
