@@ -412,7 +412,7 @@ describe("PostgreSQL tenant repositories", () => {
     ]);
   });
 
-  it("locks action and active policies while authorizing an execution", async () => {
+  it("locks actions but reads active policies without a write lock", async () => {
     const { connection, calls } = sqlConnection((sql) => {
       if (sql.includes("FROM business_actions")) return { rows: [] };
       if (sql.includes("FROM permission_policies")) return { rows: [] };
@@ -424,7 +424,7 @@ describe("PostgreSQL tenant repositories", () => {
     await repositories.policies.listActive(context, "integration-1", "ads.campaign.update");
 
     expect(calls[0].sql).toContain("FOR UPDATE");
-    expect(calls[1].sql).toContain("FOR SHARE");
+    expect(calls[1].sql).not.toContain("FOR SHARE");
   });
 
   it("rejects expired owner approvals", async () => {
