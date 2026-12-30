@@ -4,6 +4,7 @@ import { getSeoData } from "./seo";
 import { getContentData } from "./content";
 import { getAdsData } from "./ads";
 import { getConversionsData } from "./conversions";
+import type { SearchProviderCredentialAccess } from "./search-provider-access";
 
 export function escCsv(val: unknown): string {
   const s = String(val ?? "");
@@ -26,12 +27,12 @@ export function toCsv(rows: Record<string, unknown>[], columns: string[]): strin
 
 export type ExportSection = "overview" | "seo" | "content" | "ads" | "conversions" | "queries" | "pages";
 
-export async function exportCsv(section: ExportSection, period: MarketingPeriod): Promise<{ csv: string; filename: string }> {
+export async function exportCsv(section: ExportSection, period: MarketingPeriod, credentialAccess?: SearchProviderCredentialAccess): Promise<{ csv: string; filename: string }> {
   const filename = `marketing-${section}-${period}-${new Date().toISOString().split("T")[0]}.csv`;
 
   switch (section) {
     case "overview": {
-      const data = await getOverviewData(period);
+      const data = await getOverviewData(period, credentialAccess);
       const rows: Record<string, unknown>[] = [];
       // Traffic sources
       for (const ts of data.trafficSources) {
@@ -48,7 +49,7 @@ export async function exportCsv(section: ExportSection, period: MarketingPeriod)
     }
 
     case "queries": {
-      const data = await getSeoData(period);
+      const data = await getSeoData(period, undefined, credentialAccess);
       const rows = data.queries.map((q) => ({
         phrase: q.phrase,
         visits: q.visits,
@@ -62,7 +63,7 @@ export async function exportCsv(section: ExportSection, period: MarketingPeriod)
     }
 
     case "pages": {
-      const data = await getSeoData(period);
+      const data = await getSeoData(period, undefined, credentialAccess);
       const rows = data.pages.map((p) => ({
         url: p.url,
         type: p.type,
@@ -75,7 +76,7 @@ export async function exportCsv(section: ExportSection, period: MarketingPeriod)
     }
 
     case "seo": {
-      const data = await getSeoData(period);
+      const data = await getSeoData(period, undefined, credentialAccess);
       const rows = data.issues.map((i) => ({
         url: i.url,
         title: i.title,
