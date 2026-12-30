@@ -43,22 +43,23 @@ export class PostgresCredentialEnvelopeStore implements CredentialEnvelopeStore 
     // This turns a generic SQLSTATE 23514 into field-level, value-free diagnostics.
     const serializedEnvelope = serializeCredentialEnvelope(input.envelope);
     const databaseCheck = await this.connection.query<{
-      object_ok: boolean; required_fields_ok: boolean; version_ok: boolean;
-      algorithm_ok: boolean; aad_version_ok: boolean; iv_length_ok: boolean;
-      ciphertext_length_ok: boolean; key_id_length_ok: boolean;
+      object_ok: number | string | boolean; required_fields_ok: number | string | boolean; version_ok: number | string | boolean;
+      algorithm_ok: number | string | boolean; aad_version_ok: number | string | boolean; iv_length_ok: number | string | boolean;
+      ciphertext_length_ok: number | string | boolean; key_id_length_ok: number | string | boolean;
     }>(
       `SELECT
-         jsonb_typeof($1::jsonb) = 'object' AS object_ok,
-         ($1::jsonb ?& ARRAY['version','algorithm','aadVersion','keyId','iv','ciphertext']) AS required_fields_ok,
-         ($1::jsonb->>'version') = '1' AS version_ok,
-         ($1::jsonb->>'algorithm') = 'A256GCM' AS algorithm_ok,
-         ($1::jsonb->>'aadVersion') = '1' AS aad_version_ok,
-         length($1::jsonb->>'iv') BETWEEN 16 AND 32 AS iv_length_ok,
-         length($1::jsonb->>'ciphertext') BETWEEN 24 AND 90000 AS ciphertext_length_ok,
-         length($1::jsonb->>'keyId') BETWEEN 1 AND 64 AS key_id_length_ok`,
+         CASE WHEN jsonb_typeof($1::jsonb) = 'object' THEN 1 ELSE 0 END AS object_ok,
+         CASE WHEN ($1::jsonb ?& ARRAY['version','algorithm','aadVersion','keyId','iv','ciphertext']) THEN 1 ELSE 0 END AS required_fields_ok,
+         CASE WHEN ($1::jsonb->>'version') = '1' THEN 1 ELSE 0 END AS version_ok,
+         CASE WHEN ($1::jsonb->>'algorithm') = 'A256GCM' THEN 1 ELSE 0 END AS algorithm_ok,
+         CASE WHEN ($1::jsonb->>'aadVersion') = '1' THEN 1 ELSE 0 END AS aad_version_ok,
+         CASE WHEN length($1::jsonb->>'iv') BETWEEN 16 AND 32 THEN 1 ELSE 0 END AS iv_length_ok,
+         CASE WHEN length($1::jsonb->>'ciphertext') BETWEEN 24 AND 90000 THEN 1 ELSE 0 END AS ciphertext_length_ok,
+         CASE WHEN length($1::jsonb->>'keyId') BETWEEN 1 AND 64 THEN 1 ELSE 0 END AS key_id_length_ok`,
       [serializedEnvelope],
     );
     const checks = databaseCheck.rows[0];
+    const isPassed = (value: unknown): boolean => value === 1 || value === "1" || value === true || value === "t" || value === "true";
     const failedFields = checks ? ([
       ["object", checks.object_ok],
       ["required_fields", checks.required_fields_ok],
@@ -68,7 +69,7 @@ export class PostgresCredentialEnvelopeStore implements CredentialEnvelopeStore 
       ["iv_length", checks.iv_length_ok],
       ["ciphertext_length", checks.ciphertext_length_ok],
       ["keyId_length", checks.key_id_length_ok],
-    ] as const).filter(([, valid]) => valid !== true).map(([field]) => field) : ["database_preflight"];
+    ] as const).filter(([, valid]) => !isPassed(valid)).map(([field]) => field) : ["database_preflight"];
     if (failedFields.length) {
       const error = new Error("CREDENTIAL_ENVELOPE_VALIDATION_FAILED") as Error & { envelopeValidationFailures: string[] };
       error.name = "CredentialEnvelopeValidationError";
