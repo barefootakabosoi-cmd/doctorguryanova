@@ -76,6 +76,7 @@ export async function checkBusinessDirectorDatabase(): Promise<{ migrationsAppli
       "017_owner_membership_lock.sql",
       "018_oauth_client_credentials_purpose.sql",
       "019_remove_unused_integration_lifecycle_table.sql",
+      "020_owner_budget_controls.sql",
     ];
     const migrations = await connection.query<{ migration_id: string }>(
       "SELECT migration_id FROM ai_business_director_schema_migrations ORDER BY migration_id",
