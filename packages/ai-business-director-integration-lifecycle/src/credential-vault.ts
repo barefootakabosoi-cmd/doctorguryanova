@@ -8,6 +8,7 @@
  */
 import type { IntegrationId, TenantId } from "../../ai-business-director-core/src/contracts";
 import { assertCredentialEnvelope } from "./credential-envelope-contract";
+import type { EncryptedCredentialEnvelope } from "./credential-envelope-contract";
 export type { EncryptedCredentialEnvelope } from "./credential-envelope-contract";
 import type { OAuthSecretVault, OAuthTokenSet } from "./oauth";
 
