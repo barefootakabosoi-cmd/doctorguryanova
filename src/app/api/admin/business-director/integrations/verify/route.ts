@@ -14,6 +14,7 @@ import {
 } from "@/lib/business-director/database";
 import { SITE_URL } from "@/lib/site";
 import { OpenAICompatibleModelProvider } from "../../../../../../../packages/ai-business-director-model-gateway/src/openai-compatible-provider";
+import { GigaChatModelProvider } from "../../../../../../../packages/ai-business-director-model-gateway/src/gigachat-provider";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
