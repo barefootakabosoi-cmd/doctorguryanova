@@ -118,8 +118,8 @@ export async function PUT(request: NextRequest) {
       if(updated.rowCount!==1) throw new Error("VERSION_CONFLICT");
       stage = "audit_insert";
       await connection.query(
-        "INSERT INTO ai_business_director.audit_events (tenant_id,actor_type,actor_id,event_type,entity_type,entity_id,safe_summary,correlation_id,occurred_at) VALUES ($1,'owner',$2,'ai_model_settings.updated','business_profile',$1,$3,$4,now())",
-        [context.tenantId,context.actor.id??null,`Owner selected ${settings.provider} model ${settings.model}; no financial caps are configured.`,context.correlationId]);
+        "INSERT INTO ai_business_director.audit_events (tenant_id,actor_type,actor_id,event_type,entity_type,entity_id,safe_summary,correlation_id,occurred_at) VALUES ($1::uuid,'owner',$2::text,'ai_model_settings.updated','business_profile',$5::text,$3::text,$4::text,now())",
+        [context.tenantId,context.actor.id??null,`Owner selected ${settings.provider} model ${settings.model}; no financial caps are configured.`,context.correlationId,context.tenantId]);
       stage = "transaction_commit";
       await connection.query("COMMIT");
       return NextResponse.json({settings,version:Number(body.expectedVersion)+1,saved:true},{headers:noStore});
