@@ -35,13 +35,13 @@ const providers: Array<{
     fields: [
       { key: "clientId", label: "OAuth Client ID", hint: "Идентификатор OAuth-клиента", type: "text" },
       { key: "clientSecret", label: "OAuth Client Secret", hint: "Секрет OAuth-клиента", type: "password" },
-      { key: "refreshToken", label: "Refresh Token", hint: "Долгоживущий токен обновления доступа", type: "password" },
+      { key: "refreshToken", label: "Refresh Token", hint: "Refresh Token с доступом к Search Console (только чтение)", type: "password" },
     ],
   },
   {
     id: "yandex-metrika",
     title: "Яндекс Метрика",
-    description: "Токен для чтения счётчиков и статистики. Счётчик система определит по доступным данным.",
+    description: "Токен для чтения счётчиков и статистики. Проверка найдёт счётчик, привязанный к doctorguryanova.ru.",
     kind: "token",
     fields: [{ key: "accessToken", label: "OAuth-токен", hint: "Токен с правами чтения Метрики", type: "password" }],
   },

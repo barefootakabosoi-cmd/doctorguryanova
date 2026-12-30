@@ -127,11 +127,14 @@ async function verifyGoogle(credentials: { clientId: string; clientSecret: strin
   if (!sitesResponse.ok) throw new Error(`google_sites_http_${sitesResponse.status}`);
   const sites = await sitesResponse.json() as { siteEntry?: Array<{ siteUrl?: string; permissionLevel?: string }> };
   const expected = new URL(SITE_URL).hostname.replace(/^www\./, "");
-  const match = (sites.siteEntry ?? []).find(site => {
-    if (!site.siteUrl) return false;
-    const value = site.siteUrl.toLowerCase();
-    return value === `https://${expected}/` || value === `sc-domain:${expected}`;
-  });
+  const allowedProperties = new Set([
+    `https://${expected}/`,
+    `https://www.${expected}/`,
+    `sc-domain:${expected}`,
+  ]);
+  const match = (sites.siteEntry ?? []).find(site =>
+    typeof site.siteUrl === "string" && allowedProperties.has(site.siteUrl.toLowerCase()),
+  );
   if (!match) throw new Error("google_property_not_found");
   return { detail: `Google Search Console доступен; уровень доступа: ${match.permissionLevel ?? "подтверждён"}.` };
 }

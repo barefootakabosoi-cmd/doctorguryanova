@@ -137,8 +137,8 @@ export async function POST(request: NextRequest) {
           provider,
           credentials: {
             clientId: String(credentials.clientId).trim(),
-            clientSecret: String(credentials.clientSecret),
-            refreshToken: String(credentials.refreshToken),
+            clientSecret: String(credentials.clientSecret).trim(),
+            refreshToken: String(credentials.refreshToken).trim(),
             scopes: ["https://www.googleapis.com/auth/webmasters.readonly"],
           },
         });
