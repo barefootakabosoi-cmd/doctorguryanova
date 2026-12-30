@@ -90,6 +90,14 @@ export async function PUT(request: NextRequest) {
       const next={...(profile&&typeof profile==="object"?profile as Record<string,unknown>:{}),aiModelSettings:settings};
       const updated=await connection.query("UPDATE ai_business_director.business_profiles SET profile=$2::jsonb,version=version+1,updated_at=now() WHERE tenant_id=$1::uuid AND version=$3",[context.tenantId,JSON.stringify(next),Number(body.expectedVersion)]);
       if(updated.rowCount!==1) throw new Error("VERSION_CONFLICT");
+      const integrations = await connection.query<{id:string}>(
+        "SELECT id FROM ai_business_director.integration_instances WHERE tenant_id=$1::uuid AND provider=$2 AND status='connected' AND capabilities @> '[{\"key\":\"model.generate\"}]'::jsonb",
+        [context.tenantId,settings.provider]);
+      if(integrations.rows.length===1) {
+        await connection.query(
+          "UPDATE ai_business_director.permission_policies SET max_amount_minor=$3 WHERE tenant_id=$1::uuid AND integration_id=$2::uuid AND capability='model.generate' AND resource_pattern='model-gateway' AND revoked_at IS NULL AND budget_id IS NOT NULL",
+          [context.tenantId,integrations.rows[0].id,settings.maximumCostMinor]);
+      }
       await connection.query(
         "INSERT INTO ai_business_director.audit_events (tenant_id,actor_type,actor_id,event_type,entity_type,entity_id,safe_summary,correlation_id,occurred_at) VALUES ($1,'owner',$2,'ai_model_settings.updated','business_profile',$1,$3,$4,now())",
         [context.tenantId,context.actor.id??null,`Owner selected ${settings.provider} model ${settings.model}; spending remains gated by separate budget policy.`,context.correlationId]);
