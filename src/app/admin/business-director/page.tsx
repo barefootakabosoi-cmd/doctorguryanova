@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import BusinessDirectorChat from "./chat-panel";
 import ModelSettingsPanel from "./model-settings-panel";
+import BudgetControlsPanel from "./budget-controls-panel";
 
 type Status = {
   status: "connected" | "unavailable";
@@ -777,6 +778,7 @@ export default function BusinessDirectorPage() {
       </header>
 
       <ModelSettingsPanel />
+      <BudgetControlsPanel />
       <BusinessDirectorChat />
 
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
