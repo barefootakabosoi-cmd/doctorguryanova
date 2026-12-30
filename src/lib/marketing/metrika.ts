@@ -6,6 +6,7 @@ import { getPeriodInfo } from "./period";
 import { fetchSearchQueries } from "@/lib/metrika";
 import { fetchMetrika, getConfig } from "@/lib/metrika-client";
 import type { MetrikaConfig } from "@/lib/metrika-client";
+import type { MetrikaConfig } from "@/lib/metrika-client";
 import type { MarketingPeriod } from "./types";
 
 const METRIKA_CACHE_TTL = 120_000; // 2 min
