@@ -13,12 +13,13 @@ import {
   getBusinessDirectorRuntimePool,
 } from "@/lib/business-director/database";
 import { SITE_URL } from "@/lib/site";
+import { OpenAICompatibleModelProvider } from "../../../../../../../packages/ai-business-director-model-gateway/src/openai-compatible-provider";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const noStore = { "Cache-Control": "no-store" };
-type Provider = "yandex-webmaster" | "google-search-console" | "yandex-metrika" | "yandex-direct";
+type Provider = "yandex-webmaster" | "google-search-console" | "yandex-metrika" | "yandex-direct" | "proxyapi";
 
 function encryptionConfiguration() {
   const keyId = process.env.AI_BD_CREDENTIAL_ENCRYPTION_KEY_ID?.trim();
@@ -45,6 +46,11 @@ async function yandexJson<T>(url: string, token: string): Promise<T> {
 }
 
 async function verifyProvider(provider: Provider, token: string): Promise<{ safeCode?: string; detail: string }> {
+  if (provider === "proxyapi") {
+    const adapter = new OpenAICompatibleModelProvider({ id: "proxyapi", endpoint: "https://api.proxyapi.ru/openai/v1", allowedHosts: ["api.proxyapi.ru"], apiKey: token, models: ["connection-check"], currency: "RUB", estimateCostMinor: () => 0 });
+    const catalog = await adapter.verifyConnection(AbortSignal.timeout(12000));
+    return { detail: `ProxyAPI доступен; API вернуло моделей: ${catalog.modelIds.length}. Генерация не запускалась.` };
+  }
   if (provider === "yandex-webmaster") {
     const user = await yandexJson<{ user_id?: number }>("https://api.webmaster.yandex.net/v4/user", token);
     if (!user.user_id) throw new Error("yandex_user_id_missing");
@@ -159,7 +165,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json() as Record<string, unknown>;
     const requestedProvider = body.provider;
     if (requestedProvider !== "yandex-webmaster" && requestedProvider !== "google-search-console" &&
-        requestedProvider !== "yandex-metrika" && requestedProvider !== "yandex-direct") {
+        requestedProvider !== "yandex-metrika" && requestedProvider !== "yandex-direct" && requestedProvider !== "proxyapi") {
       return NextResponse.json({ error: "UNSUPPORTED_INTEGRATION_PROVIDER" }, { status: 422, headers: noStore });
     }
     provider = requestedProvider;
