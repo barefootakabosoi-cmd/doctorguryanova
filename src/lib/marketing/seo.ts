@@ -8,6 +8,7 @@ import { SITE_URL } from "@/lib/site";
 import { getPageStats, getSearchQueries } from "./metrika";
 import { getGoogleSearchConsoleData } from "./search-console";
 import { getYandexWebmasterData } from "./yandex-webmaster";
+import type { SearchProviderCredentialAccess } from "./search-provider-access";
 import { Readable } from "node:stream";
 import type { RequestOptions } from "node:http";
 import type dns from "dns";
@@ -674,9 +675,10 @@ export async function crawlSitemap(
 
 export async function getSeoData(
   period: MarketingPeriod,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  credentialAccess?: SearchProviderCredentialAccess,
 ): Promise<SeoData> {
-  const cacheKey = `seo:data:${period}`;
+  const cacheKey = `seo:data:${credentialAccess?.tenantId ?? "unscoped"}:${period}`;
   return memo(cacheKey, SEO_CACHE_TTL, async () => {
     const pi = getPeriodInfo(period);
 
@@ -688,8 +690,14 @@ export async function getSeoData(
       crawlSitemap(signal),
       getSearchQueries(period, 30, signal),
       getPageStats(period, 50, signal),
-      getGoogleSearchConsoleData(period),
-      getYandexWebmasterData(),
+      credentialAccess
+        ? credentialAccess.withGoogleSearchConsole(credentials => getGoogleSearchConsoleData(period, credentials))
+            .then(result => result ?? getGoogleSearchConsoleData(period, null))
+        : getGoogleSearchConsoleData(period, null),
+      credentialAccess
+        ? credentialAccess.withYandexWebmaster(token => getYandexWebmasterData(token))
+            .then(result => result ?? getYandexWebmasterData(null))
+        : getYandexWebmasterData(null),
     ]);
     const queries = [...metrikaQueries, ...googleData.rows, ...yandexData.rows];
     sources.push(googleData.source, yandexData.source);

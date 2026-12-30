@@ -6,11 +6,12 @@ import { getMetrics, getGoalConversions } from "./metrika";
 import { getSeoData } from "./seo";
 import { readGeoData } from "@/lib/geo/geo-data";
 import { memo, invalidateCache } from "./cache";
+import type { SearchProviderCredentialAccess } from "./search-provider-access";
 
 const OVERVIEW_CACHE_TTL = 120_000;
 
-export async function getOverviewData(period: MarketingPeriod): Promise<OverviewData> {
-  const cacheKey = `overview:data:${period}`;
+export async function getOverviewData(period: MarketingPeriod, credentialAccess?: SearchProviderCredentialAccess): Promise<OverviewData> {
+  const cacheKey = `overview:data:${credentialAccess?.tenantId ?? "unscoped"}:${period}`;
   return memo(cacheKey, OVERVIEW_CACHE_TTL, async () => {
     const pi = getPeriodInfo(period);
     const sources: SourceState[] = [];
@@ -18,7 +19,7 @@ export async function getOverviewData(period: MarketingPeriod): Promise<Overview
     const [metricsResult, goals, seoData, geoData] = await Promise.all([
       getMetrics(period),
       getGoalConversions(period),
-      getSeoData(period).catch(() => null),
+      getSeoData(period, undefined, credentialAccess).catch(() => null),
       readGeoData().catch(() => null),
     ]);
 

@@ -10,9 +10,9 @@ interface YandexHost {
 
 function hostMatches(host: YandexHost, siteUrl: string): boolean {
   try {
-    const expected = new URL(siteUrl).hostname.replace(/^www\./, "");
+    const expected = new URL(siteUrl).hostname.replace(/^www\\./, "");
     const candidate = host.ascii_host_url || host.unicode_host_url || "";
-    return new URL(candidate).hostname.replace(/^www\./, "") === expected;
+    return new URL(candidate).hostname.replace(/^www\\./, "") === expected;
   } catch {
     return false;
   }
@@ -28,9 +28,7 @@ async function yandexGet<T>(url: string, token: string): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-export async function getYandexWebmasterData(): Promise<SearchProviderResult> {
-  const token = process.env.YANDEX_WEBMASTER_TOKEN;
-  const siteUrl = process.env.YANDEX_WEBMASTER_SITE_URL || SITE_URL;
+export async function getYandexWebmasterData(token: string | null): Promise<SearchProviderResult> {
   if (!token) {
     return {
       rows: [],
@@ -38,27 +36,21 @@ export async function getYandexWebmasterData(): Promise<SearchProviderResult> {
         id: "yandex-webmaster",
         label: "Яндекс.Вебмастер",
         status: "not-configured",
-        message: "Не задан YANDEX_WEBMASTER_TOKEN.",
+        message: "Подключите Яндекс Вебмастер в центре интеграций AI Business Director.",
       },
     };
   }
 
   try {
-    const user = process.env.YANDEX_WEBMASTER_USER_ID
-      ? { user_id: Number(process.env.YANDEX_WEBMASTER_USER_ID) }
-      : await yandexGet<{ user_id?: number }>("https://api.webmaster.yandex.net/v4/user", token);
+    const user = await yandexGet<{ user_id?: number }>("https://api.webmaster.yandex.net/v4/user", token);
     if (!user.user_id || !Number.isFinite(user.user_id)) throw new Error("Не удалось определить user-id Яндекс.Вебмастера.");
 
-    let hostId = process.env.YANDEX_WEBMASTER_HOST_ID;
-    if (!hostId) {
-      const hostsPayload = await yandexGet<{ hosts?: YandexHost[] }>(
-        `https://api.webmaster.yandex.net/v4/user/${user.user_id}/hosts`,
-        token,
-      );
-      const host = (hostsPayload.hosts || []).find(item => hostMatches(item, siteUrl));
-      if (!host?.host_id) throw new Error("Сайт не найден среди подтверждённых площадок Яндекс.Вебмастера.");
-      hostId = host.host_id;
-    }
+    const hostsPayload = await yandexGet<{ hosts?: YandexHost[] }>(
+      `https://api.webmaster.yandex.net/v4/user/${user.user_id}/hosts`,
+      token,
+    );
+    const host = (hostsPayload.hosts || []).find(item => hostMatches(item, SITE_URL));
+    if (!host?.host_id) throw new Error("Сайт не найден среди подтверждённых площадок Яндекс.Вебмастера.");
 
     const query = new URLSearchParams({
       order_by: "TOTAL_SHOWS",
@@ -72,7 +64,7 @@ export async function getYandexWebmasterData(): Promise<SearchProviderResult> {
       date_from?: string;
       date_to?: string;
     }>(
-      `https://api.webmaster.yandex.net/v4/user/${user.user_id}/hosts/${encodeURIComponent(hostId)}/search-queries/popular?${query.toString()}`,
+      `https://api.webmaster.yandex.net/v4/user/${user.user_id}/hosts/${encodeURIComponent(host.host_id)}/search-queries/popular?${query.toString()}`,
       token,
     );
 
