@@ -40,11 +40,11 @@ GRANT SELECT (tenant_id, currency, profile, version, timezone)
   ON ai_business_director.business_profiles TO ai_bd_profile_writer;
 GRANT UPDATE (profile, version, updated_at)
   ON ai_business_director.business_profiles TO ai_bd_profile_writer;
-GRANT SELECT (id, provider, status, capabilities) ON ai_business_director.integration_instances TO ai_bd_profile_writer;
-GRANT SELECT (id, scope, limit_minor, spent_minor, currency, period_start, period_end, status) ON ai_business_director.budgets TO ai_bd_profile_writer;
+GRANT SELECT (tenant_id, id, provider, status, capabilities) ON ai_business_director.integration_instances TO ai_bd_profile_writer;
+GRANT SELECT (tenant_id, id, scope, limit_minor, spent_minor, currency, period_start, period_end, status) ON ai_business_director.budgets TO ai_bd_profile_writer;
 GRANT INSERT (tenant_id, name, scope, limit_minor, currency, period_start, period_end, status) ON ai_business_director.budgets TO ai_bd_profile_writer;
 GRANT UPDATE (name, scope, limit_minor, period_start, period_end, status) ON ai_business_director.budgets TO ai_bd_profile_writer;
-GRANT SELECT (id, integration_id, capability, resource_pattern, enabled, approval_mode, max_amount_minor, budget_limit_minor, currency, valid_from, valid_until, revoked_at, budget_id, created_at) ON ai_business_director.permission_policies TO ai_bd_profile_writer;
+GRANT SELECT (tenant_id, id, integration_id, capability, resource_pattern, enabled, approval_mode, max_amount_minor, budget_limit_minor, currency, valid_from, valid_until, revoked_at, budget_id, created_at) ON ai_business_director.permission_policies TO ai_bd_profile_writer;
 GRANT INSERT (tenant_id, integration_id, capability, resource_pattern, enabled, approval_mode, max_amount_minor, approval_threshold_minor, budget_limit_minor, currency, valid_from, valid_until, created_by, budget_id) ON ai_business_director.permission_policies TO ai_bd_profile_writer;
 GRANT UPDATE (enabled, approval_mode, max_amount_minor, approval_threshold_minor, budget_limit_minor, currency, valid_from, valid_until, revoked_at, budget_id) ON ai_business_director.permission_policies TO ai_bd_profile_writer;
 GRANT SELECT (tenant_id, budget_id, entry_type, amount_minor, created_at) ON ai_business_director.budget_ledger TO ai_bd_profile_writer;
