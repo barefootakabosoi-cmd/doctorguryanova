@@ -96,8 +96,8 @@ export async function POST(request: NextRequest) {
       return {
         integrationId: matching[0].id as import("../../../../../../packages/ai-business-director-core/src/contracts").IntegrationId,
         providerId, model,
-        scope: rawSettings.scope === "GIGACHAT_API_B2B" || rawSettings.scope === "GIGACHAT_API_CORP"
-          ? rawSettings.scope : "GIGACHAT_API_PERS",
+        scope: (rawSettings.scope === "GIGACHAT_API_B2B" || rawSettings.scope === "GIGACHAT_API_CORP"
+          ? rawSettings.scope : "GIGACHAT_API_PERS") as "GIGACHAT_API_PERS" | "GIGACHAT_API_B2B" | "GIGACHAT_API_CORP",
         maxInputChars: Number.isSafeInteger(rawSettings.maxInputChars) && Number(rawSettings.maxInputChars) > 0
           ? Math.min(Number(rawSettings.maxInputChars), 50_000) : 50_000,
         maxOutputTokens: Number.isSafeInteger(rawSettings.maxOutputTokens) && Number(rawSettings.maxOutputTokens) > 0
