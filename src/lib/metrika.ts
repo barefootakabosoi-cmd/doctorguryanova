@@ -3,6 +3,7 @@
 // Использует общий клиент из metrika-client.ts
 
 import { fetchMetrika, getConfig } from "./metrika-client";
+import type { MetrikaConfig } from "./metrika-client";
 
 export interface SearchQuery {
   phrase: string;
