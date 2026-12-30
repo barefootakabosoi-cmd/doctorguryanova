@@ -223,6 +223,7 @@ export async function POST(request: NextRequest) {
     const providerId = modelSettings.provider;
     stage = "integration_policy_lookup";
     const configured = await readUow.run(context, async repositories => {
+      stage = "integration_list";
       const integrations = await repositories.integrations.list(context);
       const matching = integrations.filter(item =>
         item.provider === providerId && item.status === "connected" &&
@@ -230,6 +231,7 @@ export async function POST(request: NextRequest) {
       );
       if (matching.length !== 1) throw new Error("DISCOVERY_INTEGRATION_NOT_CONFIGURED");
       const integration = matching[0];
+      stage = "permission_policy_list";
       const policies = await repositories.policies.listActive(context, integration.id, "model.generate");
       const approved = policies.filter(policy =>
         policy.tenantId === context.tenantId && policy.integrationId === integration.id &&
@@ -352,12 +354,19 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     const diagnosticId = randomUUID();
     const result = failure(error);
+    const candidateError = error && typeof error === "object" ? error as Record<string, unknown> : {};
+    const sqlState = [candidateError.code, candidateError.sqlState, candidateError.sqlstate]
+      .find(value => typeof value === "string" && /^[0-9A-Z]{5}$/.test(value));
+    const safeProviderCode = typeof candidateError.code === "string" &&
+      /^[A-Z][A-Z0-9_]{2,63}$/.test(candidateError.code) ? candidateError.code : undefined;
     console.error(JSON.stringify({
       event: "business_director_chat_failed",
       diagnosticId,
       stage,
       code: result.code,
       errorName: error instanceof Error ? error.name : "UnknownError",
+      ...(sqlState ? { sqlState } : {}),
+      ...(safeProviderCode && !sqlState ? { safeErrorCode: safeProviderCode } : {}),
     }));
     return NextResponse.json({ error: result.code, diagnosticId }, {
       status: result.status,
