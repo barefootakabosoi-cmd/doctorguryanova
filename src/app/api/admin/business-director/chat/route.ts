@@ -184,8 +184,9 @@ export async function POST(request: NextRequest) {
     }
 
     const correlationId = request.headers.get("x-correlation-id")?.slice(0, 120) || randomUUID();
-    stage = "owner_context";
+    stage = "runtime_database";
     const runtimePool = getBusinessDirectorRuntimePool();
+    stage = "owner_context";
     const membership = new PostgresTenantMembershipAuthorizer(runtimePool, owner.subject);
     const context = await membership.resolveContext(correlationId);
     stage = "membership_check";
