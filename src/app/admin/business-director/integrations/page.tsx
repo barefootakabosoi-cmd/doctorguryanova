@@ -160,10 +160,34 @@ function CredentialCard({ provider }: { provider: typeof providers[number] }) {
           <h2 className="font-serif text-xl text-pine">{provider.title}</h2>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-ink/60">{provider.description}</p>
         </div>
-        <span className={verified ? "rounded-full bg-sage px-3 py-1 text-xs text-pine" : "rounded-full bg-porcelain px-3 py-1 text-xs text-ink/55"}>{verified ? "API отвечает" : "Не проверено"}</span>
+        <span className={verified ? "rounded-full bg-sage px-3 py-1 text-xs text-pine" : "rounded-full bg-porcelain px-3 py-1 text-xs text-ink/55"}>{verified ? "API отвечает" : provider.id === "yandex-metrika" ? "Основная из Vercel" : "Не проверено"}</span>
       </div>
-      <div className={provider.kind === "google" ? "mt-4 grid gap-3 md:grid-cols-2" : "mt-4 grid gap-3"}>
-        {provider.fields.map(field => (
+      {provider.id === "yandex-metrika" ? (
+        <div className="mt-4 rounded-xl bg-porcelain p-4">
+          <p className="text-sm leading-6 text-ink/70">
+            Основная Яндекс.Метрика берётся из уже настроенных переменных Vercel. Повторно вводить токен для текущего счётчика не нужно.
+          </p>
+          <details className="mt-3">
+            <summary className="cursor-pointer text-sm font-medium text-spruce">Дополнительное подключение Метрики (необязательно)</summary>
+            <div className="mt-3 grid gap-3">{provider.fields.map(field => (
+          <label key={field.key} className="block">
+            <span className="mb-1.5 block text-xs font-medium text-ink/70">{field.label}</span>
+            <input
+              type={field.type ?? "password"}
+              autoComplete="off"
+              spellCheck={false}
+              value={form[field.key]}
+              onChange={event => setForm(current => ({ ...current, [field.key]: event.target.value }))}
+              placeholder={field.hint}
+              className="w-full rounded-xl border border-sage bg-porcelain px-3 py-2.5 text-sm text-ink outline-none focus:border-spruce"
+            />
+          </label>
+        ))}</div>
+          </details>
+        </div>
+      ) : (
+        <div className={provider.kind === "google" ? "mt-4 grid gap-3 md:grid-cols-2" : "mt-4 grid gap-3"}>
+          {provider.fields.map(field => (
           <label key={field.key} className="block">
             <span className="mb-1.5 block text-xs font-medium text-ink/70">{field.label}</span>
             <input
@@ -177,8 +201,9 @@ function CredentialCard({ provider }: { provider: typeof providers[number] }) {
             />
           </label>
         ))}
-      </div>
-      <div className="mt-4 flex flex-wrap items-center gap-3">
+        </div>
+      )}
+      {provider.id !== "yandex-metrika" || ready || verified ? <div className="mt-4 flex flex-wrap items-center gap-3">
         <button
           type="button"
           onClick={() => void save()}
@@ -196,7 +221,7 @@ function CredentialCard({ provider }: { provider: typeof providers[number] }) {
           {verifying ? "Проверяем…" : "Проверить подключение"}
         </button>
         <span className="text-xs text-ink/45">Секреты не возвращаются в браузер и не записываются в журнал.</span>
-      </div>
+      </div> : <p className="mt-3 text-xs text-ink/50">Дополнительный токен не требуется для работы основного счётчика.</p>}
       {message && <p role="status" className="mt-3 rounded-xl bg-sage px-3 py-2 text-sm text-pine">{message}</p>}
       {error && <p role="alert" className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">{error}</p>}
     </section>
