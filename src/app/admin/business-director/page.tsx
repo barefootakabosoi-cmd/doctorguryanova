@@ -411,6 +411,11 @@ function DiscoveryPanel() {
         body: JSON.stringify({}),
       });
       const data = await readJsonResponse<{ status?: string; error?: string; providerName?: string }>(response);
+      if (response.ok && data.status === "already_connected") {
+        setConnected(true);
+        setMessage("GigaChat уже подключён в защищённом хранилище этого бизнеса. Существующий ключ не перезаписывали.");
+        return;
+      }
       if (!response.ok || data.status !== "stored") {
         const messages: Record<string, string> = {
           VERCEL_GIGACHAT_CREDENTIALS_MISSING: "В Production Vercel не найдены GIGACHAT_CLIENT_ID и GIGACHAT_CLIENT_SECRET.",
