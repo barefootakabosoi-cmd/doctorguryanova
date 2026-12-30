@@ -19,7 +19,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const noStore = { "Cache-Control": "no-store" };
-type Provider = "yandex-webmaster" | "google-search-console" | "yandex-metrika" | "yandex-direct" | "proxyapi";
+type Provider = "gigachat" | "yandex-webmaster" | "google-search-console" | "yandex-metrika" | "yandex-direct" | "proxyapi";
 
 function encryptionConfiguration() {
   const keyId = process.env.AI_BD_CREDENTIAL_ENCRYPTION_KEY_ID?.trim();
@@ -46,6 +46,16 @@ async function yandexJson<T>(url: string, token: string): Promise<T> {
 }
 
 async function verifyProvider(provider: Provider, token: string): Promise<{ safeCode?: string; detail: string }> {
+  if (provider === "gigachat") {
+    const scope = process.env.GIGACHAT_SCOPE === "GIGACHAT_API_B2B" || process.env.GIGACHAT_SCOPE === "GIGACHAT_API_CORP"
+      ? process.env.GIGACHAT_SCOPE : "GIGACHAT_API_PERS";
+    const adapter = new GigaChatModelProvider({
+      id: "gigachat", endpoint: "https://api.giga.chat", allowedHosts: ["api.giga.chat"],
+      clientCredentials: token, scope, models: ["connection-check"], currency: "RUB", estimateCostMinor: () => 0,
+    });
+    const catalog = await adapter.verifyConnection(AbortSignal.timeout(15_000));
+    return { detail: `GigaChat OAuth и каталог моделей доступны; найдено моделей: ${catalog.modelIds.length}. Генерация не запускалась.` };
+  }
   if (provider === "proxyapi") {
     const adapter = new OpenAICompatibleModelProvider({ id: "proxyapi", endpoint: "https://api.proxyapi.ru/openai/v1", allowedHosts: ["api.proxyapi.ru"], apiKey: token, models: ["connection-check"], currency: "RUB", estimateCostMinor: () => 0 });
     const catalog = await adapter.verifyConnection(AbortSignal.timeout(12000));
@@ -164,7 +174,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json() as Record<string, unknown>;
     const requestedProvider = body.provider;
-    if (requestedProvider !== "yandex-webmaster" && requestedProvider !== "google-search-console" &&
+    if (requestedProvider !== "gigachat" && requestedProvider !== "yandex-webmaster" && requestedProvider !== "google-search-console" &&
         requestedProvider !== "yandex-metrika" && requestedProvider !== "yandex-direct" && requestedProvider !== "proxyapi") {
       return NextResponse.json({ error: "UNSUPPORTED_INTEGRATION_PROVIDER" }, { status: 422, headers: noStore });
     }
