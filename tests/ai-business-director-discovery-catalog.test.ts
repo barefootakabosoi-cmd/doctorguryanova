@@ -8,7 +8,7 @@ import {
 
 describe("portable connector catalog", () => {
   it("lists planned providers without claiming live adapters or connected accounts", () => {
-    for (const provider of ["google-search-console", "yandex-webmaster", "yandex-metrica", "yandex-direct", "intickets", "yandex-afisha", "radario", "timepad", "ticketscloud"]) {
+    for (const provider of ["google-search-console", "yandex-webmaster", "yandex-metrika", "yandex-direct", "intickets", "yandex-afisha", "radario", "timepad", "ticketscloud"]) {
       const entry = findConnectorCatalogEntry(provider);
       expect(entry).toBeDefined();
       expect(entry?.lifecycle).toBe("catalog_only");

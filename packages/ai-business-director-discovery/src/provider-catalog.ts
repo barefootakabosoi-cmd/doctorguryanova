@@ -43,7 +43,7 @@ export const connectorCatalog: readonly ConnectorCatalogEntry[] = [
     notes: ["Requires authorized access to the relevant site and supported API methods.", "No live adapter is included in this package."],
   },
   {
-    provider: "yandex-metrica", displayName: "Яндекс Метрика", category: "analytics",
+    provider: "yandex-metrika", displayName: "Яндекс Метрика", category: "analytics",
     lifecycle: "catalog_only", authentication: "oauth2", officialApiRequired: true,
     capabilities: [read("analytics.web.read", ["sessions", "goal_completions", "traffic_sources", "landing_page_sessions", "conversion_rate"], ["metrika:read"], 24)],
     notes: ["Counters and goals must be mapped explicitly; raw sessions are not equivalent to paid leads."],
