@@ -79,6 +79,12 @@ export class GigaChatModelProvider implements ModelProvider {
         !["GIGACHAT_API_PERS", "GIGACHAT_API_B2B", "GIGACHAT_API_CORP"].includes(config.scope)) {
       throw new Error("invalid_model_provider_configuration");
     }
+    // The unified public GigaChat host serves REST resources under /v1.
+    // Keep callers' configured host-only endpoint compatible while ensuring
+    // both verification (/models) and generation (/chat/completions) use /v1.
+    if (endpoint.hostname === "api.giga.chat" && endpoint.pathname === "/") {
+      endpoint.pathname = "/v1";
+    }
     this.endpoint = endpoint;
     this.id = config.id;
     this.models = [...new Set(config.models)];
