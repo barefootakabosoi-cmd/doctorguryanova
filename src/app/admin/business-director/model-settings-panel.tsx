@@ -33,7 +33,7 @@ export default function ModelSettingsPanel(){
   async function loadModels(){
     setCatalogLoading(true);setError(null);setMessage(null);
     try{
-      const response=await fetch(`/api/admin/business-director/model-catalog?provider=${settings.provider}`,{credentials:"same-origin",cache:"no-store"});
+      const response=await fetch(`/api/admin/business-director/model-catalog?provider=${settings.provider}&scope=${settings.scope}`,{credentials:"same-origin",cache:"no-store"});
       const data=await response.json() as {models?:string[];error?:string};
       if(!response.ok||!Array.isArray(data.models))throw new Error(data.error==="INTEGRATION_NOT_CONNECTED"?"Сначала подключите и проверьте этот провайдер в разделе «Интеграции».":"Не удалось получить каталог моделей.");
       setModels(data.models);
