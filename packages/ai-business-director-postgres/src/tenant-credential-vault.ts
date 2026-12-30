@@ -34,13 +34,16 @@ export class PostgresTenantCredentialVault {
     });
   }
 
-  async withApiKey<T>(input: {
-    tenantId: TenantId; integrationId: IntegrationId; provider: string;
-    callback: (apiKey: string) => Promise<T>;
-  }): Promise<T> {
+  async withApiKey<T>(
+    input: {
+      tenantId: TenantId; integrationId: IntegrationId; provider: string;
+      callback: (apiKey: string) => Promise<T>;
+    },
+    onStage?: (stage: "credential_envelope_read" | "credential_decrypt" | "provider_api_check") => void,
+  ): Promise<T> {
     this.assertTenant(input.tenantId);
     return this.unitOfWork.run(this.context, async (store: CredentialEnvelopeStore) =>
-      new AesGcmCredentialVault(store, this.keyConfiguration).withApiKey(input));
+      new AesGcmCredentialVault(store, this.keyConfiguration).withApiKey(input, onStage));
   }
 
   async storeOAuthClientCredentials(input: {
