@@ -217,8 +217,7 @@ export class PostgresTenantRepositories implements TenantRepositories {
            AND enabled = true AND revoked_at IS NULL
            AND valid_from <= $4::timestamptz
            AND (valid_until IS NULL OR valid_until > $4::timestamptz)
-         ORDER BY created_at DESC
-         FOR SHARE`,
+         ORDER BY created_at DESC`,
         [ctx.tenantId, integrationId, capability, ctx.now],
       );
       return result.rows.map(mapPolicy);
