@@ -1,0 +1,228 @@
+import { randomUUID } from "node:crypto";
+import { NextRequest, NextResponse } from "next/server";
+import {
+  PostgresCredentialWriterUnitOfWork,
+  PostgresTenantMembershipAuthorizer,
+  PostgresTenantUnitOfWork,
+  createPostgresTenantRepositoryFactory,
+  PostgresTenantCredentialVault,
+} from "../../../../../../../packages/ai-business-director-postgres/src";
+import { getBusinessDirectorOwnerIdentity } from "@/lib/business-director/owner-identity";
+import {
+  getBusinessDirectorCredentialWriterPool,
+  getBusinessDirectorRuntimePool,
+} from "@/lib/business-director/database";
+import { SITE_URL } from "@/lib/site";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const noStore = { "Cache-Control": "no-store" };
+type Provider = "yandex-webmaster" | "google-search-console" | "yandex-metrika" | "yandex-direct";
+
+function encryptionConfiguration() {
+  const keyId = process.env.AI_BD_CREDENTIAL_ENCRYPTION_KEY_ID?.trim();
+  const keyBase64 = process.env.AI_BD_CREDENTIAL_ENCRYPTION_KEY?.trim();
+  if (!keyId || !keyBase64) throw new Error("CREDENTIAL_VAULT_NOT_CONFIGURED");
+  return { keyId, keyBase64 };
+}
+
+async function yandexJson<T>(url: string, token: string): Promise<T> {
+  const response = await fetch(url, {
+    headers: { Authorization: `OAuth ${token}`, Accept: "application/json" },
+    signal: AbortSignal.timeout(12_000),
+    cache: "no-store",
+  });
+  if (!response.ok) throw new Error(`provider_http_${response.status}`);
+  return response.json() as Promise<T>;
+}
+
+async function verifyProvider(provider: Provider, token: string): Promise<{ safeCode?: string; detail: string }> {
+  if (provider === "yandex-webmaster") {
+    const user = await yandexJson<{ user_id?: number }>("https://api.webmaster.yandex.net/v4/user", token);
+    if (!user.user_id) throw new Error("yandex_user_id_missing");
+    const payload = await yandexJson<{ hosts?: Array<{ host_id?: string; ascii_host_url?: string; unicode_host_url?: string }> }>(
+      `https://api.webmaster.yandex.net/v4/user/${user.user_id}/hosts`, token,
+    );
+    const expected = new URL(SITE_URL).hostname.replace(/^www\./, "");
+    const host = (payload.hosts ?? []).find(item => {
+      try {
+        const candidate = item.ascii_host_url || item.unicode_host_url || "";
+        return new URL(candidate).hostname.replace(/^www\./, "") === expected;
+      } catch { return false; }
+    });
+    if (!host?.host_id) throw new Error("yandex_site_not_found");
+    return { detail: "Доступ к подтверждённой площадке Яндекс Вебмастера есть." };
+  }
+
+  if (provider === "yandex-metrika") {
+    const payload = await yandexJson<{ counters?: Array<{ id?: number }> }>(
+      "https://api-metrika.yandex.net/management/v1/counters", token,
+    );
+    if (!Array.isArray(payload.counters) || payload.counters.length === 0) throw new Error("metrika_counters_not_found");
+    return { detail: `Доступ к Яндекс Метрике подтверждён; доступно счётчиков: ${payload.counters.length}.` };
+  }
+
+  if (provider === "yandex-direct") {
+    const response = await fetch("https://api.direct.yandex.com/json/v5/campaigns", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Accept-Language": "ru",
+        "Content-Type": "application/json; charset=utf-8",
+      },
+      body: JSON.stringify({
+        method: "get",
+        params: { SelectionCriteria: {}, FieldNames: ["Id", "Name", "State"] },
+      }),
+      signal: AbortSignal.timeout(12_000),
+      cache: "no-store",
+    });
+    if (!response.ok) throw new Error(`direct_http_${response.status}`);
+    const payload = await response.json() as { error?: { error_code?: number }; result?: { Campaigns?: unknown[] } };
+    if (payload.error) throw new Error(`direct_api_error_${payload.error.error_code ?? "unknown"}`);
+    return { detail: `Доступ к статистике Директа подтверждён; получено кампаний: ${payload.result?.Campaigns?.length ?? 0}.` };
+  }
+
+  throw new Error("unsupported_provider");
+}
+
+async function verifyGoogle(credentials: { clientId: string; clientSecret: string; refreshToken: string }): Promise<{ detail: string }> {
+  const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: credentials.clientId,
+      client_secret: credentials.clientSecret,
+      refresh_token: credentials.refreshToken,
+      grant_type: "refresh_token",
+    }),
+    signal: AbortSignal.timeout(12_000),
+    cache: "no-store",
+  });
+  if (!tokenResponse.ok) throw new Error(`google_oauth_http_${tokenResponse.status}`);
+  const tokenPayload = await tokenResponse.json() as { access_token?: string };
+  if (!tokenPayload.access_token) throw new Error("google_access_token_missing");
+
+  const sitesResponse = await fetch("https://www.googleapis.com/webmasters/v3/sites", {
+    headers: { Authorization: `Bearer ${tokenPayload.access_token}`, Accept: "application/json" },
+    signal: AbortSignal.timeout(12_000),
+    cache: "no-store",
+  });
+  if (!sitesResponse.ok) throw new Error(`google_sites_http_${sitesResponse.status}`);
+  const sites = await sitesResponse.json() as { siteEntry?: Array<{ siteUrl?: string; permissionLevel?: string }> };
+  const expected = new URL(SITE_URL).hostname.replace(/^www\./, "");
+  const match = (sites.siteEntry ?? []).find(site => {
+    if (!site.siteUrl) return false;
+    const value = site.siteUrl.toLowerCase();
+    return value === `https://${expected}/` || value === `sc-domain:${expected}`;
+  });
+  if (!match) throw new Error("google_property_not_found");
+  return { detail: `Google Search Console доступен; уровень доступа: ${match.permissionLevel ?? "подтверждён"}.` };
+}
+
+export async function POST(request: NextRequest) {
+  const owner = getBusinessDirectorOwnerIdentity(request);
+  if (!owner) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401, headers: noStore });
+  if (request.headers.get("origin") !== request.nextUrl.origin) {
+    return NextResponse.json({ error: "REQUEST_ORIGIN_REJECTED" }, { status: 403, headers: noStore });
+  }
+  const correlationId = request.headers.get("x-correlation-id")?.slice(0, 120) || randomUUID();
+  let stage = "owner_context";
+  let provider: Provider | null = null;
+  let integrationId = "";
+  try {
+    const body = await request.json() as Record<string, unknown>;
+    const requestedProvider = body.provider;
+    if (requestedProvider !== "yandex-webmaster" && requestedProvider !== "google-search-console" &&
+        requestedProvider !== "yandex-metrika" && requestedProvider !== "yandex-direct") {
+      return NextResponse.json({ error: "UNSUPPORTED_INTEGRATION_PROVIDER" }, { status: 422, headers: noStore });
+    }
+    provider = requestedProvider;
+
+    const runtimePool = getBusinessDirectorRuntimePool();
+    const runtimeMembership = new PostgresTenantMembershipAuthorizer(runtimePool, owner.subject);
+    const context = await runtimeMembership.resolveContext(correlationId);
+    stage = "integration_lookup";
+    const readUow = new PostgresTenantUnitOfWork(runtimePool, runtimeMembership, createPostgresTenantRepositoryFactory());
+    const integration = await readUow.run(context, async repositories => {
+      const matches = (await repositories.integrations.list(context)).filter(item => item.provider === provider);
+      if (matches.length !== 1) throw new Error("INTEGRATION_NOT_REGISTERED");
+      return matches[0];
+    });
+    integrationId = integration.id;
+
+    stage = "credential_vault_read";
+    const credentialPool = getBusinessDirectorCredentialWriterPool();
+    const credentialMembership = new PostgresTenantMembershipAuthorizer(credentialPool, owner.subject);
+    const vault = new PostgresTenantCredentialVault(
+      new PostgresCredentialWriterUnitOfWork(credentialPool, credentialMembership),
+      context,
+      encryptionConfiguration(),
+    );
+
+    let detail = "";
+    if (provider === "google-search-console") {
+      detail = await vault.withOAuthClientCredentials({
+        tenantId: context.tenantId,
+        integrationId: integration.id,
+        provider,
+        callback: async credentials => (await verifyGoogle(credentials)).detail,
+      });
+    } else {
+      detail = await vault.withApiKey({
+        tenantId: context.tenantId,
+        integrationId: integration.id,
+        provider,
+        callback: async token => (await verifyProvider(provider as Provider, token)).detail,
+      });
+    }
+
+    stage = "connection_state_write";
+    await new PostgresCredentialWriterUnitOfWork(credentialPool, credentialMembership).run(context, async (_store, connection) => {
+      await connection.query(
+        `UPDATE ai_business_director.integration_instances
+         SET status='connected', connected_at=COALESCE(connected_at,now()), last_verified_at=now()
+         WHERE tenant_id=$1::uuid AND id=$2::uuid`,
+        [context.tenantId, integration.id],
+      );
+      await connection.query(
+        `INSERT INTO ai_business_director.audit_events
+          (id,tenant_id,actor_type,actor_id,event_type,entity_type,entity_id,safe_summary,correlation_id,occurred_at)
+         VALUES ($1,$2::uuid,'owner',$3,'integration.connection_verified','integration',$4,$5,$6,now())`,
+        [randomUUID(), context. actor.id ?? null, integration.id, `${provider} read-only API verification succeeded.`, correlationId],
+      );
+    });
+
+    return NextResponse.json({ provider, state: "healthy", detail, checkedAt: new Date().toISOString() }, { headers: noStore });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    const safeCode = /^[a-z0-9_.-]{1,64}$/.test(message) ? message : "provider_check_failed";
+    if (provider && integrationId) {
+      try {
+        const pool = getBusinessDirectorCredentialWriterPool();
+        const membership = new PostgresTenantMembershipAuthorizer(pool, owner.subject);
+        const runtimePool = getBusinessDirectorRuntimePool();
+        const context = await new PostgresTenantMembershipAuthorizer(runtimePool, owner.subject).resolveContext(correlationId);
+        await new PostgresCredentialWriterUnitOfWork(pool, membership).run(context, async (_store, connection) => {
+          await connection.query(
+            `UPDATE ai_business_director.integration_instances
+             SET status='degraded', last_verified_at=now()
+             WHERE tenant_id=$1::uuid AND id=$2::uuid`,
+            [context.tenantId, integrationId],
+          );
+        });
+      } catch { /* Keep the provider failure response independent of secondary status-write errors. */ }
+    }
+    const status = message === "BUSINESS_DIRECTOR_ACTIVE_OWNER_MEMBERSHIP_REQUIRED" ? 403
+      : message === "BUSINESS_DIRECTOR_TENANT_SELECTION_REQUIRED" ? 409 : 502;
+    const code = message === "INTEGRATION_NOT_REGISTERED" ? "INTEGRATION_NOT_REGISTERED"
+      : message === "CREDENTIAL_VAULT_NOT_CONFIGURED" ? "CREDENTIAL_VAULT_NOT_CONFIGURED"
+        : stage === "credential_vault_read" ? "CREDENTIALS_NOT_AVAILABLE"
+          : stage === "connection_state_write" ? "CONNECTION_STATE_WRITE_FAILED" : safeCode;
+    console.error("[business-director] integration verification failed", {
+      provider, code, stage, errorName: error instanceof Error ? error.name.slice(0, 80) : "NonErrorThrown", correlationId,
+    });
+    return NextResponse.json({ provider, state: "failed", error: code, checkedAt: new Date().toISOString() }, { status, headers: noStore });
+  }
+}
