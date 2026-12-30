@@ -721,7 +721,10 @@ export default function BusinessDirectorPage() {
           checkedAt: new Date().toISOString(),
           safeCode: verifyResponse.ok ? "neon_vault_verified" : verifyData.error ?? "verification_failed",
         };
-      } else if (importData.error) {
+      } else if (importData.error && metrikaCheck?.state !== "healthy") {
+        // Preserve the existing, read-only Production env check as a compatibility
+        // fallback. A failed one-time vault migration must not turn a working
+        // Yandex Metrika connection red or block the dashboard.
         metrikaCheck = {
           provider: "yandex_metrika",
           state: "failed",

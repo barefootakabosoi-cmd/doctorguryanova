@@ -263,8 +263,17 @@ export async function POST(request: NextRequest) {
       : message === "CREDENTIAL_VAULT_NOT_CONFIGURED" ? "CREDENTIAL_VAULT_NOT_CONFIGURED"
         : stage === "credential_vault_read" ? "CREDENTIALS_NOT_AVAILABLE"
           : stage === "connection_state_write" ? "CONNECTION_STATE_WRITE_FAILED" : safeCode;
+    const diagnostic = message === "Provider credentials are not connected." ? "credential_envelope_missing"
+      : message === "Credential decryption failed; identity, integrity, or key mismatch." ? "credential_decryption_failed"
+        : message === "Unsupported credential envelope or key version." ? "credential_key_version_mismatch"
+          : message === "credential_vault_tenant_authorization_failed" ? "credential_tenant_authorization_failed"
+            : message === "BUSINESS_DIRECTOR_ACTIVE_OWNER_MEMBERSHIP_REQUIRED" ? "owner_membership_rejected"
+              : message === "BUSINESS_DIRECTOR_TENANT_SELECTION_REQUIRED" ? "tenant_selection_required"
+                : typeof (error as { code?: unknown })?.code === "string" && /^[A-Z0-9_]{3,64}$/.test((error as { code: string }).code)
+                  ? (error as { code: string }).code : "unclassified";
     console.error("[business-director] integration verification failed", {
-      provider, code, stage, errorName: error instanceof Error ? error.name.slice(0, 80) : "NonErrorThrown", correlationId,
+      provider, code, stage, diagnostic,
+      errorName: error instanceof Error ? error.name.slice(0, 80) : "NonErrorThrown", correlationId,
     });
     return NextResponse.json({ provider, state: "failed", error: code, checkedAt: new Date().toISOString() }, { status, headers: noStore });
   }
