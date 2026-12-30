@@ -227,7 +227,8 @@ export async function POST(request: NextRequest) {
           .filter((field): field is string =>
             typeof field === "string" &&
             ["object", "required_fields", "version", "algorithm", "aadVersion",
-              "iv_length", "ciphertext_length", "keyId_length"].includes(field))
+              "iv_length", "ciphertext_length", "keyId_length", "keyId_format",
+              "iv_base64", "ciphertext_base64", "database_preflight"].includes(field))
       : undefined;
     console.error("[business-director] provider key save failed", {
       code, stage: diagnosticStage,
