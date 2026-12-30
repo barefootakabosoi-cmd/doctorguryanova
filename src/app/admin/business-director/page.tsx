@@ -784,6 +784,7 @@ export default function BusinessDirectorPage() {
 
   useEffect(() => {
     void refresh();
+    void checkIntegrations();
   }, []);
 
   const connected = status?.status === "connected";
