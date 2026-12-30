@@ -686,10 +686,25 @@ export async function getSeoData(
       { id: "seo-crawl", label: "SEO-аудит", status: "ok", updatedAt: new Date().toISOString() },
     ];
 
-    const [crawlResult, metrikaQueries, pageStats, googleData, yandexData] = await Promise.all([
+    const metrikaDataPromise = credentialAccess
+      ? credentialAccess.withYandexMetrika(async config => {
+          const [queries, pages] = await Promise.all([
+            getSearchQueries(period, 30, signal, config, credentialAccess.tenantId),
+            getPageStats(period, 50, signal, config, credentialAccess.tenantId),
+          ]);
+          return { queries, pages };
+        }).then(result => result ?? {
+          queries: getSearchQueries(period, 30, signal, null, credentialAccess.tenantId),
+          pages: getPageStats(period, 50, signal, null, credentialAccess.tenantId),
+        })
+      : Promise.all([
+          getSearchQueries(period, 30, signal, null),
+          getPageStats(period, 50, signal, null),
+        ]).then(([queries, pages]) => ({ queries, pages }));
+
+    const [crawlResult, metrikaData, googleData, yandexData] = await Promise.all([
       crawlSitemap(signal),
-      getSearchQueries(period, 30, signal),
-      getPageStats(period, 50, signal),
+      metrikaDataPromise,
       credentialAccess
         ? credentialAccess.withGoogleSearchConsole(credentials => getGoogleSearchConsoleData(period, credentials))
             .then(result => result ?? getGoogleSearchConsoleData(period, null))
@@ -699,6 +714,8 @@ export async function getSeoData(
             .then(result => result ?? getYandexWebmasterData(null))
         : getYandexWebmasterData(null),
     ]);
+    const metrikaQueries = metrikaData.queries;
+    const pageStats = metrikaData.pages;
     const queries = [...metrikaQueries, ...googleData.rows, ...yandexData.rows];
     sources.push(googleData.source, yandexData.source);
 
