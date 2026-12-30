@@ -66,12 +66,12 @@ async function verifyProvider(provider: Provider, token: string): Promise<{ safe
     const payload = await yandexJson<{ counters?: Array<{ id?: number; site?: string; name?: string }> }>(
       "https://api-metrika.yandex.net/management/v1/counters", token,
     );
-    const expected = new URL(SITE_URL).hostname.replace(/^www\\./, "");
+    const expected = new URL(SITE_URL).hostname.replace(/^www\./, "");
     const counter = (payload.counters ?? []).find(item => {
       if (!item.id || !item.site) return false;
       try {
         const candidate = item.site.includes("://") ? item.site : `https://${item.site}`;
-        return new URL(candidate).hostname.replace(/^www\\./, "") === expected;
+        return new URL(candidate).hostname.replace(/^www\./, "") === expected;
       } catch { return false; }
     });
     if (!counter?.id) throw new Error("metrika_site_counter_not_found");
