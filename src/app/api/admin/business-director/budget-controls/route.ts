@@ -54,7 +54,7 @@ export async function GET(request: NextRequest) {
         "SELECT provider,id FROM ai_business_director.integration_instances WHERE tenant_id=$1::uuid AND status='connected' AND provider = ANY($2::text[]) AND capabilities @> '[{\"key\":\"model.generate\"}]'::jsonb",
         [context.tenantId, [...providers]]);
       const budgetRows = await connection.query<{id:string;scope:string}>(
-        "SELECT id,scope FROM ai_business_director.budgets WHERE tenant_id=$1::uuid AND scope = ANY($2::text[])", [context.tenantId, providers.map(p => `model-gateway:${p}`), profileRow.timezone]);
+        "SELECT id,scope FROM ai_business_director.budgets WHERE tenant_id=$1::uuid AND scope = ANY($2::text[])", [context.tenantId, providers.map(p => `model-gateway:${p}`)]);
       const usageRows = await connection.query<{scope:string;monthly_minor:string;daily_minor:string;monthly_reserved:string;daily_reserved:string}>(
         `SELECT b.scope,
           COALESCE(SUM(l.amount_minor) FILTER (WHERE l.entry_type='settle' AND l.created_at >= (date_trunc('month', now() AT TIME ZONE $3) AT TIME ZONE $3)),0)::text AS monthly_minor,
@@ -65,7 +65,7 @@ export async function GET(request: NextRequest) {
          LEFT JOIN ai_business_director.budget_ledger l ON l.tenant_id=b.tenant_id AND l.budget_id=b.id
          WHERE b.tenant_id=$1::uuid AND b.scope = ANY($2::text[])
          GROUP BY b.tenant_id,b.id,b.scope`,
-        [context.tenantId, providers.map(p => `model-gateway:${p}`)]);
+        [context.tenantId, providers.map(p => `model-gateway:${p}`), profileRow.timezone]);
       const integrations = new Set(integrationRows.rows.map(row => row.provider));
       const budgets = new Map(budgetRows.rows.map(row => [row.scope.replace("model-gateway:", ""), row.id]));
       const usage = new Map(usageRows.rows.map(row => [row.scope.replace("model-gateway:", ""), {
