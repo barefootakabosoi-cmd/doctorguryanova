@@ -40,6 +40,7 @@ migrations=(
   018_oauth_client_credentials_purpose.sql
   019_remove_unused_integration_lifecycle_table.sql
   020_owner_budget_controls.sql
+  021_credential_writer_runtime_access.sql
 )
 
 sql_file="$(mktemp)"
