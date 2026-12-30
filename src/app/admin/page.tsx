@@ -6,11 +6,11 @@ const sections = [
   { title: "Расписание", desc: "Управление графиком приёма", href: "/admin/schedule", icon: "📅" },
   { title: "Обращения", desc: "Заявки на запись к врачу", href: "/admin/requests", icon: "📋" },
   { title: "Материалы", desc: "Статьи блога: черновики и опубликованные", href: "/admin/content", icon: "✍️" },
-  { title: "Маркетинг", desc: "Аналитика, SEO и реклама", href: "/admin/marketing", icon: "📊" },
+  { title: "Аналитика маркетинга", desc: "Показатели сайта, SEO и реклама", href: "/admin/marketing", icon: "📊" },
   { title: "AI Business Director", desc: "Стратегия, источники данных, предложения и контроль действий", href: "/admin/business-director", icon: "🧭" },
-  { title: "ИИ-маркетолог", desc: "Интеллектуальный помощник по маркетингу", href: "/admin/ai/chat", icon: "🤖" },
-  { title: "Задачи ИИ", desc: "План задач, согласования и журнал решений", href: "/admin/ai/tasks", icon: "🗂️" },
-  { title: "Настройки ИИ", desc: "Подключение AI-провайдера и управление ключами", href: "/admin/ai", icon: "⚙️" },
+
+  { title: "Задачи и журнал директора", desc: "План, согласования и история решений AI Business Director", href: "/admin/business-director/tasks", icon: "🗂️" },
+
 ];
 
 export default function AdminPage() {
