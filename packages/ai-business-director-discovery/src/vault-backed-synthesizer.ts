@@ -33,7 +33,7 @@ export interface BusinessProfileDiscoveryOptions {
   vault: DiscoveryApiKeyVault;
   onVaultStage?: (stage: "credential_envelope_read" | "credential_decrypt" | "provider_api_check") => void;
   fetchImpl?: typeof fetch;
-  onPipelineStage?: (stage: "provider_adapter_init" | "model_gateway_init" | "model_gateway_generate" | "provider_oauth_request" | "provider_oauth_response" | "provider_completion_request" | "provider_completion_response" | "provider_completion_parse") => void;
+  onPipelineStage?: (stage: "provider_adapter_init" | "model_gateway_init" | "model_gateway_generate" | "provider_oauth_request" | "provider_oauth_response" | "provider_completion_request" | "provider_completion_response" | "provider_completion_parse" | "provider_completion_json_decode" | "provider_completion_shape_validate" | "provider_completion_content_extract" | "provider_completion_usage_validate" | "provider_completion_model_json_parse" | "provider_completion_cost_estimate" | "provider_completion_response_build") => void;
 }
 
 /** Model output is never authoritative for tenant ownership. Bind every synthesized record to the authenticated tenant. */
