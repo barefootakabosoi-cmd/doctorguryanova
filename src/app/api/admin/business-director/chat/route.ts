@@ -44,6 +44,7 @@ type ModelSettings = {
   provider: "gigachat" | "proxyapi"; model: string; inputCostPer1kMinor: number;
   outputCostPer1kMinor: number; maximumCostMinor: number; maxInputChars: number;
   maxOutputTokens: number; scope: "GIGACHAT_API_PERS" | "GIGACHAT_API_B2B" | "GIGACHAT_API_CORP";
+  monthlyLimitMinor: number; dailyLimitMinor: number; timezone: string;
 };
 async function loadModelSettings(
   pool: ReturnType<typeof getBusinessDirectorRuntimePool>,
@@ -55,13 +56,23 @@ async function loadModelSettings(
     await connection.query("BEGIN");
     await connection.query("SELECT set_config('app.tenant_id',$1,true)", [context.tenantId]);
     await membership.assertActiveMembershipInTransaction(context, connection);
-    const result = await connection.query<{ profile: unknown }>(
-      "SELECT profile FROM ai_business_director.business_profiles WHERE tenant_id=$1::uuid LIMIT 1", [context.tenantId]);
+    const result = await connection.query<{ profile: unknown; timezone: string }>(
+      "SELECT profile,timezone FROM ai_business_director.business_profiles WHERE tenant_id=$1::uuid LIMIT 1", [context.tenantId]);
     const raw = result.rows[0]?.profile;
     const profile = typeof raw === "string" ? JSON.parse(raw) : raw;
-    const value = profile && typeof profile === "object" ? (profile as Record<string, unknown>).aiModelSettings : null;
+    const profileObject = profile && typeof profile === "object" ? profile as Record<string, unknown> : {};
+    const value = profileObject.aiModelSettings;
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("CHAT_CONFIGURATION_MISSING");
     const v = value as Record<string, unknown>;
+    const budgetRoot = profileObject.aiBudgetSettings && typeof profileObject.aiBudgetSettings === "object"
+      ? profileObject.aiBudgetSettings as Record<string, unknown> : {};
+    const budgetValue = budgetRoot[String(v.provider)];
+    const budget = budgetValue && typeof budgetValue === "object" ? budgetValue as Record<string, unknown> : {};
+    if (budget.enabled !== true || !Number.isSafeInteger(budget.monthlyLimitMinor) || Number(budget.monthlyLimitMinor) < 1 ||
+        !Number.isSafeInteger(budget.dailyLimitMinor) || Number(budget.dailyLimitMinor) < 1 ||
+        Number(budget.dailyLimitMinor) > Number(budget.monthlyLimitMinor)) {
+      throw new Error("DISCOVERY_BUDGET_POLICY_NOT_CONFIGURED");
+    }
     if ((v.provider !== "gigachat" && v.provider !== "proxyapi") ||
         typeof v.model !== "string" || !/^[a-zA-Z0-9._:-]{1,200}$/.test(v.model) ||
         !["inputCostPer1kMinor","outputCostPer1kMinor","maximumCostMinor","maxInputChars","maxOutputTokens"].every(k => typeof v[k] === "number" && Number.isSafeInteger(v[k]) && Number(v[k]) > 0) ||
@@ -70,7 +81,12 @@ async function loadModelSettings(
       throw new Error("CHAT_CONFIGURATION_INVALID");
     }
     await connection.query("COMMIT");
-    return v as unknown as ModelSettings;
+    return {
+      ...(v as unknown as Omit<ModelSettings, "monthlyLimitMinor" | "dailyLimitMinor" | "timezone">),
+      monthlyLimitMinor: Number(budget.monthlyLimitMinor),
+      dailyLimitMinor: Number(budget.dailyLimitMinor),
+      timezone: result.rows[0]?.timezone || "UTC",
+    };
   } catch (error) {
     try { await connection.query("ROLLBACK"); } catch {}
     throw error;
@@ -222,6 +238,9 @@ export async function POST(request: NextRequest) {
       policyId: configured.policyId,
       capability: "model.generate",
       currency,
+      monthlyLimitMinor: modelSettings.monthlyLimitMinor,
+      dailyLimitMinor: modelSettings.dailyLimitMinor,
+      timezone: modelSettings.timezone,
     });
 
     const trustedInstructions = [
