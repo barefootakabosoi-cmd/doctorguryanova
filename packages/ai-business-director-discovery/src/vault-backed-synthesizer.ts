@@ -148,6 +148,7 @@ export class VaultBackedBusinessInsightSynthesizer implements BusinessInsightSyn
               models: [this.options.model],
               currency: this.options.currency,
               estimateCostMinor: this.options.estimateCostMinor,
+              onStage: (stage) => this.options.onPipelineStage?.(stage),
               ...(this.options.fetchImpl ? { fetchImpl: this.options.fetchImpl } : {}),
             })
           : new OpenAICompatibleModelProvider({
