@@ -47,7 +47,7 @@ export default function ModelSettingsPanel(){
       const response=await fetch("/api/admin/business-director/model-settings",{method:"PUT",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({settings,expectedVersion:version})});
       const data=await response.json() as {version?:number;error?:string};
       if(!response.ok||typeof data.version!=="number")throw new Error(data.error==="VERSION_CONFLICT"?"Профиль изменился в другой вкладке. Обновите настройки.":"Не удалось сохранить настройки модели.");
-      setVersion(data.version);setConfigured(true);setMessage("Настройки модели сохранены. Это ещё не разрешает расходовать бюджет.");
+      setVersion(data.version);setConfigured(true);setMessage("Настройки модели сохранены. Диалог доступен и без месячного/дневного бюджета; при необходимости лимиты можно включить отдельно.");
     }catch(e){setError(e instanceof Error?e.message:"Сохранение не выполнено.");}
     finally{setSaving(false);}
   }
@@ -87,7 +87,7 @@ export default function ModelSettingsPanel(){
         </div>
       </div>
       <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
-        <strong>Расходы пока заблокированы.</strong> Выбор модели и тарифов не создаёт бюджет и не разрешает платную генерацию. Отдельная политика бюджета должна быть явно настроена и одобрена владельцем.
+        <strong>Общий бюджет необязателен.</strong> Если месячный и дневной лимиты не заданы, диалог работает без этих ограничений. Максимальная стоимость одного запроса и лимиты контекста остаются активными. Позже можно включить общий бюджет и задать дневной и месячный пределы.
       </div>
       {error&&<p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
       {message&&<p role="status" className="rounded-xl bg-sage px-4 py-3 text-sm text-pine">{message}</p>}
