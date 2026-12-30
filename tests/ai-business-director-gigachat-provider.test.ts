@@ -150,6 +150,32 @@ describe("GigaChatModelProvider", () => {
     expect(new Headers(modelsOptions?.headers).get("Authorization")).toBe("Bearer read-only-token");
   });
 
+  it("accepts plain-text completion only when explicitly enabled for conversational chat", async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(response({ access_token: "short-lived-token", expires_at: 1_800_000_000_000 }))
+      .mockResolvedValueOnce(response({
+        choices: [{ message: { content: "Метрика и Вебмастер ещё не проверены этим чатом." } }],
+        usage: { prompt_tokens: 12, completion_tokens: 9 },
+      }));
+    const provider = new GigaChatModelProvider({
+      id: "gigachat",
+      endpoint: "https://api.giga.chat/v1",
+      allowedHosts: ["api.giga.chat"],
+      clientCredentials: `client-id:${btoa("client-secret")}`,
+      scope: "GIGACHAT_API_PERS",
+      models: ["GigaChat:latest"],
+      currency: "EUR",
+      estimateCostMinor: () => 1,
+      fetchImpl,
+      now: () => 1_700_000_000_000,
+      allowPlainTextOutput: true,
+    });
+
+    const result = await provider.generate(request, new AbortController().signal);
+
+    expect(result.value).toBe("Метрика и Вебмастер ещё не проверены этим чатом.");
+  });
+
   it("rejects non-allowlisted endpoints and unsupported OAuth scopes", () => {
     const base = {
       id: "gigachat",
