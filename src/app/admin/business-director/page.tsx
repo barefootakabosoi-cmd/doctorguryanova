@@ -826,6 +826,8 @@ export default function BusinessDirectorPage() {
                 gigachat: "GigaChat",
                 proxyapi: "ProxyAPI",
                 yandex_metrika: "Яндекс Метрика",
+                yandex_webmaster: "Яндекс Вебмастер",
+                google_search_console: "Google Search Console",
                 upstash_redis: "Upstash Redis",
                 telegram: "Telegram",
                 github: "GitHub",
