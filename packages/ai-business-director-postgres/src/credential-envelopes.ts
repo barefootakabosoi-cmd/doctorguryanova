@@ -1,6 +1,6 @@
 import type { IntegrationId, TenantId } from "../../ai-business-director-core/src/contracts";
 import type { CredentialEnvelopeStore } from "../../ai-business-director-integration-lifecycle/src/credential-vault";
-import { serializeCredentialEnvelope } from "../../ai-business-director-integration-lifecycle/src/credential-envelope-contract";
+import { assertCredentialEnvelope, serializeCredentialEnvelope } from "../../ai-business-director-integration-lifecycle/src/credential-envelope-contract";
 import type { EncryptedCredentialEnvelope } from "../../ai-business-director-integration-lifecycle/src/credential-envelope-contract";
 import type { SqlConnection } from "./sql";
 
@@ -8,17 +8,12 @@ type Row = Record<string, unknown>;
 
 function parseEnvelope(value: unknown): EncryptedCredentialEnvelope {
   const parsed = typeof value === "string" ? JSON.parse(value) as unknown : value;
-  if (!parsed || typeof parsed !== "object") throw new Error("Database returned an invalid credential envelope.");
-  const item = parsed as Record<string, unknown>;
-  if (item.version !== 1 || item.algorithm !== "A256GCM" || item.aadVersion !== 1 ||
-      typeof item.keyId !== "string" || typeof item.iv !== "string" ||
-      typeof item.ciphertext !== "string") {
+  try {
+    assertCredentialEnvelope(parsed);
+    return parsed;
+  } catch {
     throw new Error("Database returned an unsupported credential envelope.");
   }
-  return {
-    version: 1, algorithm: "A256GCM", aadVersion: 1,
-    keyId: item.keyId, iv: item.iv, ciphertext: item.ciphertext,
-  };
 }
 
 /**
