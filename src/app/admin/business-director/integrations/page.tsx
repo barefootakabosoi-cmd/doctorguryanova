@@ -199,7 +199,7 @@ function CredentialCard({ provider }: { provider: typeof providers[number] }) {
   const ready = provider.fields.every(field => form[field.key].trim().length > 0);
 
   return (
-    <section className="rounded-2xl border border-sage bg-white p-5 shadow-sm">
+    <section id={`integration-${provider.id}`} className="rounded-2xl border border-sage bg-white p-5 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="font-serif text-xl text-pine">{provider.title}</h2>
