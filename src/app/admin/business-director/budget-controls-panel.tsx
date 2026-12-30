@@ -65,7 +65,7 @@ export default function BudgetControlsPanel(){
   return <section className="space-y-4 rounded-2xl border border-sage bg-white p-5 shadow-sm">
     <div><h2 className="font-serif text-2xl text-pine">Бюджеты и лимиты AI</h2>
       <p className="mt-1 max-w-3xl text-sm leading-6 text-ink/60">Отдельные ограничения для GigaChat и ProxyAPI. Лимит на месяц и скользящие 24 часа проверяется сервером до обращения к модели. Все суммы вводятся в валюте бизнеса.</p></div>
-    {loading?<p className="text-sm text-ink/60">Загружаем лимиты…</p>:snapshot&&<>
+    {loading?<p className="text-sm text-ink/60">Загружаем лимиты…</p>:snapshot?<>
       <div className="flex flex-wrap gap-2">
         {providers.map(item=><button key={item} type="button" onClick={()=>setProvider(item)} className={`rounded-full px-4 py-2 text-sm ${provider===item?"bg-pine text-white":"border border-sage text-pine"}`}>{item==="gigachat"?"GigaChat":"ProxyAPI"}</button>)}
       </div>
@@ -92,6 +92,9 @@ export default function BudgetControlsPanel(){
       {message&&<p role="status" className="rounded-xl bg-sage px-4 py-3 text-sm text-pine">{message}</p>}
       <button type="button" onClick={()=>void save()} disabled={saving||(draft.enabled&&(draft.monthlyLimitMinor<1||draft.dailyLimitMinor<1||draft.dailyLimitMinor>draft.monthlyLimitMinor))} className="rounded-full bg-pine px-5 py-2.5 text-sm text-white disabled:opacity-50">{saving?"Сохраняем…":draft.enabled?"Сохранить и подтвердить лимиты":"Сохранить и приостановить провайдера"}</button>
       {draft.enabled&&draft.dailyLimitMinor>draft.monthlyLimitMinor&&<p className="text-xs text-red-700">Суточный лимит не может быть выше месячного.</p>}
-    </>}
+    </>:<div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+      <p>{error??"Настройки лимитов пока недоступны. Проверьте подключение и повторите загрузку."}</p>
+      <button type="button" onClick={()=>void load()} disabled={loading} className="mt-3 rounded-full border border-amber-700 px-4 py-2 text-sm disabled:opacity-50">Повторить загрузку</button>
+    </div>}
   </section>;
 }
