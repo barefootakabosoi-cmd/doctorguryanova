@@ -58,13 +58,13 @@ async function fetchForVerification(
     return await fetchImpl(input, init);
   } catch (error) {
     const name = error instanceof Error ? error.name : "";
-    if (name === "AbortError" || name === "TimeoutError") {
-      throw new Error(stage === "oauth" ? "gigachat_oauth_timeout" : "gigachat_models_timeout");
+    const safeCode = name === "AbortError" || name === "TimeoutError"
+      ? "request_aborted"
+      : error instanceof TypeError ? "network_error" : "transport_error";
+    if (stage === "oauth") {
+      throw new ModelProviderError({ stage: "oauth", safeCode });
     }
-    if (error instanceof TypeError) {
-      throw new Error(stage === "oauth" ? "gigachat_oauth_network_error" : "gigachat_models_network_error");
-    }
-    throw new Error(stage === "oauth" ? "gigachat_oauth_transport_error" : "gigachat_models_transport_error");
+    throw new Error(`gigachat_models_${safeCode}`);
   }
 }
 
