@@ -43,6 +43,7 @@ export async function POST(request: NextRequest) {
 
   const correlationId = request.headers.get("x-correlation-id")?.slice(0, 120) || randomUUID();
   let stage = "owner_context";
+  let vaultStage: "credential_envelope_read" | "credential_decrypt" | "provider_api_check" | undefined;
   try {
     const runtimePool = getBusinessDirectorRuntimePool();
     const membership = new PostgresTenantMembershipAuthorizer(runtimePool, owner.subject);
@@ -139,6 +140,7 @@ export async function POST(request: NextRequest) {
       estimateCostMinor: () => 0,
       budget: noFinancialBudget,
       vault,
+      onVaultStage: (currentStage) => { vaultStage = currentStage; },
     });
 
     stage = "model_generation";
@@ -169,6 +171,7 @@ export async function POST(request: NextRequest) {
     const modelFailure = error instanceof ModelGatewayError ? error : null;
     console.error("[business-director] discovery run failed", {
       code: failure.code, stage,
+      ...(vaultStage ? { vaultStage } : {}),
       errorName: error instanceof Error ? error.name.slice(0, 80) : "NonErrorThrown",
       ...(modelFailure ? {
         modelGatewayCode: modelFailure.code,

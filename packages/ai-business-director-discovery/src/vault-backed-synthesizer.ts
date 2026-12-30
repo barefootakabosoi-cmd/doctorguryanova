@@ -13,7 +13,7 @@ export interface DiscoveryApiKeyVault {
   withApiKey<T>(input: {
     tenantId: TenantId; integrationId: IntegrationId; provider: string;
     callback: (apiKey: string) => Promise<T>;
-  }): Promise<T>;
+  }, onStage?: (stage: "credential_envelope_read" | "credential_decrypt" | "provider_api_check") => void): Promise<T>;
 }
 
 export interface BusinessProfileDiscoveryOptions {
@@ -31,6 +31,7 @@ export interface BusinessProfileDiscoveryOptions {
   estimateCostMinor(input: { model: string; inputTokens: number; outputTokens: number }): number;
   budget: ModelBudget;
   vault: DiscoveryApiKeyVault;
+  onVaultStage?: (stage: "credential_envelope_read" | "credential_decrypt" | "provider_api_check") => void;
   fetchImpl?: typeof fetch;
 }
 
@@ -182,7 +183,7 @@ export class VaultBackedBusinessInsightSynthesizer implements BusinessInsightSyn
         );
         return result.value;
       },
-    });
+    }, this.options.onVaultStage);
   }
 }
 
