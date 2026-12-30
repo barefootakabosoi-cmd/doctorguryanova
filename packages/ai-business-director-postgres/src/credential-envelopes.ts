@@ -39,13 +39,17 @@ export class PostgresCredentialEnvelopeStore implements CredentialEnvelopeStore 
       throw new Error("Invalid tenant-scoped credential envelope identity.");
     }
 
-    const serializedEnvelope = serializeCredentialEnvelope(input.envelope);
+    // Validate the canonical envelope, but bind the object itself to $5::jsonb.
+    // postgres.js v4 serializes values according to the server-requested type;
+    // passing a pre-serialized string makes it JSON.stringify that string again,
+    // so PostgreSQL receives a JSON string scalar instead of an object.
+    serializeCredentialEnvelope(input.envelope);
     const values = [
       input.tenantId,
       input.integrationId,
       input.provider,
       input.purpose,
-      serializedEnvelope,
+      input.envelope,
       input.expiresAt ?? null,
     ];
 
