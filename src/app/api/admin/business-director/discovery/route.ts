@@ -171,11 +171,40 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     const failure = safeFailure(error);
     const modelFailure = error instanceof ModelGatewayError ? error : null;
+    const errorMessage = error instanceof Error ? error.message : "";
+    const knownDiscoveryErrors: Record<string, string> = {
+      "Discovery requires a business name, industry and ISO currency code.": "DISCOVERY_CONTEXT_REQUIRED_FIELDS",
+      "Discovery economics are invalid or do not match the business currency.": "DISCOVERY_ECONOMICS_INVALID",
+      "Discovery context contains an empty list item.": "DISCOVERY_CONTEXT_EMPTY_ITEM",
+      "Discovery sources must declare read-only capabilities.": "DISCOVERY_SOURCE_CAPABILITY_INVALID",
+      "Duplicate discovery source ID.": "DISCOVERY_DUPLICATE_SOURCE_ID",
+      "Cross-tenant discovery observation rejected.": "DISCOVERY_CROSS_TENANT_OBSERVATION",
+      "Personal or patient data is forbidden in business discovery.": "DISCOVERY_FORBIDDEN_DATA_CLASS",
+      "Discovery observation identity, source and summary are required.": "DISCOVERY_OBSERVATION_REQUIRED_FIELDS",
+      "Discovery observation timestamps must be valid ISO timestamps.": "DISCOVERY_OBSERVATION_TIMESTAMP_INVALID",
+      "Duplicate discovery observation ID.": "DISCOVERY_DUPLICATE_OBSERVATION_ID",
+      "Synthesized insight contains evidence that was not present in the collected observations.": "DISCOVERY_EVIDENCE_NOT_BACKED",
+      "Cross-tenant opportunity synthesis rejected.": "DISCOVERY_CROSS_TENANT_OPPORTUNITY",
+      "Cross-tenant strategy synthesis rejected.": "DISCOVERY_CROSS_TENANT_STRATEGY",
+      "Cross-tenant growth-channel synthesis rejected.": "DISCOVERY_CROSS_TENANT_CHANNEL",
+      "Growth-channel identity, rationale, audience and experiment are required.": "DISCOVERY_CHANNEL_REQUIRED_FIELDS",
+      "Growth-channel duration and confidence are invalid.": "DISCOVERY_CHANNEL_METRICS_INVALID",
+      "Growth-channel estimated cost must be a non-negative integer in minor currency units.": "DISCOVERY_CHANNEL_COST_INVALID",
+      "Growth-channel currency must be an ISO 4217 code.": "DISCOVERY_CHANNEL_CURRENCY_INVALID",
+      "Growth-channel assessments must include evidence, assumptions and risks.": "DISCOVERY_CHANNEL_EVIDENCE_INCOMPLETE",
+    };
+    const safeErrorCode = knownDiscoveryErrors[errorMessage] ??
+      (modelFailure ? "MODEL_GATEWAY_FAILURE" : "UNCLASSIFIED_DISCOVERY_ERROR");
+    const stackFrames = error instanceof Error && error.stack
+      ? error.stack.split("\\n").slice(1, 6).map((line) => line.trim().slice(0, 240))
+      : [];
     console.error("[business-director] discovery run failed", {
       code: failure.code, stage,
       ...(vaultStage ? { vaultStage } : {}),
       ...(pipelineStage ? { pipelineStage } : {}),
       errorName: error instanceof Error ? error.name.slice(0, 80) : "NonErrorThrown",
+      safeErrorCode,
+      ...(stackFrames.length ? { stackFrames } : {}),
       ...(modelFailure ? {
         modelGatewayCode: modelFailure.code,
         ...(modelFailure.providerFailure ? {
