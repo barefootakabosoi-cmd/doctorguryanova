@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 type Provider = "yandex-webmaster" | "google-search-console" | "yandex-metrika" | "yandex-direct";
 
@@ -61,6 +61,26 @@ function CredentialCard({ provider }: { provider: typeof providers[number] }) {
   const [verified, setVerified] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/admin/business-director/integrations/status", {
+      credentials: "same-origin",
+      cache: "no-store",
+    }).then(async response => {
+      if (!response.ok) return null;
+      return await response.json() as {
+        connections?: Array<{ provider: string; status: string }>;
+      };
+    }).then(data => {
+      if (cancelled || !data) return;
+      const saved = data.connections?.find(item => item.provider === provider.id);
+      setVerified(saved?.status === "connected");
+    }).catch(() => {
+      if (!cancelled) setVerified(false);
+    });
+    return () => { cancelled = true; };
+  }, [provider.id]);
 
   async function save() {
     setSaving(true);
