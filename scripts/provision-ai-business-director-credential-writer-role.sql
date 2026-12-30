@@ -1,5 +1,5 @@
 -- Dedicated server-only writer for encrypted integration credentials.
--- Run manually as the Neon database administrator after migration 015.
+-- Run manually as the Neon database administrator after migration 017.
 -- Set the login password in Neon; use only in AI_BD_CREDENTIAL_WRITER_DATABASE_URL.
 -- Never use this URL in browser code or as the general AI-BD runtime connection.
 -- The role has no BYPASSRLS, no role memberships, and no access to site tables.
@@ -27,6 +27,7 @@ END
 $database_grants$;
 
 GRANT USAGE ON SCHEMA ai_business_director TO ai_bd_credential_writer;
+GRANT EXECUTE ON FUNCTION ai_business_director.lock_active_owner_membership(text,uuid,uuid) TO ai_bd_credential_writer;
 ALTER ROLE ai_bd_credential_writer SET search_path = ai_business_director, pg_catalog;
 
 -- Only the minimum rows needed to revalidate the authenticated owner.
@@ -99,6 +100,11 @@ BEGIN
      OR has_column_privilege('ai_bd_credential_writer','ai_business_director.integration_credential_envelopes','purpose','UPDATE')
      OR has_column_privilege('ai_bd_credential_writer','ai_business_director.integration_credential_envelopes','created_at','UPDATE')
      OR NOT has_column_privilege('ai_bd_credential_writer','ai_business_director.integration_credential_envelopes','envelope','SELECT')
+     OR NOT has_column_privilege('ai_bd_credential_writer','ai_business_director.integration_instances','id','SELECT')
+     OR NOT has_column_privilege('ai_bd_credential_writer','ai_business_director.integration_instances','id','INSERT')
+     OR NOT has_column_privilege('ai_bd_credential_writer','ai_business_director.integration_instances','status','UPDATE')
+     OR NOT has_table_privilege('ai_bd_credential_writer','ai_business_director.audit_events','INSERT')
+     OR NOT has_function_privilege('ai_bd_credential_writer','ai_business_director.lock_active_owner_membership(text,uuid,uuid)','EXECUTE')
      OR has_table_privilege('ai_bd_credential_writer','ai_business_director.integration_credential_envelopes','TRUNCATE') THEN
     RAISE EXCEPTION 'credential writer must have scoped encrypted-envelope access only';
   END IF;

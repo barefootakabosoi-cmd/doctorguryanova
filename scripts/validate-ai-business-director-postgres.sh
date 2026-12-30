@@ -72,6 +72,21 @@ BEGIN;
 SET LOCAL ROLE ai_bd_credential_writer;
 SELECT set_config('app.actor_subject', 'ci-owner-a', true);
 SELECT set_config('app.tenant_id', :'tenant_a', true);
+INSERT INTO integration_instances
+  (id, tenant_id, provider, display_name, status, capabilities, created_at)
+VALUES
+  (gen_random_uuid(), :'tenant_a'::uuid, 'ci-credential-writer', 'Credential Writer CI',
+   'disconnected', '[]'::jsonb, now())
+RETURNING id AS writer_integration \gset
+UPDATE integration_instances
+SET status = 'disconnected', connected_at = NULL, last_verified_at = NULL
+WHERE id = :'writer_integration'::uuid AND tenant_id = :'tenant_a'::uuid;
+INSERT INTO audit_events
+  (id, tenant_id, actor_type, actor_id, event_type, entity_type, entity_id, safe_summary, correlation_id)
+VALUES
+  (gen_random_uuid(), :'tenant_a'::uuid, 'owner', :'owner_a',
+   'ci.credential_writer', 'integration', :'writer_integration',
+   'CI credential writer registration and audit grant check', 'ci-credential-writer');
 INSERT INTO integration_credential_envelopes
   (tenant_id,integration_id,provider,purpose,envelope)
 VALUES
@@ -88,6 +103,12 @@ BEGIN
   SELECT count(envelope) INTO visible_rows FROM integration_credential_envelopes;
   IF visible_rows <> 1 THEN
     RAISE EXCEPTION 'credential writer could not read its tenant-scoped ciphertext';
+  END IF;
+  IF NOT ai_business_director.lock_active_owner_membership(
+    'ci-owner-a', current_setting('app.tenant_id')::uuid,
+    (SELECT id FROM owners WHERE external_subject = 'ci-owner-a')
+  ) THEN
+    RAISE EXCEPTION 'credential writer could not safely lock its active owner membership';
   END IF;
   IF has_table_privilege(current_user,'ai_business_director.business_profiles','SELECT')
      OR has_table_privilege(current_user,'ai_business_director.business_profiles','UPDATE')
@@ -386,6 +407,7 @@ END $cycle_immutability$;
 
 CREATE ROLE ai_bd_runtime NOLOGIN NOBYPASSRLS;
 GRANT USAGE ON SCHEMA ai_business_director TO ai_bd_runtime;
+GRANT EXECUTE ON FUNCTION ai_business_director.lock_active_owner_membership(text,uuid,uuid) TO ai_bd_runtime;
 GRANT SELECT ON tenants, owners TO ai_bd_runtime;
 GRANT SELECT ON tenant_memberships TO ai_bd_runtime;
 GRANT SELECT, INSERT, UPDATE ON business_profiles, integration_instances,
@@ -600,6 +622,23 @@ BEGIN
   IF resolved_memberships <> 1 THEN
     RAISE EXCEPTION 'read-only runtime could not resolve its active owner membership';
   END IF;
+  PERFORM set_config('app.tenant_id', current_setting('ci.tenant_a'), true);
+  IF NOT ai_business_director.lock_active_owner_membership(
+    'ci-owner-a', current_setting('ci.tenant_a')::uuid,
+    (SELECT id FROM owners WHERE external_subject = 'ci-owner-a')
+  ) THEN
+    RAISE EXCEPTION 'read-only runtime could not safely lock its active owner membership';
+  END IF;
+
+  PERFORM set_config('app.actor_subject', 'ci-owner-revoked', true);
+  IF ai_business_director.lock_active_owner_membership(
+    'ci-owner-revoked', current_setting('ci.tenant_a')::uuid,
+    (SELECT id FROM owners WHERE external_subject = 'ci-owner-revoked')
+  ) THEN
+    RAISE EXCEPTION 'membership lock helper accepted a revoked owner';
+  END IF;
+  PERFORM set_config('app.actor_subject', 'ci-owner-a', true);
+  PERFORM set_config('app.tenant_id', '', true);
 
   SELECT count(*) INTO visible_tenants FROM tenants;
   IF visible_tenants <> 1 THEN
@@ -764,3 +803,27 @@ if [[ "$migrator_disabled" != "t" ]]; then
   echo "Migration role was not disabled after the test." >&2
   exit 1
 fi
+
+# The SECURITY DEFINER membership lock must still work after the migration
+# role loses BYPASSRLS, with the helper owner subject to FORCE RLS.
+psql -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+SET LOCAL ROLE ai_bd_runtime_readonly;
+SELECT set_config('app.actor_subject', 'ci-owner-a', true);
+SELECT id AS lock_tenant_id FROM tenants WHERE slug = 'ci-tenant-a' \gset
+SELECT set_config('app.tenant_id', :'lock_tenant_id', true);
+SELECT id AS lock_owner_id FROM owners WHERE external_subject = 'ci-owner-a' \gset
+DO $post_migration_lock$
+DECLARE authorized boolean;
+BEGIN
+  SELECT ai_business_director.lock_active_owner_membership(
+    'ci-owner-a',
+    current_setting('app.tenant_id')::uuid,
+    (SELECT id FROM owners WHERE external_subject = 'ci-owner-a')
+  ) INTO authorized;
+  IF NOT authorized THEN
+    RAISE EXCEPTION 'membership lock helper failed after migration role lost BYPASSRLS';
+  END IF;
+END $post_migration_lock$;
+ROLLBACK;
+SQL

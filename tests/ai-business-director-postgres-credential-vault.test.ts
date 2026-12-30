@@ -3,6 +3,7 @@ import type { TenantContext } from "../packages/ai-business-director-core/src/po
 import type { IntegrationId, TenantId } from "../packages/ai-business-director-core/src/contracts";
 import { PostgresTenantCredentialVault } from "../packages/ai-business-director-postgres/src/tenant-credential-vault";
 import { PostgresCredentialWriterUnitOfWork } from "../packages/ai-business-director-postgres/src/credential-writer-unit-of-work";
+import { validateCredentialEnvelope } from "../packages/ai-business-director-integration-lifecycle/src/credential-envelope-contract";
 import type { SqlConnection, SqlPool, TenantMembershipAuthorizer, SqlQueryResult } from "../packages/ai-business-director-postgres/src/sql";
 
 type EnvelopeRow = { tenant_id: string; integration_id: string; provider: string; purpose: string; envelope: unknown; expires_at: unknown };
@@ -11,19 +12,35 @@ class VaultTestConnection implements SqlConnection {
   transactionOpen = false;
   readonly rows = new Map<string, EnvelopeRow>();
   readonly statements: string[] = [];
+  private transactionSnapshot: Map<string, EnvelopeRow> | null = null;
   released = false;
 
   async query<Row = Record<string, unknown>>(sql: string, values: readonly unknown[] = []): Promise<SqlQueryResult<Row>> {
     const normalized = sql.replace(/\\s+/g, " ").trim();
     this.statements.push(normalized);
-    if (normalized === "BEGIN") { this.transactionOpen = true; return { rows: [], rowCount: null }; }
-    if (normalized === "COMMIT") { this.transactionOpen = false; return { rows: [], rowCount: null }; }
-    if (normalized === "ROLLBACK") { this.transactionOpen = false; return { rows: [], rowCount: null }; }
+    if (normalized === "BEGIN") { this.transactionOpen = true; this.transactionSnapshot = new Map(this.rows); return { rows: [], rowCount: null }; }
+    if (normalized === "COMMIT") { this.transactionOpen = false; this.transactionSnapshot = null; return { rows: [], rowCount: null }; }
+    if (normalized === "ROLLBACK") { this.transactionOpen = false; if (this.transactionSnapshot) { this.rows.clear(); for (const [key, value] of this.transactionSnapshot) this.rows.set(key, value); } this.transactionSnapshot = null; return { rows: [], rowCount: null }; }
     if (normalized.startsWith("SELECT set_config('app.tenant_id'")) {
       this.tenantId = String(values[0]);
       return { rows: [{ set_config: this.tenantId } as Row], rowCount: 1 };
     }
     if (!this.transactionOpen || !this.tenantId) throw new Error("tenant_transaction_required");
+    if (normalized.startsWith("SELECT") && normalized.includes("jsonb_typeof($1::jsonb)")) {
+      const envelope = JSON.parse(String(values[0])) as Record<string, unknown>;
+      const has = (name: string) => Object.prototype.hasOwnProperty.call(envelope, name);
+      const rows = [{
+        object_ok: !!envelope && typeof envelope === "object" && !Array.isArray(envelope),
+        required_fields_ok: ["version", "algorithm", "aadVersion", "keyId", "iv", "ciphertext"].every(has),
+        version_ok: String(envelope.version) === "1",
+        algorithm_ok: envelope.algorithm === "A256GCM",
+        aad_version_ok: String(envelope.aadVersion) === "1",
+        iv_length_ok: typeof envelope.iv === "string" && envelope.iv.length >= 16 && envelope.iv.length <= 32,
+        ciphertext_length_ok: typeof envelope.ciphertext === "string" && envelope.ciphertext.length >= 24 && envelope.ciphertext.length <= 90000,
+        key_id_length_ok: typeof envelope.keyId === "string" && envelope.keyId.length >= 1 && envelope.keyId.length <= 64,
+      } as Row];
+      return { rows: rows as Row[], rowCount: 1 };
+    }
     if (normalized.startsWith("INSERT INTO ai_business_director.integration_credential_envelopes")) {
       const [tenantId, integrationId, provider, purpose, rawEnvelope, expiresAt] = values as unknown as string[];
       if (tenantId !== this.tenantId) throw new Error("row_level_security_violation");
@@ -73,6 +90,18 @@ const context: TenantContext = { tenantId, actor: { type: "owner", id: "owner-1"
 const keyBase64 = btoa(String.fromCharCode(...new Uint8Array(32).fill(11)));
 
 describe("Postgres tenant credential vault boundary", () => {
+  it("enforces the canonical AES-256-GCM envelope contract, including the 96-bit IV", () => {
+    const valid = {
+      version: 1, algorithm: "A256GCM", aadVersion: 1,
+      keyId: "test-kek-v1", iv: "AAAAAAAAAAAAAAAA",
+      ciphertext: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    };
+    expect(validateCredentialEnvelope(valid)).toEqual([]);
+    expect(validateCredentialEnvelope({ ...valid, iv: "AAAAAAAAAAAA" })).toContain("iv_length");
+    expect(validateCredentialEnvelope({ ...valid, ciphertext: "not-base64!" })).toContain("ciphertext_base64");
+    expect(validateCredentialEnvelope({ ...valid, keyId: "" })).toContain("keyId_format");
+  });
+
   it("encrypts, reads only inside callback, and revokes an API key in tenant-scoped transactions", async () => {
     const pool = new VaultTestPool();
     const membership = new VaultTestMembership();
@@ -89,13 +118,36 @@ describe("Postgres tenant credential vault boundary", () => {
       callback: async (apiKey) => ({ suffix: apiKey.slice(-5) }),
     });
     expect(result).toEqual({ suffix: "value" });
-    expect(membership.checks).toBe(4);
+    expect(membership.checks).toBe(2);
     expect(pool.connection.statements.filter((statement) => statement === "BEGIN")).toHaveLength(2);
     expect(pool.connection.statements.filter((statement) => statement === "COMMIT")).toHaveLength(2);
 
     await vault.deleteApiKey({ tenantId, integrationId, provider: "openai-compatible" });
     expect(pool.connection.rows.size).toBe(0);
-    expect(membership.checks).toBe(6);
+    expect(membership.checks).toBe(3);
+  });
+
+  it("uses one transaction-bound connection for composite saves and rolls back envelope writes on failure", async () => {
+    const pool = new VaultTestPool();
+    const membership = new VaultTestMembership();
+    const uow = new PostgresCredentialWriterUnitOfWork(pool, membership);
+
+    await expect(uow.run(context, async (store, connection) => {
+      expect(connection).toBe(pool.connection);
+      await store.put({
+        tenantId, integrationId, provider: "gigachat", purpose: "provider_api_key",
+        envelope: {
+          version: 1, algorithm: "A256GCM", aadVersion: 1,
+          keyId: "test-kek-v1", iv: "AAAAAAAAAAAAAAAA",
+          ciphertext: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        },
+      });
+      throw new Error("simulated_audit_failure");
+    })).rejects.toThrow("simulated_audit_failure");
+
+    expect(pool.connection.statements).toContain("ROLLBACK");
+    expect(pool.connection.statements).not.toContain("COMMIT");
+    expect(pool.connection.rows.size).toBe(0);
   });
 
   it("rejects cross-tenant requests and non-owner contexts before touching the vault", async () => {

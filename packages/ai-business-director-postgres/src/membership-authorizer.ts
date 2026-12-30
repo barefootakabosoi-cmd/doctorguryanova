@@ -77,8 +77,7 @@ implements TenantMembershipAuthorizer<TenantContext> {
     try {
       await connection.query("BEGIN");
       open = true;
-      await connection.query("SELECT set_config('app.actor_subject', $1, true)", [this.externalSubject]);
-      await this.assertMembershipRow(context, connection);
+      await this.assertActiveMembershipInTransaction(context, connection);
       await connection.query("COMMIT");
       open = false;
     } catch (error) {
@@ -92,6 +91,7 @@ implements TenantMembershipAuthorizer<TenantContext> {
   }
 
   async assertActiveMembershipInTransaction(context: TenantContext, connection: SqlConnection): Promise<void> {
+    await connection.query("SELECT set_config('app.tenant_id', $1, true)", [context.tenantId]);
     await connection.query("SELECT set_config('app.actor_subject', $1, true)", [this.externalSubject]);
     await this.assertMembershipRow(context, connection);
   }
@@ -100,20 +100,14 @@ implements TenantMembershipAuthorizer<TenantContext> {
     if (context.actor.type !== "owner" || !context.actor.id) {
       throw new Error("BUSINESS_DIRECTOR_OWNER_IDENTITY_REQUIRED");
     }
-    const result = await connection.query<MembershipRow>(
-      `SELECT m.tenant_id, m.owner_id, m.role, t.status AS tenant_status
-       FROM tenant_memberships m
-       JOIN owners o ON o.id = m.owner_id
-       JOIN tenants t ON t.id = m.tenant_id
-       WHERE o.external_subject = $1
-         AND m.tenant_id = $2::uuid
-         AND m.owner_id = $3::uuid
-         AND m.status = 'active'
-         AND m.role = 'owner'
-         AND t.status = 'active'`,
+    // The SECURITY DEFINER helper holds row locks without granting this
+    // application role UPDATE on membership or tenant records. RLS context
+    // is already transaction-local and remains enforced by FORCE RLS.
+    const result = await connection.query<{ authorized: boolean }>(
+      `SELECT ai_business_director.lock_active_owner_membership($1, $2::uuid, $3::uuid) AS authorized`,
       [this.externalSubject, context.tenantId, context.actor.id],
     );
-    if (result.rows.length !== 1) {
+    if (result.rows.length !== 1 || result.rows[0].authorized !== true) {
       throw new Error("BUSINESS_DIRECTOR_ACTIVE_OWNER_MEMBERSHIP_REQUIRED");
     }
   }

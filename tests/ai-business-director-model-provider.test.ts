@@ -51,6 +51,30 @@ describe("OpenAICompatibleModelProvider", () => {
     })).toThrow("invalid_model_provider_configuration");
   });
 
+  it("verifies an OpenAI-compatible model catalog with a read-only GET and no completion", async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify({
+      data: [{ id: "openai/gpt-5-mini" }, { id: "deepseek/deepseek-chat" }],
+    }), { status: 200 }));
+    const configured = new OpenAICompatibleModelProvider({
+      id: "proxyapi",
+      endpoint: "https://api.proxyapi.ru/v1",
+      allowedHosts: ["api.proxyapi.ru"],
+      apiKey: "proxy-secret",
+      models: ["openai/gpt-5-mini"],
+      currency: "RUB",
+      estimateCostMinor: () => 0,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+    const result = await configured.verifyConnection(new AbortController().signal);
+    expect(result.modelIds).toEqual(["openai/gpt-5-mini", "deepseek/deepseek-chat"]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe("https://api.proxyapi.ru/v1/models");
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect(init.method).toBe("GET");
+    expect(init.redirect).toBe("error");
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer proxy-secret");
+  });
+
   it("rejects malformed provider output and usage", async () => {
     const badJson = vi.fn(async () => new Response(JSON.stringify({
       choices: [{ message: { content: "not-json" } }],
