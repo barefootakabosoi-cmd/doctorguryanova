@@ -11,13 +11,13 @@ class MemoryEnvelopeStore implements CredentialEnvelopeStore {
   private key(input: { tenantId: TenantId; integrationId: IntegrationId; provider: string; purpose: string }) {
     return [input.tenantId, input.integrationId, input.provider, input.purpose].join("|");
   }
-  async put(input: { tenantId: TenantId; integrationId: IntegrationId; provider: string; purpose: "oauth_tokens" | "pkce_verifier" | "provider_api_key"; envelope: EncryptedCredentialEnvelope }) {
+  async put(input: { tenantId: TenantId; integrationId: IntegrationId; provider: string; purpose: "oauth_tokens" | "oauth_client_credentials" | "pkce_verifier" | "provider_api_key"; envelope: EncryptedCredentialEnvelope }) {
     this.rows.set(this.key(input), input.envelope);
   }
-  async get(input: { tenantId: TenantId; integrationId: IntegrationId; provider: string; purpose: "oauth_tokens" | "pkce_verifier" | "provider_api_key" }) {
+  async get(input: { tenantId: TenantId; integrationId: IntegrationId; provider: string; purpose: "oauth_tokens" | "oauth_client_credentials" | "pkce_verifier" | "provider_api_key" }) {
     return this.rows.get(this.key(input)) ?? null;
   }
-  async delete(input: { tenantId: TenantId; integrationId: IntegrationId; provider: string; purpose: "oauth_tokens" | "pkce_verifier" | "provider_api_key" }) {
+  async delete(input: { tenantId: TenantId; integrationId: IntegrationId; provider: string; purpose: "oauth_tokens" | "oauth_client_credentials" | "pkce_verifier" | "provider_api_key" }) {
     this.rows.delete(this.key(input));
   }
 }
@@ -41,6 +41,38 @@ describe("AES-GCM credential vault", () => {
     await vault.withTokens({
       tenantId: tenantA, integrationId: integration, provider: "yandex-metrika",
       callback: async (tokens) => expect(tokens.accessToken).toBe("secret-access-token"),
+    });
+  });
+
+  it("stores OAuth client credentials as a separate encrypted purpose", async () => {
+    const store = new MemoryEnvelopeStore();
+    const vault = new AesGcmCredentialVault(store, { keyId: "test-key-v1", keyBase64 });
+    await vault.storeOAuthClientCredentials({
+      tenantId: tenantA,
+      integrationId: integration,
+      provider: "google-search-console",
+      credentials: {
+        clientId: "oauth-client-id",
+        clientSecret: "oauth-client-secret",
+        refreshToken: "oauth-refresh-token",
+        scopes: ["https://www.googleapis.com/auth/webmasters.readonly"],
+      },
+    });
+    const envelope = await store.get({
+      tenantId: tenantA, integrationId: integration,
+      provider: "google-search-console", purpose: "oauth_client_credentials",
+    });
+    expect(envelope).not.toBeNull();
+    expect(JSON.stringify(envelope)).not.toContain("oauth-client-secret");
+    await vault.withOAuthClientCredentials({
+      tenantId: tenantA,
+      integrationId: integration,
+      provider: "google-search-console",
+      callback: async credentials => {
+        expect(credentials.clientId).toBe("oauth-client-id");
+        expect(credentials.clientSecret).toBe("oauth-client-secret");
+        expect(credentials.refreshToken).toBe("oauth-refresh-token");
+      },
     });
   });
 
