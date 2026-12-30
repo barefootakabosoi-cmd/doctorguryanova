@@ -47,8 +47,9 @@ async function yandexJson<T>(url: string, token: string): Promise<T> {
 
 async function verifyProvider(provider: Provider, token: string): Promise<{ safeCode?: string; detail: string }> {
   if (provider === "gigachat") {
-    const scope = process.env.GIGACHAT_SCOPE === "GIGACHAT_API_B2B" || process.env.GIGACHAT_SCOPE === "GIGACHAT_API_CORP"
-      ? process.env.GIGACHAT_SCOPE : "GIGACHAT_API_PERS";
+    const scope: "GIGACHAT_API_PERS" | "GIGACHAT_API_B2B" | "GIGACHAT_API_CORP" =
+      process.env.GIGACHAT_SCOPE === "GIGACHAT_API_B2B" || process.env.GIGACHAT_SCOPE === "GIGACHAT_API_CORP"
+        ? process.env.GIGACHAT_SCOPE : "GIGACHAT_API_PERS";
     const adapter = new GigaChatModelProvider({
       id: "gigachat", endpoint: "https://api.giga.chat", allowedHosts: ["api.giga.chat"],
       clientCredentials: token, scope, models: ["connection-check"], currency: "RUB", estimateCostMinor: () => 0,
