@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TenantId } from "../packages/ai-business-director-core/src/contracts";
-import {
-  bindDiscoverySynthesisTenant,
-  type BusinessDiscoverySynthesis,
-} from "../packages/ai-business-director-discovery/src/vault-backed-synthesizer";
+import { bindDiscoverySynthesisTenant } from "../packages/ai-business-director-discovery/src/vault-backed-synthesizer";
+import type { BusinessDiscoverySynthesis } from "../packages/ai-business-director-discovery/src/discovery-engine";
 
 describe("Discovery synthesis tenant binding", () => {
   it("overwrites model-supplied tenant IDs with the authenticated tenant", () => {
