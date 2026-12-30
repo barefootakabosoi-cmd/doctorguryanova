@@ -29,7 +29,7 @@ export class PostgresCredentialEnvelopeStore implements CredentialEnvelopeStore 
     tenantId: TenantId;
     integrationId: IntegrationId;
     provider: string;
-    purpose: "oauth_tokens" | "pkce_verifier" | "provider_api_key";
+    purpose: "oauth_tokens" | "oauth_client_credentials" | "pkce_verifier" | "provider_api_key";
     envelope: EncryptedCredentialEnvelope;
     expiresAt?: string;
   }): Promise<void> {
@@ -68,7 +68,7 @@ export class PostgresCredentialEnvelopeStore implements CredentialEnvelopeStore 
     tenantId: TenantId;
     integrationId: IntegrationId;
     provider: string;
-    purpose: "oauth_tokens" | "pkce_verifier" | "provider_api_key";
+    purpose: "oauth_tokens" | "oauth_client_credentials" | "pkce_verifier" | "provider_api_key";
   }): Promise<EncryptedCredentialEnvelope | null> {
     const result = await this.connection.query<Row>(
       `SELECT envelope FROM ai_business_director.integration_credential_envelopes
@@ -84,7 +84,7 @@ export class PostgresCredentialEnvelopeStore implements CredentialEnvelopeStore 
     tenantId: TenantId;
     integrationId: IntegrationId;
     provider: string;
-    purpose: "oauth_tokens" | "pkce_verifier" | "provider_api_key";
+    purpose: "oauth_tokens" | "oauth_client_credentials" | "pkce_verifier" | "provider_api_key";
   }): Promise<void> {
     await this.connection.query(
       `DELETE FROM ai_business_director.integration_credential_envelopes
