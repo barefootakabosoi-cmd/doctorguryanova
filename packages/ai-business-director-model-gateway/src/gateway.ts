@@ -18,7 +18,9 @@ export interface ModelBudget {
 export interface ModelOutputValidator<T> { parse(value: unknown): T; }
 export interface ModelGatewayConfig {
   provider: ModelProvider; budget: ModelBudget; allowedModels: ReadonlySet<string>;
-  currency: string; maxInputChars: number; maxOutputTokens: number; maximumCostMinor: number;
+  currency: string; maxInputChars: number; maxOutputTokens: number;
+  /** Optional owner-configured financial ceiling. Undefined means no monetary cap or reservation. */
+  maximumCostMinor?: number;
 }
 export class ModelGatewayError extends Error {
   constructor(readonly code: "model_not_allowed" | "input_too_large" | "budget_denied" | "timeout" | "provider_failed" | "invalid_output" | "invalid_usage" | "settlement_pending") {
@@ -30,7 +32,8 @@ export class ModelGatewayError extends Error {
 export class ModelGateway {
   constructor(private readonly config: ModelGatewayConfig) {
     if (!config.currency || config.maxInputChars < 1 || config.maxOutputTokens < 1 ||
-        config.maximumCostMinor < 1 || !config.allowedModels.size) throw new Error("invalid_model_gateway_config");
+        (config.maximumCostMinor !== undefined && (!Number.isSafeInteger(config.maximumCostMinor) || config.maximumCostMinor < 1)) ||
+        !config.allowedModels.size) throw new Error("invalid_model_gateway_config");
   }
   async generate<T>(
     request: ModelRequest, validator: ModelOutputValidator<T>, idempotencyKey: string,
@@ -40,8 +43,17 @@ export class ModelGateway {
         request.trustedInstructions.length + request.untrustedContext.length > this.config.maxInputChars ||
         request.maxOutputTokens < 1 || request.maxOutputTokens > this.config.maxOutputTokens ||
         request.timeoutMs < 1000 || request.timeoutMs > 120000) throw new ModelGatewayError("input_too_large");
-    const reserved = await this.config.budget.reserve(request.tenantId,this.config.maximumCostMinor,this.config.currency,idempotencyKey);
-    if (!reserved) throw new ModelGatewayError("budget_denied");
+
+    // No owner-configured financial ceiling means no monetary reservation.
+    // The provider may still report usage for later visibility/accounting.
+    const hasFinancialCap = this.config.maximumCostMinor !== undefined;
+    if (hasFinancialCap) {
+      const reserved = await this.config.budget.reserve(
+        request.tenantId, this.config.maximumCostMinor!, this.config.currency, idempotencyKey,
+      );
+      if (!reserved) throw new ModelGatewayError("budget_denied");
+    }
+
     const controller = new AbortController();
     let timeout: ReturnType<typeof setTimeout> | undefined;
     let response: ModelResponse<T>;
@@ -57,7 +69,7 @@ export class ModelGateway {
         timeoutPromise,
       ]);
     } catch (error) {
-      // Provider outcome may be ambiguous: keep the reservation for reconciliation.
+      // Provider outcome may be ambiguous: keep any reservation for reconciliation.
       if (error instanceof ModelGatewayError && error.code === "timeout") throw error;
       throw new ModelGatewayError("provider_failed");
     } finally {
@@ -68,15 +80,18 @@ export class ModelGateway {
     if (!Number.isSafeInteger(usage.inputTokens) || usage.inputTokens < 0 ||
         !Number.isSafeInteger(usage.outputTokens) || usage.outputTokens < 0 ||
         !Number.isSafeInteger(usage.costMinor) || usage.costMinor < 0 ||
-        usage.costMinor > this.config.maximumCostMinor || usage.currency !== this.config.currency) {
+        (hasFinancialCap && usage.costMinor > this.config.maximumCostMinor!) ||
+        usage.currency !== this.config.currency) {
       // Do not release a reservation after a provider may have incurred cost.
       throw new ModelGatewayError("invalid_usage");
     }
-    try {
-      await this.config.budget.settle(request.tenantId,idempotencyKey,usage.costMinor);
-    } catch {
-      // The reserved amount remains held until a reconciler confirms actual cost.
-      throw new ModelGatewayError("settlement_pending");
+    if (hasFinancialCap) {
+      try {
+        await this.config.budget.settle(request.tenantId,idempotencyKey,usage.costMinor);
+      } catch {
+        // The reserved amount remains held until a reconciler confirms actual cost.
+        throw new ModelGatewayError("settlement_pending");
+      }
     }
     let value: T;
     try { value = validator.parse(response.value); } catch { throw new ModelGatewayError("invalid_output"); }

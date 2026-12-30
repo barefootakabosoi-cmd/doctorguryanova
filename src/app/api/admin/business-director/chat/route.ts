@@ -41,9 +41,10 @@ function required(name: string): string {
 }
 
 type ModelSettings = {
-  provider: "gigachat" | "proxyapi"; model: string; inputCostPer1kMinor: number;
-  outputCostPer1kMinor: number; maximumCostMinor: number; maxInputChars: number;
-  maxOutputTokens: number; scope: "GIGACHAT_API_PERS" | "GIGACHAT_API_B2B" | "GIGACHAT_API_CORP";
+  provider: "gigachat" | "proxyapi"; model: string;
+  inputCostPer1kMinor?: number; outputCostPer1kMinor?: number; maximumCostMinor?: number;
+  maxInputChars: number; maxOutputTokens: number;
+  scope: "GIGACHAT_API_PERS" | "GIGACHAT_API_B2B" | "GIGACHAT_API_CORP";
   monthlyLimitMinor?: number; dailyLimitMinor?: number; timezone?: string;
 };
 async function loadModelSettings(
@@ -80,14 +81,32 @@ async function loadModelSettings(
     }
     if ((v.provider !== "gigachat" && v.provider !== "proxyapi") ||
         typeof v.model !== "string" || !/^[a-zA-Z0-9._:-]{1,200}$/.test(v.model) ||
-        !["inputCostPer1kMinor","outputCostPer1kMinor","maximumCostMinor","maxInputChars","maxOutputTokens"].every(k => typeof v[k] === "number" && Number.isSafeInteger(v[k]) && Number(v[k]) > 0) ||
-        Number(v.maximumCostMinor) > 100000 || Number(v.maxInputChars) > 50000 || Number(v.maxOutputTokens) > 4000 ||
         !["GIGACHAT_API_PERS","GIGACHAT_API_B2B","GIGACHAT_API_CORP"].includes(String(v.scope))) {
       throw new Error("CHAT_CONFIGURATION_INVALID");
     }
+    const maximumCostMinor = Number.isSafeInteger(v.maximumCostMinor) && Number(v.maximumCostMinor) > 0
+      ? Number(v.maximumCostMinor) : undefined;
+    // A financial budget can only be enabled when an owner deliberately configures
+    // a per-request reservation amount. With all budgets off, no monetary cap is required.
+    if (budgetEnabled && maximumCostMinor === undefined) throw new Error("DISCOVERY_BUDGET_POLICY_NOT_CONFIGURED");
+    const inputCostPer1kMinor = Number.isSafeInteger(v.inputCostPer1kMinor) && Number(v.inputCostPer1kMinor) >= 0
+      ? Number(v.inputCostPer1kMinor) : 0;
+    const outputCostPer1kMinor = Number.isSafeInteger(v.outputCostPer1kMinor) && Number(v.outputCostPer1kMinor) >= 0
+      ? Number(v.outputCostPer1kMinor) : 0;
+    const maxInputChars = Number.isSafeInteger(v.maxInputChars) && Number(v.maxInputChars) > 0 && Number(v.maxInputChars) <= 50000
+      ? Number(v.maxInputChars) : 50000;
+    const maxOutputTokens = Number.isSafeInteger(v.maxOutputTokens) && Number(v.maxOutputTokens) > 0 && Number(v.maxOutputTokens) <= 4000
+      ? Number(v.maxOutputTokens) : 1800;
     await connection.query("COMMIT");
     return {
-      ...(v as unknown as Omit<ModelSettings, "monthlyLimitMinor" | "dailyLimitMinor" | "timezone">),
+      provider: v.provider as ModelSettings["provider"],
+      model: v.model as string,
+      inputCostPer1kMinor,
+      outputCostPer1kMinor,
+      ...(maximumCostMinor !== undefined ? { maximumCostMinor } : {}),
+      maxInputChars,
+      maxOutputTokens,
+      scope: v.scope as ModelSettings["scope"],
       ...(budgetEnabled ? {
         monthlyLimitMinor: Number(budget.monthlyLimitMinor),
         dailyLimitMinor: Number(budget.dailyLimitMinor),
@@ -236,14 +255,14 @@ export async function POST(request: NextRequest) {
     const model = modelSettings.model;
     const endpoint = providerId === "gigachat" ? "https://api.giga.chat" : "https://api.proxyapi.ru/openai/v1";
     const allowedHosts = providerId === "gigachat" ? ["api.giga.chat"] : ["api.proxyapi.ru"];
-    const inputRate = modelSettings.inputCostPer1kMinor;
-    const outputRate = modelSettings.outputCostPer1kMinor;
+    const inputRate = modelSettings.inputCostPer1kMinor ?? 0;
+    const outputRate = modelSettings.outputCostPer1kMinor ?? 0;
     const maximumCostMinor = modelSettings.maximumCostMinor;
     const maxInputChars = modelSettings.maxInputChars;
     const maxOutputTokens = modelSettings.maxOutputTokens;
 
-    // Without an explicitly enabled owner budget, do not block the chat.
-    // ModelGateway still enforces the configured per-request maximumCostMinor.
+    // With all owner budgets disabled, the gateway runs without a financial reservation
+    // or per-request monetary cap. Technical context limits remain independent.
     const budget = configured.budgetId && configured.policyId &&
       modelSettings.monthlyLimitMinor !== undefined && modelSettings.dailyLimitMinor !== undefined
       ? new PostgresModelGatewayBudget(context, readUow, {
@@ -301,7 +320,8 @@ export async function POST(request: NextRequest) {
             });
         const gateway = new ModelGateway({
           provider, budget, allowedModels: new Set([model]), currency,
-          maxInputChars, maxOutputTokens, maximumCostMinor,
+          maxInputChars, maxOutputTokens,
+          ...(maximumCostMinor !== undefined ? { maximumCostMinor } : {}),
         });
         const generated = await gateway.generate<Reply>({
           tenantId: context.tenantId,
