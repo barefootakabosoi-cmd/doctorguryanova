@@ -4,10 +4,16 @@ import { PostgresCredentialEnvelopeStore } from "./credential-envelopes";
 
 function makeConnection() {
   const query = vi.fn(async <Row = Record<string, unknown>>(
-    _sql: string,
+    sql: string,
     _values?: readonly unknown[],
   ): Promise<SqlQueryResult<Row>> => ({
-    rows: [{ inserted: true }] as Row[],
+    rows: (sql.includes("jsonb_typeof($5::jsonb)")
+      ? [{
+          object_ok: true, required_fields_ok: true, version_ok: true,
+          algorithm_ok: true, aad_version_ok: true, iv_length_ok: true,
+          ciphertext_length_ok: true, key_id_length_ok: true,
+        }]
+      : [{ inserted: true }]) as Row[],
     rowCount: 1,
   }));
   const connection = { query, release: vi.fn() } as unknown as SqlConnection;
@@ -30,14 +36,16 @@ const input = {
 };
 
 describe("PostgresCredentialEnvelopeStore validation", () => {
-  it("inserts a structurally valid envelope without a driver-dependent preflight query", async () => {
+  it("checks the exact JSONB bind value before inserting the envelope", async () => {
     const { connection, query } = makeConnection();
     await new PostgresCredentialEnvelopeStore(connection).put(input);
-    expect(query).toHaveBeenCalledTimes(1);
-    expect(String(query.mock.calls[0]?.[0])).toContain(
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(String(query.mock.calls[0]?.[0])).toContain("jsonb_typeof($5::jsonb)");
+    expect(query.mock.calls[0]?.[1]?.[4]).toEqual(input.envelope);
+    expect(String(query.mock.calls[1]?.[0])).toContain(
       "INSERT INTO ai_business_director.integration_credential_envelopes",
     );
-    expect(query.mock.calls[0]?.[1]?.[4]).toBe(JSON.stringify(input.envelope));
+    expect(query.mock.calls[1]?.[1]?.[4]).toEqual(input.envelope);
   });
 
   it("rejects invalid fields locally and does not issue an INSERT", async () => {
@@ -59,7 +67,7 @@ describe("PostgresCredentialEnvelopeStore validation", () => {
       envelope: null as never,
     })).rejects.toMatchObject({
       name: "CredentialEnvelopeValidationError",
-      envelopeValidationFailures: expect.arrayContaining(["object", "required_fields"]),
+      envelopeValidationFailures: expect.arrayContaining(["object"]),
     });
     expect(query).not.toHaveBeenCalled();
   });
