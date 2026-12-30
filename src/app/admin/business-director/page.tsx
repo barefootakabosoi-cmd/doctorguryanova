@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import BusinessDirectorChat from "./chat-panel";
 
 type Status = {
   status: "connected" | "unavailable";
@@ -731,6 +732,8 @@ export default function BusinessDirectorPage() {
           </button>
         </div>
       </header>
+
+      <BusinessDirectorChat />
 
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <article className="rounded-2xl border border-sage bg-white p-5 shadow-sm lg:col-span-2">
