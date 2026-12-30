@@ -717,6 +717,7 @@ export default function BusinessDirectorPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <a href="/admin/business-director/tasks" className="rounded-full border border-pine px-4 py-2 text-sm text-pine transition hover:bg-sage">Задачи и журнал</a>
           <a href="/admin/business-director/integrations" className="rounded-full border border-pine px-4 py-2 text-sm text-pine transition hover:bg-sage">Подключить сервисы</a>
           <span className="rounded-full border border-sage bg-white px-3 py-1.5 text-xs text-pine">Без автодействий</span>
           <span className="rounded-full border border-sage bg-white px-3 py-1.5 text-xs text-pine">Без расходов</span>
