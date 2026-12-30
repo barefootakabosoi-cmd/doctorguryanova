@@ -190,7 +190,7 @@ export async function POST(request: NextRequest) {
         `INSERT INTO ai_business_director.audit_events
           (id,tenant_id,actor_type,actor_id,event_type,entity_type,entity_id,safe_summary,correlation_id,occurred_at)
          VALUES ($1,$2::uuid,'owner',$3,'integration.connection_verified','integration',$4,$5,$6,now())`,
-        [randomUUID(), context. actor.id ?? null, integration.id, `${provider} read-only API verification succeeded.`, correlationId],
+        [randomUUID(), context.tenantId, context.actor.id ?? null, integration.id, `${provider} read-only API verification succeeded.`, correlationId],
       );
     });
 
