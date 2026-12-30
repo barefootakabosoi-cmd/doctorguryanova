@@ -24,6 +24,13 @@ function encryptionConfiguration() {
   const keyId = process.env.AI_BD_CREDENTIAL_ENCRYPTION_KEY_ID?.trim();
   const keyBase64 = process.env.AI_BD_CREDENTIAL_ENCRYPTION_KEY?.trim();
   if (!keyId || !keyBase64) throw new Error("CREDENTIAL_VAULT_NOT_CONFIGURED");
+  if (!/^[a-zA-Z0-9._-]{1,64}$/.test(keyId) ||
+      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(keyBase64)) {
+    throw new Error("CREDENTIAL_ENCRYPTION_KEY_INVALID");
+  }
+  let bytes = 0;
+  try { bytes = atob(keyBase64).length; } catch { bytes = 0; }
+  if (bytes !== 32) throw new Error("CREDENTIAL_ENCRYPTION_KEY_INVALID");
   return { keyId, keyBase64 };
 }
 
@@ -56,11 +63,19 @@ async function verifyProvider(provider: Provider, token: string): Promise<{ safe
   }
 
   if (provider === "yandex-metrika") {
-    const payload = await yandexJson<{ counters?: Array<{ id?: number }> }>(
+    const payload = await yandexJson<{ counters?: Array<{ id?: number; site?: string; name?: string }> }>(
       "https://api-metrika.yandex.net/management/v1/counters", token,
     );
-    if (!Array.isArray(payload.counters) || payload.counters.length === 0) throw new Error("metrika_counters_not_found");
-    return { detail: `Доступ к Яндекс Метрике подтверждён; доступно счётчиков: ${payload.counters.length}.` };
+    const expected = new URL(SITE_URL).hostname.replace(/^www\\./, "");
+    const counter = (payload.counters ?? []).find(item => {
+      if (!item.id || !item.site) return false;
+      try {
+        const candidate = item.site.includes("://") ? item.site : `https://${item.site}`;
+        return new URL(candidate).hostname.replace(/^www\\./, "") === expected;
+      } catch { return false; }
+    });
+    if (!counter?.id) throw new Error("metrika_site_counter_not_found");
+    return { detail: `Доступ к Яндекс Метрике подтверждён; найден счётчик сайта doctorguryanova.ru (ID ${counter.id}).` };
   }
 
   if (provider === "yandex-direct") {
@@ -127,6 +142,12 @@ export async function POST(request: NextRequest) {
   if (request.headers.get("origin") !== request.nextUrl.origin) {
     return NextResponse.json({ error: "REQUEST_ORIGIN_REJECTED" }, { status: 403, headers: noStore });
   }
+  if (!request.headers.get("content-type")?.toLowerCase().includes("application/json")) {
+    return NextResponse.json({ error: "INVALID_CONTENT_TYPE" }, { status: 415, headers: noStore });
+  }
+  if (Number(request.headers.get("content-length") ?? 0) > 10_000) {
+    return NextResponse.json({ error: "REQUEST_TOO_LARGE" }, { status: 413, headers: noStore });
+  }
   const correlationId = request.headers.get("x-correlation-id")?.slice(0, 120) || randomUUID();
   let stage = "owner_context";
   let provider: Provider | null = null;
@@ -180,12 +201,13 @@ export async function POST(request: NextRequest) {
 
     stage = "connection_state_write";
     await new PostgresCredentialWriterUnitOfWork(credentialPool, credentialMembership).run(context, async (_store, connection) => {
-      await connection.query(
+      const updated = await connection.query(
         `UPDATE ai_business_director.integration_instances
          SET status='connected', connected_at=COALESCE(connected_at,now()), last_verified_at=now()
          WHERE tenant_id=$1::uuid AND id=$2::uuid`,
         [context.tenantId, integration.id],
       );
+      if (updated.rowCount !== 1) throw new Error("CONNECTION_STATE_WRITE_FAILED");
       await connection.query(
         `INSERT INTO ai_business_director.audit_events
           (id,tenant_id,actor_type,actor_id,event_type,entity_type,entity_id,safe_summary,correlation_id,occurred_at)
