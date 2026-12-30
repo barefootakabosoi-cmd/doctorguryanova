@@ -101,7 +101,7 @@ export async function POST(request: NextRequest) {
         [randomUUID(), context.tenantId, context.actor.id ?? null, selectedIntegration.id,
           "Existing Vercel Yandex Metrika OAuth token imported into tenant encrypted vault; verification pending.", correlationId],
       );
-    });
+    }, nextStage => { stage = nextStage; });
     if (alreadyConnected) return NextResponse.json({ status: "already_connected", provider: "yandex-metrika" }, { headers: noStore });
     return NextResponse.json({ status: "stored", provider: "yandex-metrika", connection: "verification_required" }, { headers: noStore });
   } catch (error) {
