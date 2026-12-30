@@ -70,7 +70,7 @@ async function loadModelSettings(
     const v = value as Record<string, unknown>;
     if ((v.provider !== "gigachat" && v.provider !== "proxyapi") ||
         typeof v.model !== "string" || !/^[a-zA-Z0-9._:-]{1,200}$/.test(v.model) ||
-        !["inputCostPer1kMinor","outputCostPer1kMinor","maximumCostMinor","maxInputChars","maxOutputTokens"].every(k => Number.isSafeInteger(v[k]) && Number(v[k]) > 0) ||
+        !["inputCostPer1kMinor","outputCostPer1kMinor","maximumCostMinor","maxInputChars","maxOutputTokens"].every(k => typeof v[k] === "number" && Number.isSafeInteger(v[k]) && Number(v[k]) > 0) ||
         Number(v.maximumCostMinor) > 100000 || Number(v.maxInputChars) > 50000 || Number(v.maxOutputTokens) > 4000 ||
         !["GIGACHAT_API_PERS","GIGACHAT_API_B2B","GIGACHAT_API_CORP"].includes(String(v.scope))) {
       throw new Error("CHAT_CONFIGURATION_INVALID");
