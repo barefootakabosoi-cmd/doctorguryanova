@@ -96,6 +96,37 @@ function CredentialCard({ provider }: { provider: typeof providers[number] }) {
     }
   }
 
+  async function verify() {
+    setVerifying(true);
+    setMessage(null);
+    setError(null);
+    try {
+      const response = await fetch("/api/admin/business-director/integrations/verify", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: provider.id }),
+      });
+      const data = await response.json() as { state?: string; detail?: string; error?: string };
+      if (!response.ok || data.state !== "healthy") {
+        const messages: Record<string, string> = {
+          INTEGRATION_NOT_REGISTERED: "Сначала сохраните данные доступа.",
+          CREDENTIALS_NOT_AVAILABLE: "Секреты ещё не сохранены. Сначала заполните форму.",
+          google_property_not_found: "Google OAuth прошёл, но свойство doctorguryanova.ru не найдено в Search Console.",
+          yandex_site_not_found: "Токен принят, но подтверждённая площадка doctorguryanova.ru не найдена.",
+        };
+        throw new Error(messages[data.error ?? ""] ?? "Сервис не подтвердил доступ. Проверьте токен и его права.");
+      }
+      setVerified(true);
+      setMessage(data.detail ?? "Подключение проверено.");
+    } catch (reason) {
+      setVerified(false);
+      setError(reason instanceof Error ? reason.message : "Проверка подключения не выполнена.");
+    } finally {
+      setVerifying(false);
+    }
+  }
+
   const ready = provider.fields.every(field => form[field.key].trim().length > 0);
 
   return (
@@ -105,7 +136,7 @@ function CredentialCard({ provider }: { provider: typeof providers[number] }) {
           <h2 className="font-serif text-xl text-pine">{provider.title}</h2>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-ink/60">{provider.description}</p>
         </div>
-        <span className="rounded-full bg-porcelain px-3 py-1 text-xs text-ink/55">Ещё не проверено</span>
+        <span className={verified ? "rounded-full bg-sage px-3 py-1 text-xs text-pine" : "rounded-full bg-porcelain px-3 py-1 text-xs text-ink/55"}>{verified ? "API отвечает" : "Не проверено"}</span>
       </div>
       <div className={provider.kind === "google" ? "mt-4 grid gap-3 md:grid-cols-2" : "mt-4 grid gap-3"}>
         {provider.fields.map(field => (
@@ -131,6 +162,14 @@ function CredentialCard({ provider }: { provider: typeof providers[number] }) {
           className="rounded-full bg-pine px-5 py-2.5 text-sm text-white transition hover:bg-spruce disabled:cursor-not-allowed disabled:opacity-45"
         >
           {saving ? "Сохраняем…" : "Сохранить данные доступа"}
+        </button>
+        <button
+          type="button"
+          onClick={() => void verify()}
+          disabled={verifying || saving}
+          className="rounded-full border border-pine px-5 py-2.5 text-sm text-pine transition hover:bg-sage disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          {verifying ? "Проверяем…" : "Проверить подключение"}
         </button>
         <span className="text-xs text-ink/45">Секреты не возвращаются в браузер и не записываются в журнал.</span>
       </div>
