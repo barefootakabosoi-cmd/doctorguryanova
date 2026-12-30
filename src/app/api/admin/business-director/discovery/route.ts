@@ -16,11 +16,6 @@ function required(name: string): string {
   if (!value) throw new Error("DISCOVERY_CONFIGURATION_MISSING");
   return value;
 }
-function positiveInteger(name: string, maximum: number): number {
-  const value = Number(required(name));
-  if (!Number.isSafeInteger(value) || value <= 0 || value > maximum) throw new Error("DISCOVERY_CONFIGURATION_INVALID");
-  return value;
-}
 function safeFailure(error: unknown): { code: string; status: number } {
   const message = error instanceof Error ? error.message : "";
   if (message === "BUSINESS_DIRECTOR_ACTIVE_OWNER_MEMBERSHIP_REQUIRED") return { code: "OWNER_MEMBERSHIP_REQUIRED", status: 403 };
