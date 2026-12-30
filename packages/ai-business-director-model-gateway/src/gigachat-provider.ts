@@ -13,7 +13,7 @@ export interface GigaChatProviderConfig {
   estimateCostMinor(input: { model: string; inputTokens: number; outputTokens: number }): number;
   fetchImpl?: typeof fetch;
   now?: () => number;
-  onStage?: (stage: "provider_oauth_request" | "provider_oauth_response" | "provider_completion_request" | "provider_completion_response" | "provider_completion_parse" | "provider_completion_json_decode" | "provider_completion_shape_validate" | "provider_completion_content_extract" | "provider_completion_usage_validate" | "provider_completion_model_json_parse" | "provider_completion_cost_estimate" | "provider_completion_response_build") => void;
+  onStage?: (stage: "provider_oauth_request" | "provider_oauth_response" | "provider_completion_request" | "provider_completion_response" | "provider_completion_parse" | "provider_completion_json_decode" | "provider_completion_shape_validate" | "provider_completion_content_extract" | "provider_completion_usage_validate" | "provider_completion_model_json_parse" | "provider_completion_cost_estimate" | "provider_completion_response_build" | "provider_completion_usage_build" | "provider_completion_result_build") => void;
 }
 
 type TokenResponse = { access_token?: unknown; expires_at?: unknown };
@@ -321,12 +321,14 @@ export class GigaChatModelProvider implements ModelProvider {
     });
     if (!Number.isSafeInteger(costMinor) || costMinor < 0) throw new ModelProviderError({ stage: "completion", safeCode: "invalid_cost_estimate" });
     this.config.onStage?.("provider_completion_response_build");
+    this.config.onStage?.("provider_completion_usage_build");
     const usage: ModelUsage = {
       inputTokens: inputTokens as number,
       outputTokens: outputTokens as number,
       costMinor,
       currency: this.config.currency,
     };
+    this.config.onStage?.("provider_completion_result_build");
     return {
       value: value as T,
       usage,
